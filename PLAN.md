@@ -102,7 +102,8 @@ or its own:
 
 - Telnet's option sequences, which start with `IAC`, are dropped by a small
   state machine, whose state is kept per session, as a sequence may be split
-  over two reads.
+  over two reads. Only `DO TIMING-MARK` has an answer, `WONT TIMING-MARK`:
+  `telnet` sends it after a Ctrl-C, and shows nothing from the BBS until then.
 - CR, LF, CR LF, and CR NUL each end one line, so `telnet`, PuTTY, and `nc`
   all work.
 - After the telnet filter, UTF-8 is decoded to ISO 8859-1. The decoder's state
@@ -113,7 +114,7 @@ or its own:
   | 32 to 126 | The same code |
   | `C2`, then `A0` to `BF` | The code of the second byte |
   | `C3`, then `80` to `BF` | The code of the second byte + 64: all the Danish letters are here |
-  | A longer sequence, from `E0` to `F4` | One `?` for the whole character |
+  | Any other sequence, from `C4` to `F4` | One `?` for the whole character |
   | Anything else | Nothing |
 
 - So only the codes 32 to 126 and 160 to 255 are kept, and backspace and DEL
@@ -263,7 +264,7 @@ Steps, each with its tests:
 
 1. [x] The Makefile, the card's image, the bridge, and a server that greets and
        echoes
-2. [ ] The line editor, the telnet filter, and UTF-8 in and out
+2. [x] The line editor, the telnet filter, and UTF-8 in and out
 3. [ ] The store: append, scan, read
 4. [ ] The commands, the idle limit, and the error handler
 5. [ ] A run on the R6 with `telnet`, and the times of the card
