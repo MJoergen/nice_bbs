@@ -15,7 +15,8 @@ Taken on 2026-12-13.
 | First version | One message wall, one caller at a time, no passwords. | It tries TCP, the card, and the main loop end to end, and is already a BBS. |
 | Source | One file with line numbers, `src/bbs.bas`. | The board loads it exactly as it is in git, with no build step. |
 | Network | The LAN first, the Internet only after a stage of its own. | NiceMon V3.3.1 has TCP sequence numbers that can be guessed (#211). |
-| Look | Plain ASCII of 80 columns, ANSI colors later. | Works in `telnet` and `nc`, and tests compare text. |
+| Look | Plain text of 80 columns, ANSI colors later. | Works in `telnet` and `nc`, and tests compare text. |
+| Characters | ISO 8859-1 in the program and on the card, UTF-8 to the caller. | A letter such as `ø` is one character, so `LEN`, backspace, and columns work, and NiceMon's font, `UPPER$`, and `LOWER$` have the Danish letters. |
 
 The issue was written before BASIC had TCP. Since then:
 
@@ -103,7 +104,20 @@ or its own:
   over two reads.
 - CR, LF, CR LF, and CR NUL each end one line, so `telnet`, PuTTY, and `nc`
   all work.
-- Only the codes 32 to 126 are kept, and backspace and DEL delete. So no
+- After the telnet filter, UTF-8 is decoded to ISO 8859-1. The decoder's state
+  is kept per session too, as a letter may be split over two reads:
+
+  | Bytes | What the decoder gives |
+  |---|---|
+  | 32 to 126 | The same code |
+  | `C2`, then `A0` to `BF` | The code of the second byte |
+  | `C3`, then `80` to `BF` | The code of the second byte + 64: all the Danish letters are here |
+  | A longer sequence, from `E0` to `F4` | One `?` for the whole character |
+  | Anything else | Nothing |
+
+- So only the codes 32 to 126 and 160 to 255 are kept, and backspace and DEL
+  delete. The codes 128 to 159 are controls, and 155 starts an escape sequence
+  on some terminals, so they are dropped after the decoding, also as `C2 9B`. No
   caller can send escape sequences to another's terminal.
 - A line is cut at 78 characters, far from the 255 where BASIC gives `String
   too long`.
@@ -114,6 +128,14 @@ All of it goes through `PROCSEND`. In V0.1 that is the `TCP SEND` that waits,
 as there is no other caller to hold up. V0.2 changes only its inside, to a
 queue for each session and `TCP SEND` with `K`. A session with output in its
 queue gets no new input handled, so a queue never holds more than one page.
+
+`PROCSEND` also encodes to UTF-8: a code `C` from 160 is sent as
+`CHR$(192 + INT(C / 64)) + CHR$(128 + C MOD 64)`. A line of 78 characters is at
+most 156 bytes, which fits in a string. No byte of UTF-8 is 255, telnet's `IAC`,
+so none needs doubling.
+
+`src/bbs.bas` itself is ASCII, so a Danish letter in the BBS's own texts is
+written as `CHR$(248)` and so on.
 
 ### Errors
 
@@ -148,6 +170,9 @@ header. A name has no `|`, and the subject comes last, so it may have one.
 - **The scan at the start** reads a header, and uses the bytes of the body to
   `SEEK#` to the next. BASIC cannot tell where it is in a file, so the program
   counts: that is why a line must end in LF alone, also after an edit on a PC.
+- **The text is ISO 8859-1**, a byte for each character, so the bytes of a body
+  are its `LEN`. An editor on a PC must keep that: a file saved as UTF-8 has
+  wrong counts.
 - **The index** is an array of whole numbers, the offset of each message.
   `LOF` right after `APPEND#` is the offset of a new one.
 - **A damaged file**: where a header should start with `@` and does not, the
@@ -182,7 +207,7 @@ Steps, each with its tests:
 
 1. [ ] The Makefile, the card's image, the bridge, and a server that greets and
        echoes
-2. [ ] The line editor and the telnet filter
+2. [ ] The line editor, the telnet filter, and UTF-8 in and out
 3. [ ] The store: append, scan, read
 4. [ ] The commands, the idle limit, and the error handler
 5. [ ] A run on the R6 with `telnet`, and the times of the card
@@ -223,7 +248,9 @@ the router forward a port.
 
 ### V1.0: the look
 
-ANSI colors that each user may turn on, and a README.md that is complete for the
+ANSI colors that each user may turn on, a choice of characters for terminals
+without UTF-8 (ISO 8859-1, code page 437 or 865, or ASCII with `ae` for `æ`), which
+changes only the terminal's layer, and a README.md that is complete for the
 users and the sysop.
 
 ### Ideas with no stage
@@ -247,6 +274,9 @@ The cases of V0.1:
 - A body line that looks like a header, and a damaged file
 - A name with characters that are not allowed, and a line of 1000 characters
 - The four line ends, and an option of telnet split over two segments
+- `æøåÆØÅ` posted, listed, and read, and one byte a letter on the card
+- A letter split over two segments, and backspace over `ø`
+- Bytes that are no UTF-8, `C2 9B`, which is dropped, and `€`, which gives `?`
 - A caller who leaves in the middle of a post, and one who vanishes, after which
   the next one gets in
 - 200 trapped errors, with no frames lost
@@ -258,5 +288,7 @@ The cases of V0.1:
   on the R6 in V0.1, and sets the limits.
 - **Messages in a forum** (V0.4): how many, which follows from those times.
 - **Guests** (V0.3): whether one may read without an account.
-- **Danish letters**: terminals send them as UTF-8, and the input drops them for
-  now. To decide before the files have much text.
+- **Telnet and the 8th bit** (V0.1): some clients may strip it unless the option
+  `BINARY` is agreed on. To be tested with the real ones; `nc` strips nothing.
+- **The time of UTF-8** (V0.1): `PROCSEND` visits each character in BASIC. The
+  time of a page is measured on the R6.
