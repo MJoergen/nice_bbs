@@ -2,7 +2,7 @@
 
 How nice_bbs, a bulletin board system in BASIC for the MEGA65 R6, is to be
 built: the architecture, the files on the card, and the stages. The idea and
-the limits of BASIC that shape it are in [README.md](README.md), the text of
+the limits of BASIC that shape it are in
 [NiceMonMEGA65 #208](https://github.com/MJoergen/NiceMonMEGA65/issues/208).
 
 ## Decisions
@@ -17,7 +17,7 @@ Taken on 2026-12-13.
 | Network | The LAN first, the Internet only after a stage of its own. | NiceMon V3.3.1 has TCP sequence numbers that can be guessed (#211). |
 | Look | Plain ASCII of 80 columns, ANSI colors later. | Works in `telnet` and `nc`, and tests compare text. |
 
-README.md was written before BASIC had TCP. Since then:
+The issue was written before BASIC had TCP. Since then:
 
 - TCP is there
   ([#207](https://github.com/MJoergen/NiceMonMEGA65/issues/207)), in V3.3.1.
@@ -42,6 +42,8 @@ than 4 connections.
 
 ## The repo
 
+    README.md           for the users and the sysop: how to configure and use
+                        the BBS, not how it is built
     src/bbs.bas         the server
     tests/              tests in Python, which run it in niceemu
     tools/bridge.py     a TCP port of the PC, passed on to the BBS in niceemu
@@ -198,7 +200,7 @@ the next caller, and it says that the board is full.
 
 `USERS.TXT`, with 100 users at most: register, log in, no echo of the password
 (`IAC WILL ECHO`), a salted hash, and a limit on the tries. It starts with an
-experiment: SHA-256 written in BASIC, timed on the R6. README.md assumes that
+experiment: SHA-256 written in BASIC, timed on the R6. The issue assumes that
 there is no cryptographic hash, but if this is fast enough, split over rounds
 of the loop if it must be, it is the hash.
 
@@ -221,8 +223,8 @@ the router forward a port.
 
 ### V1.0: the look
 
-ANSI colors that each user may turn on, and the documents for the users and the
-sysop.
+ANSI colors that each user may turn on, and a README.md that is complete for the
+users and the sysop.
 
 ### Ideas with no stage
 
