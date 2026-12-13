@@ -70,7 +70,7 @@ the bytes of `TCP$` to the line editor, and gives a whole line to the routine
 of the session's state, with `ON ... GOSUB`. A `GET` takes the sysop's keys.
 
 A session's data is in arrays indexed by its channel from V0.1 on, with
-`NCH = 1`, so V0.2 raises a number and does not rewrite the program.
+`NCH = 1`, so V0.3 raises a number and does not rewrite the program.
 
 ### Layers
 
@@ -125,7 +125,7 @@ or its own:
 ### Output
 
 All of it goes through `PROCSEND`. In V0.1 that is the `TCP SEND` that waits,
-as there is no other caller to hold up. V0.2 changes only its inside, to a
+as there is no other caller to hold up. V0.3 changes only its inside, to a
 queue for each session and `TCP SEND` with `K`. A session with output in its
 queue gets no new input handled, so a queue never holds more than one page.
 
@@ -215,29 +215,30 @@ Steps, each with its tests:
 Not in it: a second caller, whose connection simply gets no answer, accounts,
 and forums.
 
-### V0.2: several callers
+### V0.2: the sysop
+
+At the board's own screen and keyboard, as there are no accounts yet: delete a
+message, throw out the caller, a screen of the sessions, and a log file. The
+screen goes over all `NCH` channels, so it needs no change for V0.3.
+
+### V0.3: several callers
 
 Three sessions at once, the queue of output, and `W`, who is on. The fourth
 channel listens only while the three are taken, as any listening channel may get
 the next caller, and it says that the board is full.
 
-### V0.3: accounts
+### V0.4: accounts
 
 `USERS.TXT`, with 100 users at most: register, log in, no echo of the password
 (`IAC WILL ECHO`), a salted hash, and a limit on the tries. It starts with an
 experiment: SHA-256 written in BASIC, timed on the R6. The issue assumes that
 there is no cryptographic hash, but if this is fast enough, split over rounds
-of the loop if it must be, it is the hash.
+of the loop if it must be, it is the hash. The sysop can now also lock a user.
 
-### V0.4: forums
+### V0.5: forums
 
 `FORUMS.TXT`, and `F01.MSG` and so on, pages, replies, and the messages that are
 new since the last visit.
-
-### V0.5: the sysop
-
-Delete a message, lock a user, throw out a caller, a screen of the sessions, and
-a log file.
 
 ### V0.6: the Internet
 
@@ -286,8 +287,8 @@ The cases of V0.1:
 - **The card holds the network up.** No connection moves during a statement of
   the card. The time of an `APPEND#`, and of the scan of a long file, is measured
   on the R6 in V0.1, and sets the limits.
-- **Messages in a forum** (V0.4): how many, which follows from those times.
-- **Guests** (V0.3): whether one may read without an account.
+- **Messages in a forum** (V0.5): how many, which follows from those times.
+- **Guests** (V0.4): whether one may read without an account.
 - **Telnet and the 8th bit** (V0.1): some clients may strip it unless the option
   `BINARY` is agreed on. To be tested with the real ones; `nc` strips nothing.
 - **The time of UTF-8** (V0.1): `PROCSEND` visits each character in BASIC. The
