@@ -296,6 +296,37 @@ A deleted message stays in the sysop's list as `(deleted)`, and callers do not s
 it at all. The bottom row gathers the sysop's keys with `GET`, as an `INPUT` would
 stop the main loop.
 
+- **The screen** is drawn with `CHAR`, which neither moves the cursor nor scrolls,
+  and only what changed is drawn again: the clock and the idle times once a second,
+  the rest after an event. A state is `name`, `menu`, or `writing`, and `LAST` is the
+  caller's last command. `today` counts the callers since midnight, or since the
+  start if that is later.
+- **No `PRINT` while the server runs**, as it would scroll the screen. Errors and the
+  store's remarks become lines of the log.
+- **A setting turns the screen off**, and the log is then printed as in V0.1.
+  `CHAR` does not reach the console, so without it `make play` would show nothing.
+- **The keys**: `N`, `P`, `L`, and `Q` act at once. `D`, `R`, and `T` gather a number
+  up to RETURN, and ESC drops it. `D` asks first, as does `Q` while a caller is on.
+  CTRL-C stops the server at once.
+- **`R` and `L`** use the rows of the messages and the log: `R` for a message, up
+  to the next key, and `L` for the log alone, up to the next `L`. The log's latest
+  lines are in an array, so `L` reads no file. The sysop's message is in row 0 of
+  `BD$`, which no channel uses.
+- **A thrown out caller** is told so, and an unfinished post is lost.
+- **A deleted message** is a new record with its number, date, and author, no body,
+  and an empty subject, which no post can have. So the format stays the same:
+
+      @1|15|2026-12-12 22:47:10|ANNA|0|0|
+
+  `MP%` has the offset of such a record as a negative number, so `L` skips it
+  without a read of the card. The number is not used again. The text stays in the
+  file until a PC makes it smaller.
+- **The log file**, `BBS.LOG`, gets the lines of the screen's log with the date. They
+  are gathered, and written at most once a second, with one open, append, and close,
+  and at the stop. The error handler only adds to them, as it must not touch the
+  card. When the write fails, the log says so once, and the next try is a minute
+  later, so a missing card does not reach the limit on errors.
+
 A draft of the screen, which is 80×32 characters. The frame only marks its edges,
 and the empty rows have room for the two more sessions of V0.3:
 
@@ -306,14 +337,14 @@ and the empty rows have room for the two more sessions of V0.3:
 | SESSIONS                                                on 1 of 1, today 7     |
 | CH STATE      NAME             ADDRESS          SINCE     IDLE   LAST          |
 |--------------------------------------------------------------------------------|
-| 1  reading    SØREN            192.168.1.23     14:29:41  0:12   R 17          |
+| 1  menu       SØREN            192.168.1.23     14:29:41  0:12   R 17          |
 |                                                                                |
 | MESSAGES                                                17, deleted 1          |
 |   NO  DATE             AUTHOR           LINES  SUBJECT                         |
 |--------------------------------------------------------------------------------|
 |   17  2026-12-13 14:30 MICHAEL              2  Hello world                     |
 |   16  2026-12-13 11:02 SØREN                5  Blåbærgrød, the recipe          |
-|   15  2026-12-12 22:47 ANNA                 1  (deleted)                       |
+|   15  2026-12-12 22:47 ANNA                 0  (deleted)                       |
 |   14  2026-12-12 20:15 ANNA                12  Which SD card do you use?       |
 |   13  2026-12-12 19:58 MICHAEL              3  Re: the fan of the R6           |
 |   12  2026-12-11 21:30 BO                   7  The fan of the R6               |
@@ -335,6 +366,22 @@ and the empty rows have room for the two more sessions of V0.3:
 | Delete message 16, "Blåbærgrød, the recipe", by SØREN (Y/N)? _                 |
 +--------------------------------------------------------------------------------+
 ```
+
+Steps, each with its tests:
+
+1. [ ] Tests that press a key during a run and read the screen, in niceemu and on
+       the board
+2. [ ] The screen: the sessions, the messages, the log, and the clock, and the
+       setting that turns it off
+3. [ ] The sysop's keys: the bottom row, `N` and `P`, `R`, `L`, `T`, and `Q`
+4. [ ] `D`: the record of a deleted message, in the store, for the callers, and on
+       the screen
+5. [ ] The log file
+6. [ ] A run on the R6 at its own screen and keyboard, and the times of the screen
+       and of the log file
+
+Not in it: a second caller, a sysop who calls over the network, and locking a user,
+which needs accounts.
 
 ### V0.3: several callers
 
@@ -387,8 +434,16 @@ there, copies the server to `NICE/BBS`, keeps its messages in `TEST.MSG`, never 
 
 niceemu without its window takes the console's keys from a file, as a read of a
 pipe or a terminal would stop the whole system until a key came. So a test gives
-its keys before the run, and a key during one, which V0.2 needs, has to come over
-`--link` or the window.
+its keys before the run.
+
+The tests of V0.2 need a key during a run, and the screen. Tried on 2026-12-13:
+
+- `--link` alone does not do, as a read of the console waits there too. With
+  `--link` and `--window` together it does not wait, and `--eth-udp` works beside them.
+- That needs a niceemu built with its window, `make window` in
+  `nice_cpu/emulator`. `SDL_VIDEODRIVER=dummy` runs it with no display.
+- The link reads the screen's memory, at `0xFFFF0000`, only while the program is
+  paused, so a test pauses it, reads, and lets it go on.
 
 niceemu runs in real time here, so the timeouts are settings at the top of the
 program, which a test lowers.
@@ -407,6 +462,19 @@ The cases of V0.1:
   the next one gets in
 - 200 trapped errors, with no frames lost
 
+The cases of V0.2:
+
+- The screen before, during, and after a call, with Danish letters, a long subject,
+  and more messages than rows
+- A trapped error, which is a line of the log and does not scroll the screen
+- A caller who is served while the sysop has typed half a command
+- A caller thrown out at the menu and in the middle of a post, after which the next
+  one gets in
+- A deleted message: gone for callers, `(deleted)` for the sysop, also after a
+  restart, and its number not used again
+- `D`, `R`, and `T` with a number that is not there, and `N` answered to the question
+- The log file after a stop, and with no card
+
 ## Risks and open questions
 
 - **The card holds the network up.** No connection moves during a statement of
@@ -419,6 +487,8 @@ The cases of V0.1:
   | 1000 | 1052 | 3.4 | 5.2 | 9.0 |
 
   So only the scan is slow, about 1 ms a message.
+- **The log file grows** (V0.2): whether an append to a long file takes longer, and
+  so holds the network up, is measured in step 6.
 - **Messages in a forum** (V0.5): how many, which follows from those times.
 - **Guests** (V0.4): whether one may read without an account.
 - **The time of UTF-8** (V0.1): `PROCSEND` visits each character in BASIC. A page
