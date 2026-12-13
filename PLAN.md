@@ -1,0 +1,260 @@
+# Plan
+
+How nice_bbs, a bulletin board system in BASIC for the MEGA65 R6, is to be
+built: the architecture, the files on the card, and the stages. The idea and
+the limits of BASIC that shape it are in [README.md](README.md), the text of
+[NiceMonMEGA65 #208](https://github.com/MJoergen/NiceMonMEGA65/issues/208).
+
+## Decisions
+
+Taken on 2026-12-13.
+
+| Question | Decision | Why |
+|---|---|---|
+| Language | The server is all BASIC. Python runs on the PC only, for tests and tools. | The point of the project. |
+| First version | One message wall, one caller at a time, no passwords. | It tries TCP, the card, and the main loop end to end, and is already a BBS. |
+| Source | One file with line numbers, `src/bbs.bas`. | The board loads it exactly as it is in git, with no build step. |
+| Network | The LAN first, the Internet only after a stage of its own. | NiceMon V3.3.1 has TCP sequence numbers that can be guessed (#211). |
+| Look | Plain ASCII of 80 columns, ANSI colors later. | Works in `telnet` and `nc`, and tests compare text. |
+
+README.md was written before BASIC had TCP. Since then:
+
+- TCP is there
+  ([#207](https://github.com/MJoergen/NiceMonMEGA65/issues/207)), in V3.3.1.
+- `TCP SEND#N, A$, K` never waits, so a slow peer need not hold the others.
+- `TCPIP$(N)` gives the peer's address, for the log and for limits.
+
+## The platform
+
+| NiceMon | What the BBS uses |
+|---|---|
+| V3.3.1 | Everything in V0.1 to V0.5. `RUN "BBS/BBS"` enters the folder `NICE/BBS`, so the program finds its data files beside it. |
+| V3.4 | [#211](https://github.com/MJoergen/NiceMonMEGA65/issues/211): a random word at `0xFFFFFF52`, for the passwords' salts, and TCP sequence numbers that cannot be guessed. Needed before the Internet. |
+| V3.5 | Not planned yet, so nothing depends on it. |
+
+What depends on the version sits in one procedure each, such as `PROCSALT`,
+which falls back to `RND` where the random word reads 0, so a migration
+changes one place.
+
+Candidates for issues in NiceMonMEGA65, filed only when a stage proves the
+need: rename a file, tell a file's read position, a hash function, and more
+than 4 connections.
+
+## The repo
+
+    src/bbs.bas         the server
+    tests/              tests in Python, which run it in niceemu
+    tools/bridge.py     a TCP port of the PC, passed on to the BBS in niceemu
+    Makefile            test, play, card, load, put
+
+`NICEMON`, `../NiceMonMEGA65` by default, is a checkout of NiceMonMEGA65 of
+V3.3.1 or later with its submodule, as for nice_chess. From it come:
+
+- `nice_cpu/emulator/zig-out/bin/niceemu`, and `build/rom_test.bin`, the ROM
+  of the tests.
+- `tools/lib/tcppeer.py`, a TCP peer on niceemu's Ethernet frames.
+- `tools/nicemon.py`: `load --bas` types the program into the board and runs
+  it, and `sd` copies files to its card.
+- `card()` and `Run` in `tools/weathertest.py`, the pattern for a card's
+  image and a run with a peer.
+
+## Architecture
+
+### One loop that never waits for a caller
+
+Each round of the main loop visits every channel: it reads `TCPSTATE`, feeds
+the bytes of `TCP$` to the line editor, and gives a whole line to the routine
+of the session's state, with `ON ... GOSUB`. A `GET` takes the sysop's keys.
+
+A session's data is in arrays indexed by its channel from V0.1 on, with
+`NCH = 1`, so V0.2 raises a number and does not rewrite the program.
+
+### Layers
+
+Each layer has a range of lines, and calls only those below it in this table,
+or its own:
+
+| Lines | Layer |
+|---|---|
+| 10-990 | The settings (port, limits), `DIM`, the start, and the main loop |
+| 1000-2990 | Connections: listen, accept, close, timeouts |
+| 3000-5990 | The states of a session: name, menu, list, read, compose |
+| 6000-6990 | The terminal: the telnet filter, the line editor, `PROCSEND` |
+| 7000-7990 | The store: the only code that touches the card |
+| 8000-8990 | The sysop's screen and the log |
+| 9000-9990 | The error handler |
+
+### The life of a channel
+
+| `TCPSTATE` | What the loop does |
+|---|---|
+| 0 | `TCP LISTEN#N` |
+| 5 | Nothing: no caller yet |
+| 2 | The first time, a new session and the banner; then its input |
+| 3, or negative | Takes the input that is left, and `TCP CLOSE#N` |
+| 4 | Waits. A peer that vanished can hold this state for 2 minutes, so after a few seconds `TCP CLOSE#N, 1` |
+
+### Input
+
+- Telnet's option sequences, which start with `IAC`, are dropped by a small
+  state machine, whose state is kept per session, as a sequence may be split
+  over two reads.
+- CR, LF, CR LF, and CR NUL each end one line, so `telnet`, PuTTY, and `nc`
+  all work.
+- Only the codes 32 to 126 are kept, and backspace and DEL delete. So no
+  caller can send escape sequences to another's terminal.
+- A line is cut at 78 characters, far from the 255 where BASIC gives `String
+  too long`.
+
+### Output
+
+All of it goes through `PROCSEND`. In V0.1 that is the `TCP SEND` that waits,
+as there is no other caller to hold up. V0.2 changes only its inside, to a
+queue for each session and `TCP SEND` with `K`. A session with output in its
+queue gets no new input handled, so a queue never holds more than one page.
+
+### Errors
+
+- There is one `TRAP`. The handler sets `FAIL`, shows `ERR$(ER)`, `EL`, and
+  `DS$` on the board's screen, and does `RESUME NEXT`. It never touches the
+  card, as an error in the handler stops the program.
+- It must not `RESUME` at the main loop. After an error the frames of the
+  `GOSUB`s and procedures that were running stay, and a `FOR` does not drop
+  them either, so each error would leak some of the 512 words of frames, up to
+  an `Out of memory`.
+- `RESUME NEXT` after an error in an `IF` goes on at the next line, and an
+  `EOF` of a file that did not open fails each time. So the store's procedures
+  test `FAIL` after each open and in each loop that reads.
+- Too many errors in a short time end in `RUN`: every channel is reset, and the
+  server starts again from what is on the card.
+
+## The files on the card
+
+They are in `NICE/BBS`, text with LF line ends, and they only grow. A message
+is gathered in memory and written with one open, append, and close, so a caller
+who drops leaves no half message. A message is:
+
+    @1|17|2026-12-13 14:30:00|MICHAEL|2|46|Hello world
+     The first line of the body.
+     The second one.
+
+The header has the format's version, the message's number, the date, the author,
+the lines of the body, the bytes of the body with its blanks and LFs, and the
+subject. Each line of the body starts with a blank, so no text can pass for a
+header. A name has no `|`, and the subject comes last, so it may have one.
+
+- **The scan at the start** reads a header, and uses the bytes of the body to
+  `SEEK#` to the next. BASIC cannot tell where it is in a file, so the program
+  counts: that is why a line must end in LF alone, also after an edit on a PC.
+- **The index** is an array of whole numbers, the offset of each message.
+  `LOF` right after `APPEND#` is the offset of a new one.
+- **A damaged file**: where a header should start with `@` and does not, the
+  scan reads on line by line to the next that does, and tells the sysop.
+- **The wall** of V0.1, `WALL.MSG`, has this format too, so it becomes the first
+  forum with no conversion.
+- **A change**, such as a new password or a deleted message, is a new record,
+  and the last one counts. A PC makes the files smaller.
+
+## Stages
+
+Each is usable, has its tests, and gets a tag.
+
+### V0.1: the wall
+
+One caller at a time, on port 2323. The server gets an address with `DHCP` if it
+has none. The caller gives a name, any name, with no password, and then:
+
+| Command | What it does |
+|---|---|
+| `L` | Lists the latest 20 messages |
+| `R n` | Reads message `n` |
+| `P` | Posts: a subject, then up to 20 lines. `.` ends it, and `/A` drops it |
+| `?` | Help |
+| `Q` | Quits |
+
+A caller with no input for 5 minutes is logged off, as one idle caller would
+block the board. The board's own screen shows a line for each event, and `Q` on
+its keyboard stops the server.
+
+Steps, each with its tests:
+
+1. [ ] The Makefile, the card's image, the bridge, and a server that greets and
+       echoes
+2. [ ] The line editor and the telnet filter
+3. [ ] The store: append, scan, read
+4. [ ] The commands, the idle limit, and the error handler
+5. [ ] A run on the R6 with `telnet`, and the times of the card
+
+Not in it: a second caller, whose connection simply gets no answer, accounts,
+and forums.
+
+### V0.2: several callers
+
+Three sessions at once, the queue of output, and `W`, who is on. The fourth
+channel listens only while the three are taken, as any listening channel may get
+the next caller, and it says that the board is full.
+
+### V0.3: accounts
+
+`USERS.TXT`, with 100 users at most: register, log in, no echo of the password
+(`IAC WILL ECHO`), a salted hash, and a limit on the tries. It starts with an
+experiment: SHA-256 written in BASIC, timed on the R6. README.md assumes that
+there is no cryptographic hash, but if this is fast enough, split over rounds
+of the loop if it must be, it is the hash.
+
+### V0.4: forums
+
+`FORUMS.TXT`, and `F01.MSG` and so on, pages, replies, and the messages that are
+new since the last visit.
+
+### V0.5: the sysop
+
+Delete a message, lock a user, throw out a caller, a screen of the sessions, and
+a log file.
+
+### V0.6: the Internet
+
+Needs NiceMon V3.4, for #211. Limits for each address, for the registrations of
+a day, and for the posts of an hour; tests with hostile input, and a run of some
+days. The banner says that telnet sends passwords in the clear. Only then does
+the router forward a port.
+
+### V1.0: the look
+
+ANSI colors that each user may turn on, and the documents for the users and the
+sysop.
+
+### Ideas with no stage
+
+Mail between users, chat, files to fetch, and games.
+
+## Tests
+
+`make test` runs the real program in niceemu, with a new card's image, and talks
+to it through the bridge with plain sockets. What a real TCP stack cannot be made
+to do, a window of 0 or a peer that vanishes, is a `Script` of `tcppeer.py`.
+`make play` starts the same for a person: `telnet localhost 2323`, with no board.
+
+niceemu runs in real time here, so the timeouts are settings at the top of the
+program, which a test lowers.
+
+The cases of V0.1:
+
+- A message posted, listed, and read, and found again after a restart
+- A missing card, which gives the caller a message and does not stop the server
+- A body line that looks like a header, and a damaged file
+- A name with characters that are not allowed, and a line of 1000 characters
+- The four line ends, and an option of telnet split over two segments
+- A caller who leaves in the middle of a post, and one who vanishes, after which
+  the next one gets in
+- 200 trapped errors, with no frames lost
+
+## Risks and open questions
+
+- **The card holds the network up.** No connection moves during a statement of
+  the card. The time of an `APPEND#`, and of the scan of a long file, is measured
+  on the R6 in V0.1, and sets the limits.
+- **Messages in a forum** (V0.4): how many, which follows from those times.
+- **Guests** (V0.3): whether one may read without an account.
+- **Danish letters**: terminals send them as UTF-8, and the input drops them for
+  now. To decide before the files have much text.
