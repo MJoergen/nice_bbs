@@ -14,9 +14,13 @@
  185 REM The wall's file, the highest number of a message, and the most lines
  186 REM of a body
  190 WALL$ = "WALL.MSG": NMAX = 5000: BMAX = 20
+ 192 REM The characters of a name, and the messages that L lists
+ 194 AMAX = 16: LISTN = 20
+ 196 REM The minutes without input after which a caller is logged off
+ 198 IDLE = 5
  200 REM UP: 1 while the channel has a caller. AD$: the caller's address.
- 210 REM TC: when the close began.
- 220 DIM UP(NCH), AD$(NCH), TC(NCH)
+ 210 REM TC: when the close began. TL: when the last input came.
+ 220 DIM UP(NCH), AD$(NCH), TC(NCH), TL(NCH)
  230 REM The input. IB$: bytes not looked at yet. LN$: the line so far.
  240 REM CR: 1 after a CR. TN: the state of the telnet filter. UL, UB: the
  250 REM bytes of a letter in UTF-8 still to come, and what its last one adds.
@@ -24,6 +28,12 @@
  270 REM The wall. MP%: the offset of each message in the file plus 1, or 0.
  275 REM BN, BD$: the lines of a body, which channel N writes or reads
  280 DIM MP%(NMAX), BN(NCH), BD$(NCH, BMAX), HF$(5)
+ 282 REM The sessions. ST: what a line is, 1 the name, 2 a command, 3 a subject,
+ 284 REM 4 a line of a body, 0 nothing, as the session is over. NA$: the name.
+ 286 DIM ST(NCH), NA$(NCH), SU$(NCH)
+ 290 REM More than EMAX errors in ETIME microseconds start the server again.
+ 292 REM EC: the errors since ET
+ 294 EMAX = 50: ETIME = 10000000: EC = 0: ET = 0
  300 PRINT "NICE BBS "; VER$
  310 IF PEEK(0xFFFFFFB0) = 0 THEN DHCP
  320 IF PEEK(0xFFFFFFB0) = 0 THEN PRINT "The BBS needs an IP address": END
@@ -54,9 +64,11 @@
 1100 REM A handshake or a close that failed had no caller
 1110 IF UP(N) = 0 THEN PROCCLOSE(N): ENDPROC
 1120 PROCINPUT(N)
-1130 IF S = 2 THEN ENDPROC
+1122 IF ST(N) = 0 THEN PROCCLOSE(N): ENDPROC
+1130 IF S = 2 THEN PROCIDLE(N): ENDPROC
 1140 REM The peer closed, and no more bytes come: the rest, then the close
-1150 DO WHILE GOT: PROCINPUT(N): LOOP
+1150 DO WHILE GOT AND ST(N) > 0: PROCINPUT(N): LOOP
+1155 IF ST(N) = 0 THEN PROCCLOSE(N): ENDPROC
 1160 IF S = 3 THEN PROCLOG(N, "hung up") ELSE PROCLOG(N, "lost, error " + STR$(-S))
 1170 PROCCLOSE(N)
 1180 ENDPROC
@@ -65,7 +77,7 @@
 1220  TCP LISTEN#N, PORT
 1230 ENDPROC
 1300 DEF PROCOPEN(N)
-1310  UP(N) = 1: AD$(N) = TCPIP$(N)
+1310  UP(N) = 1: AD$(N) = TCPIP$(N): TL(N) = TI
 1320  PROCLOG(N, "connected")
 1330  PROCFRESH(N)
 1340  PROCBANNER(N)
@@ -80,13 +92,24 @@
 1530 TCP CLOSE#N, 1
 1540 PROCLOG(N, "gone, reset")
 1550 ENDPROC
-3000 REM The session
-3005 REM GNU telnet drops a byte of a typed letter until it has DO BINARY
+1600 REM One idle caller would block the board
+1610 DEF PROCIDLE(N)
+1620 IF GOT THEN TL(N) = TI: ENDPROC
+1630 IF TI - TL(N) < IDLE * 60000000 THEN ENDPROC
+1640 PROCSEND(N, NL$ + "You were idle for too long. Goodbye." + NL$)
+1650 PROCLOG(N, "idle for " + STR$(IDLE) + " minutes, logged off")
+1660 PROCCLOSE(N)
+1670 ENDPROC
+3000 REM The session. A routine that ends it sets ST to 0, and the connections'
+3005 REM layer closes it. GNU telnet drops a byte of a typed letter until it
+3008 REM has DO BINARY.
 3010 DEF PROCBANNER(N)
 3015  PROCRAW(N, CHR$(255) + CHR$(253) + CHR$(0))
 3020  PROCSEND(N, NL$ + "NICE BBS " + VER$ + NL$)
 3030  PROCSEND(N, "A bulletin board in BASIC on a MEGA65" + NL$ + NL$)
-3040 ENDPROC
+3040  ST(N) = 1: NA$(N) = ""
+3050  PROCPROMPT(N)
+3060 ENDPROC
 3100 REM One line at most in each visit, so that no caller holds the loop
 3110 DEF PROCINPUT(N)
 3120  LOCAL A$
@@ -94,11 +117,139 @@
 3140 IF WHOLE = 0 THEN ENDPROC
 3150 A$ = LN$(N): LN$(N) = ""
 3160 PROCLINE(N, A$)
-3170 ENDPROC
-3200 REM A line of the caller, which goes back as it was understood
+3170 PROCPROMPT(N)
+3180 ENDPROC
+3200 REM A line of the caller, by the state of the session
 3210 DEF PROCLINE(N, A$)
-3220  PROCSEND(N, A$ + NL$)
-3230 ENDPROC
+3220  ON ST(N) GOTO 3230, 3240, 3250, 3260
+3230 PROCNAME(N, UPPER$(TRIM$(A$))): ENDPROC
+3240 PROCCOMMAND(N, UPPER$(TRIM$(A$))): ENDPROC
+3250 PROCSUBJECT(N, TRIM$(A$)): ENDPROC
+3260 PROCBODY(N, A$)
+3270 ENDPROC
+3300 REM What the next line is asked with
+3310 DEF PROCPROMPT(N)
+3320  ON ST(N) GOTO 3340, 3350, 3360, 3370
+3330 ENDPROC
+3340 PROCSEND(N, "Your name: "): ENDPROC
+3350 PROCSEND(N, NL$ + "> "): ENDPROC
+3360 PROCSEND(N, "Subject: "): ENDPROC
+3370 IF BN(N) < BMAX THEN PROCSEND(N, STR$(BN(N) + 1, 2) + ": ") ELSE PROCSEND(N, ". or /A: ")
+3380 ENDPROC
+3400 REM The name, in capitals
+3410 DEF PROCNAME(N, A$)
+3420 IF A$ = "" THEN ENDPROC
+3430 IF FNISNAME(A$) = 0 THEN
+3440  PROCSEND(N, "A name has up to " + STR$(AMAX) + " letters, digits, blanks, and . - _ '" + NL$)
+3450 ENDPROC
+3460 ENDIF
+3470 NA$(N) = A$: ST(N) = 2
+3480 PROCLOG(N, "logged in as " + A$)
+3490 PROCSEND(N, "Welcome, " + A$ + ". ")
+3500 PROCREADY
+3510 IF FAIL THEN PROCNOCARD(N): ENDPROC
+3520 IF MCNT = 1 THEN PROCSEND(N, "There is 1 message.") ELSE PROCSEND(N, "There are " + STR$(MCNT) + " messages.")
+3530 PROCSEND(N, " Type ? for help." + NL$)
+3540 ENDPROC
+3600 REM Whether A$, in capitals, is a name. No | is in it, for the store.
+3610 DEF FNISNAME(A$)
+3620  LOCAL C, I
+3630  IF LEN(A$) > AMAX THEN = 0
+3640  FOR I = 1 TO LEN(A$)
+3650   C = ASC(MID$(A$, I, 1))
+3660   IF C < 192 AND INSTR("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .-_'", CHR$(C)) = 0 THEN = 0
+3670   IF C = 215 OR C = 247 THEN = 0
+3680  NEXT I
+3690 = 1
+3700 DEF PROCNOCARD(N)
+3710  PROCSEND(N, "The messages cannot be read now." + NL$)
+3720 ENDPROC
+4000 REM The commands. C$ is in capitals.
+4010 DEF PROCCOMMAND(N, C$)
+4020 IF C$ = "" THEN ENDPROC
+4030 IF C$ = "?" THEN PROCHELP(N): ENDPROC
+4040 IF C$ = "L" THEN PROCLIST(N): ENDPROC
+4050 IF LEFT$(C$, 1) = "R" THEN PROCSHOW(N, FNWHOLE(TRIM$(MID$(C$, 2)))): ENDPROC
+4060 IF C$ = "P" THEN PROCCOMPOSE(N): ENDPROC
+4070 IF C$ = "Q" THEN PROCQUIT(N): ENDPROC
+4080 PROCSEND(N, "There is no such command. Type ? for help." + NL$)
+4090 ENDPROC
+4100 DEF PROCHELP(N)
+4110  PROCSEND(N, "L     List the latest " + STR$(LISTN) + " messages" + NL$)
+4120  PROCSEND(N, "R n   Read message n" + NL$)
+4130  PROCSEND(N, "P     Post a message" + NL$)
+4140  PROCSEND(N, "?     This help" + NL$)
+4150  PROCSEND(N, "Q     Quit" + NL$)
+4160 ENDPROC
+4200 DEF PROCQUIT(N)
+4210  PROCSEND(N, "Goodbye, " + NA$(N) + "." + NL$)
+4220  PROCLOG(N, "quit")
+4230  ST(N) = 0
+4240 ENDPROC
+4300 REM The latest messages, the last first, in rows of up to 79 characters
+4310 DEF PROCLIST(N)
+4320  LOCAL K, M
+4330  PROCREADY
+4340 IF FAIL THEN PROCNOCARD(N): ENDPROC
+4350 IF MCNT = 0 THEN PROCSEND(N, "There are no messages yet. P posts one." + NL$): ENDPROC
+4360 PROCSEND(N, "  No  Date              " + FNPAD$("Author", AMAX) + "  Subject" + NL$)
+4370 M = MTOP
+4380 DO WHILE M > 0 AND K < LISTN
+4390  PROCHEAD(M)
+4400 IF FAIL THEN PROCNOCARD(N): ENDPROC
+4410 IF HNO > 0 THEN K = K + 1: PROCSEND(N, LEFT$(STR$(M, 4) + "  " + FNPAD$(HT$, 16) + "  " + FNPAD$(HA$, AMAX) + "  " + HS$, 79) + NL$)
+4420 M = M - 1
+4430 LOOP
+4440 ENDPROC
+4450 REM A$ in K characters
+4460 DEF FNPAD$(A$, K) = LEFT$(A$ + STRING$(K, " "), K)
+4500 REM Message M, or -1 for what is no number
+4510 DEF PROCSHOW(N, M)
+4520  LOCAL K
+4530 IF M < 0 THEN PROCSEND(N, "R needs the number of a message, as in R 1." + NL$): ENDPROC
+4540 PROCFETCH(N, M)
+4550 IF FAIL THEN PROCNOCARD(N): ENDPROC
+4560 IF HNO = 0 THEN PROCSEND(N, "There is no message " + STR$(M) + "." + NL$): ENDPROC
+4570 PROCLOG(N, "read message " + STR$(M))
+4580 PROCSEND(N, "Message " + STR$(M) + ", by " + HA$ + ", " + LEFT$(HT$, 16) + NL$)
+4590 PROCSEND(N, "Subject: " + HS$ + NL$ + NL$)
+4600 DO WHILE K < BN(N)
+4610  K = K + 1: PROCSEND(N, BD$(N, K) + NL$)
+4620 LOOP
+4630 ENDPROC
+5000 REM A post. The card is tried first, before the caller writes the text.
+5010 DEF PROCCOMPOSE(N)
+5020  PROCREADY
+5030 IF FAIL THEN PROCNOCARD(N): ENDPROC
+5040 IF MTOP >= NMAX THEN PROCSEND(N, "The wall is full." + NL$): ENDPROC
+5050 ST(N) = 3
+5060 ENDPROC
+5100 DEF PROCSUBJECT(N, A$)
+5110 IF A$ = "" OR UPPER$(A$) = "/A" THEN PROCDROP(N): ENDPROC
+5120 SU$(N) = A$: BN(N) = 0: ST(N) = 4
+5130 PROCSEND(N, "Up to " + STR$(BMAX) + " lines. A line with only . ends the message, /A drops it." + NL$)
+5140 ENDPROC
+5200 DEF PROCDROP(N)
+5210  ST(N) = 2
+5220  PROCSEND(N, "The message is dropped." + NL$)
+5230 ENDPROC
+5300 REM The last line that has room ends the message too. After a failure of
+5310 REM the card the text is kept.
+5320 DEF PROCBODY(N, A$)
+5330  LOCAL C$
+5340  C$ = UPPER$(TRIM$(A$))
+5350 IF C$ = "/A" THEN PROCDROP(N): ENDPROC
+5360 IF C$ <> "." THEN
+5370 IF BN(N) >= BMAX THEN ENDPROC
+5380 BN(N) = BN(N) + 1: BD$(N, BN(N)) = A$
+5390 IF BN(N) < BMAX THEN ENDPROC
+5400 ENDIF
+5410 PROCPOST(N, NA$(N), SU$(N))
+5420 IF FAIL THEN PROCSEND(N, "The message cannot be saved now. A . tries again, /A drops it." + NL$): ENDPROC
+5430 ST(N) = 2
+5440 PROCLOG(N, "posted message " + STR$(HNO))
+5450 PROCSEND(N, "Message " + STR$(HNO) + " is posted." + NL$)
+5460 ENDPROC
 6000 REM The terminal: the input of a new caller
 6010 DEF PROCFRESH(N)
 6020  IB$(N) = "": LN$(N) = "": CR(N) = 0: TN(N) = 0: UL(N) = 0
@@ -278,36 +429,42 @@
 7545  BN(N) = BN(N) + 1: BD$(N, BN(N)) = MID$(A$, 2)
 7550 LOOP
 7555 DCLOSE#1
+7558 IF FAIL THEN WOK = 0
 7560 ENDPROC
 7600 REM Leaves the file open after the header of message M
 7605 DEF PROCOPENAT(M)
 7610  LOCAL H$
-7615  HNO = 0: FAIL = 0
-7620  IF WOK = 0 THEN PROCSCAN
+7615  HNO = 0
+7620  PROCREADY
 7625 IF M < 1 OR M > MTOP THEN ENDPROC
 7630 IF MP%(M) = 0 THEN ENDPROC
 7635 DOPEN#1, WALL$
-7640 IF FAIL THEN ENDPROC
+7640 IF FAIL THEN WOK = 0: ENDPROC
 7645 SEEK#1, MP%(M) - 1
 7650 LINE INPUT#1, H$
 7655 PROCHEADER(H$)
 7660 REM Another message there: the file is not the one that was read
-7665 IF HNO <> M THEN FAIL = 1: WOK = 0
-7670 IF FAIL THEN HNO = 0
+7665 IF HNO <> M THEN FAIL = 1
+7670 IF FAIL THEN HNO = 0: WOK = 0
 7675 ENDPROC
+7680 REM Reads the wall again after a failure, or with another card
+7685 DEF PROCREADY
+7690  FAIL = 0
+7692  IF WOK = 0 THEN PROCSCAN
+7695 ENDPROC
 7700 REM Appends a message with the body of BD$(N, 1) to BD$(N, BN(N)). A$, the
 7705 REM author, has no |. HNO is its number, or 0 with FAIL.
 7710 DEF PROCPOST(N, A$, S$)
 7715  LOCAL B, K, P
-7720  HNO = 0: FAIL = 0
-7725  IF WOK = 0 THEN PROCSCAN
+7720  HNO = 0
+7725  PROCREADY
 7730 IF FAIL THEN ENDPROC
 7735 IF MTOP >= NMAX THEN FAIL = 1: PRINT WALL$; " is full": ENDPROC
 7740 DO WHILE K < BN(N)
 7745  K = K + 1: B = B + LEN(BD$(N, K)) + 2
 7750 LOOP
 7755 APPEND#1, WALL$
-7760 IF FAIL THEN ENDPROC
+7760 IF FAIL THEN WOK = 0: ENDPROC
 7765 IF TORN THEN PRINT#1
 7770 TORN = 0: P = LOF(1)
 7775 PRINT#1, "@1|" + STR$(MTOP + 1) + "|" + TIME$ + "|" + A$ + "|" + STR$(BN(N)) + "|" + STR$(B) + "|" + S$
@@ -330,4 +487,8 @@
 9020 FAIL = 1
 9030 IF ER = 4 OR ER = 5 OR ER = 112 OR ER = 113 THEN PRINT DS$; ELSE PRINT ERR$(ER);
 9040 PRINT " in "; EL
-9050 RESUME NEXT
+9050 REM RUN drops the caller, and reads the card again
+9060 IF TI - ET > ETIME THEN ET = TI: EC = 0
+9070 EC = EC + 1
+9080 IF EC > EMAX THEN PRINT "Too many errors, the server starts again": RUN
+9090 RESUME NEXT

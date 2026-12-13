@@ -56,6 +56,15 @@ class TestBbs(test_bbs.TestBbs):
         return board
 
 
+class TestSession(test_bbs.TestSession):
+    WALL = TEST
+    test_gone = None                    # type: ignore[assignment]
+    boot = TestBbs.boot                 # type: ignore[assignment]
+
+    def setUp(self) -> None:
+        delete_wall()
+
+
 class TestStore(test_bbs.TestStore):
     WALL = TEST
     test_card_full = None               # type: ignore[assignment]

@@ -155,8 +155,9 @@ written as `CHR$(248)` and so on.
 - `RESUME NEXT` after an error in an `IF` goes on at the next line, and an
   `EOF` of a file that did not open fails each time. So the store's procedures
   test `FAIL` after each open and in each loop that reads.
-- Too many errors in a short time end in `RUN`: every channel is reset, and the
-  server starts again from what is on the card.
+- More than 50 errors in 10 seconds end in `RUN`: every channel is reset, and the
+  server starts again from what is on the card. Without a card a command gives one
+  or two errors, so a caller who types does not come near it.
 
 ## The files on the card
 
@@ -188,7 +189,8 @@ header. A name has no `|`, and the subject comes last, so it may have one.
   whether it ended in CR LF, which the offsets need. A file that does not end in
   a LF gets one before the next message.
 - **A card that fails**: the next use of the store reads the file again, so a
-  post never takes a number that is in use.
+  post never takes a number that is in use, and a card that is put back works. A
+  post that failed keeps its text, and `.` tries again.
 - **The wall** of V0.1, `WALL.MSG`, has this format too, so it becomes the first
   forum with no conversion.
 - **A change**, such as a new password or a deleted message, is a new record,
@@ -216,7 +218,9 @@ block the board. The board's own screen shows a line for each event, and `Q` on
 its keyboard stops the server.
 
 A name is kept and shown in capitals, with `UPPER$`, so `søren` and `SØREN` are
-the same. The server does not echo what the caller types: `telnet` on a port
+the same. It has up to 16 characters: letters, digits, blanks, and `. - _ '`. An
+empty subject drops the post, as `/A` does, and the 20th line ends it, as `.` does.
+The server does not echo what the caller types: `telnet` on a port
 other than 23 normally does that itself, as does a terminal that runs `nc`.
 
 A draft of a session, with made-up messages:
@@ -276,7 +280,7 @@ Steps, each with its tests:
        echoes
 2. [x] The line editor, the telnet filter, and UTF-8 in and out
 3. [x] The store: append, scan, read, and an error handler that sets `FAIL`
-4. [ ] The commands, the idle limit, and the error handler's limit on errors
+4. [x] The commands, the idle limit, and the error handler's limit on errors
 5. [ ] A run on the R6 with `telnet`, and the times of the card
 
 Not in it: a second caller, whose connection simply gets no answer, accounts,
