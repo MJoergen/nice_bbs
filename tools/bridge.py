@@ -128,6 +128,9 @@ class Bbs:
     """niceemu with the card's image card, or none for "", and its console's input keys,
     and the port of the PC for its callers: a free one when port is 0."""
 
+    host = "127.0.0.1"                  # where a caller connects
+    caller = "10.0.0.2"                 # and what the board sees
+
     def __init__(self, card: str, port: int = 0, keys: str = KEYS) -> None:
         self.server = socket.create_server(("127.0.0.1", port))
         self.port: int = self.server.getsockname()[1]

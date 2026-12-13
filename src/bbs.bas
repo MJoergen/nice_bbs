@@ -31,10 +31,11 @@
  326 PROCSCAN
  327 IF WOK THEN PRINT "Messages: "; MCNT ELSE PRINT "The messages cannot be read"
  330 PRINT "Port "; PORT; ", Q stops the server"
- 400 REM The main loop: a key of the sysop, and a visit to every channel
+ 400 REM The main loop: a key of the sysop, and a visit to every channel.
+ 405 REM BASIC looks for CTRL-C now and then only, so GET mostly takes it
  410 DO
  420  GET K$
- 430  IF K$ = "q" OR K$ = "Q" THEN EXIT
+ 430  IF K$ = "q" OR K$ = "Q" OR K$ = CHR$(3) THEN EXIT
  440  FOR N = 1 TO NCH: PROCCHAN(N): NEXT N
  450 LOOP
  460 TCP CLOSE
@@ -80,7 +81,9 @@
 1540 PROCLOG(N, "gone, reset")
 1550 ENDPROC
 3000 REM The session
+3005 REM GNU telnet drops a byte of a typed letter until it has DO BINARY
 3010 DEF PROCBANNER(N)
+3015  PROCRAW(N, CHR$(255) + CHR$(253) + CHR$(0))
 3020  PROCSEND(N, NL$ + "NICE BBS " + VER$ + NL$)
 3030  PROCSEND(N, "A bulletin board in BASIC on a MEGA65" + NL$ + NL$)
 3040 ENDPROC

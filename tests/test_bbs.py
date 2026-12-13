@@ -8,8 +8,10 @@ of the BBS of its own. Only the Python standard library is used.
 """
 
 import os
+import re
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -24,7 +26,8 @@ from lib.tcppeer import Conn, Script, Segment  # noqa: E402
 
 CARD = ""
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "bbs.bas")
-BANNER = b"\r\nNICE BBS V0.1\r\nA bulletin board in BASIC on a MEGA65\r\n\r\n"
+# It starts with DO BINARY, for the letters that GNU telnet would drop
+BANNER = b"\xff\xfd\0\r\nNICE BBS V0.1\r\nA bulletin board in BASIC on a MEGA65\r\n\r\n"
 # As KEYS, with lines that change the settings between the LOAD and the RUN
 LOAD = 'IP "10.0.0.9"\rLOAD "BBS/BBS"\r'
 
@@ -56,19 +59,23 @@ class Vanish(Script):
 
 class TestBbs(unittest.TestCase):
     def start(self, keys: str = KEYS, ready: str = "^Port 2323, ") -> Bbs:
+        bbs = self.boot(keys)
+        self.assertTrue(bbs.wait(ready), bbs.console)
+        return bbs
+
+    def boot(self, keys: str) -> Bbs:
+        """test_board.py has the board's."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        card = shutil.copy(CARD, tmp.name)
-        bbs = Bbs(card, keys=keys)
+        bbs = Bbs(shutil.copy(CARD, tmp.name), keys=keys)
         self.addCleanup(bbs.close)
-        self.assertTrue(bbs.wait(ready), bbs.console)
         return bbs
 
     def call(self, bbs: Bbs) -> socket.socket:
         """A caller who got the banner; the channel may take a moment to listen."""
         end = time.monotonic() + 10
         while True:
-            s = socket.create_connection(("127.0.0.1", bbs.port), timeout=10)
+            s = socket.create_connection((bbs.host, bbs.port), timeout=10)
             self.addCleanup(s.close)
             try:
                 banner = get(s, len(BANNER))
@@ -96,7 +103,7 @@ class TestBbs(unittest.TestCase):
         s = self.call(bbs)
         self.check(s, b"hello\r\n", b"hello\r\n")
         self.check(s, b"line\r\n" * 500, b"line\r\n" * 500)
-        self.assertTrue(bbs.wait(r"^\d\d:\d\d:\d\d  1  10\.0\.0\.2         connected$"), bbs.console)
+        self.assertTrue(bbs.wait(r"^\d\d:\d\d:\d\d  1  " + re.escape(f"{bbs.caller:15}") + "  connected$"), bbs.console)
 
     def test_line_ends(self) -> None:
         s = self.call(self.start())
@@ -143,22 +150,18 @@ class TestBbs(unittest.TestCase):
         """A segment for each byte, with time between them for the BBS to
         read it: an option, a subnegotiation, letters, and CR LF."""
         bbs = self.start()
-        conn = bbs.connect(Script())
-        self.assertTrue(bbs.wait("connected$"), bbs.console)
+        s = self.call(bbs)
+        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         for byte in b"\xff\xfb\x18a\xff\xfa\x18\0\xff\xf0\xc3\xb8\xe2\x82\xac\r\nb\r\n":
-            with bbs.peer.lock:
-                conn.send(bytes([byte]))
-            time.sleep(0.03)
-        answer = BANNER + "aø?\r\nb\r\n".encode()
-        end = time.monotonic() + 10
-        while len(conn.received) < len(answer) and time.monotonic() < end:
-            time.sleep(0.02)
-        self.assertEqual(conn.received, answer)
+            s.sendall(bytes([byte]))
+            time.sleep(0.05)
+        answer = "aø?\r\nb\r\n".encode()
+        self.assertEqual(get(s, len(answer)), answer)
 
     def test_long_output(self) -> None:
         """A text whose UTF-8 does not fit in a string of BASIC."""
         bbs = self.start(LOAD + "100 VER$ = STRING$(200, CHR$(248))\rRUN\r")
-        s = socket.create_connection(("127.0.0.1", bbs.port), timeout=10)
+        s = socket.create_connection((bbs.host, bbs.port), timeout=10)
         self.addCleanup(s.close)
         banner = BANNER.replace(b"V0.1", "ø".encode() * 200)
         self.assertEqual(get(s, len(banner)), banner)
@@ -196,10 +199,9 @@ class TestBbs(unittest.TestCase):
     def test_reset(self) -> None:
         """A caller whose connection is reset does not stop the server."""
         bbs = self.start()
-        conn = bbs.connect(Script())
-        self.assertTrue(bbs.wait("connected$"), bbs.console)
-        with bbs.peer.lock:
-            conn.rst()
+        s = self.call(bbs)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        s.close()
         self.assertTrue(bbs.wait("lost, error 54$"), bbs.console)
         self.call(bbs)
 
@@ -214,13 +216,17 @@ class TestBbs(unittest.TestCase):
         """One caller at a time: another gets no banner, and does no harm."""
         bbs = self.start()
         s = self.call(bbs)
-        with socket.create_connection(("127.0.0.1", bbs.port), timeout=1) as other:
-            try:
+        try:                            # the board does not answer, and the bridge does
+            with socket.create_connection((bbs.host, bbs.port), timeout=1) as other:
                 data = other.recv(1)
-            except (ConnectionResetError, socket.timeout):
-                data = b""
-            self.assertEqual(data, b"")
+        except (ConnectionResetError, socket.timeout):
+            data = b""
+        self.assertEqual(data, b"")
         self.check(s, b"still here\r\n", b"still here\r\n")
+
+    def test_ctrl_c_stops(self) -> None:
+        """Whether BASIC takes it as its break, or the GET of the main loop."""
+        self.start(KEYS + "\x03", ready=r"^(The server is stopped|Break in \d+\n.*)\nREADY\.$")
 
     def test_q_stops(self) -> None:
         self.start(KEYS + "q", ready=r"^The server is stopped\nREADY\.$")
@@ -237,6 +243,7 @@ class TestStore(unittest.TestCase):
             'IF HNO > 0 THEN PRINT "#"; HNO; "/"; HA$; "/"; HS$; "/"; HL; "/"; BN(1)',
             'IF HNO > 0 AND BN(1) > 0 THEN FOR K = 1 TO BN(1): PRINT "["; BD$(1, K); "]": NEXT K',
             'NEXT M')
+    WALL = "WALL.MSG"
     ANNA = "#{}/ANNA/A | subject/2/2\n[The first line.]\n[@1|9|no header]\n"
 
     def setUp(self) -> None:
@@ -244,6 +251,10 @@ class TestStore(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = tmp.name
         self.card = shutil.copy(CARD, tmp.name)
+
+    def boot(self, keys: str, card: bool) -> Bbs:
+        """test_board.py has the board's."""
+        return Bbs(self.card if card else "", keys=keys)
 
     def put(self, data: bytes, name: str = "NICE/BBS/WALL.MSG") -> None:
         path = os.path.join(self.tmp, "file")
@@ -261,7 +272,7 @@ class TestStore(unittest.TestCase):
         keys = load + settings + "400 GOTO 20000\r"
         for k, line in enumerate(lines + ('PRINT "DONE"', "END")):
             keys += f"{20000 + 10 * k} {line}\r"
-        with Bbs(self.card if load == LOAD else "", keys=keys + "RUN\r") as bbs:
+        with self.boot(keys + "RUN\r", load == LOAD) as bbs:
             self.assertTrue(bbs.wait("^DONE\nREADY"), bbs.console)
             return bbs.console.split("\nRUN\n", 1)[1]
 
@@ -315,7 +326,7 @@ class TestStore(unittest.TestCase):
             with self.subTest(name):
                 self.put(wall)
                 out = self.run_lines(*self.SHOW, *self.POST, "M = MTOP: PROCFETCH(1, M)", self.SHOW[1])
-                self.assertIn(f"WALL.MSG is damaged after message {after}\n", out)
+                self.assertIn(f"{self.WALL} is damaged after message {after}\n", out)
                 self.assertIn(f"Messages: {left}\n", out)
                 self.assertNotIn(" in ", out)
                 if left == 2:
@@ -340,7 +351,7 @@ class TestStore(unittest.TestCase):
 
     def test_wall_full(self) -> None:
         out = self.run_lines(*self.POST, *self.POST, settings="195 NMAX = 1\r")
-        self.assertIn("posted 1 0\nWALL.MSG is full\nposted 0 1\n", out)
+        self.assertIn(f"posted 1 0\n{self.WALL} is full\nposted 0 1\n", out)
         self.assertEqual(self.wall().count(b"ANNA"), 1)
 
     def test_card_full(self) -> None:

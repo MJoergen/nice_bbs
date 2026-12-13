@@ -49,7 +49,8 @@ than 4 connections.
     tests/              tests in Python, which run it in niceemu
     tools/bridge.py     a TCP port of the PC, passed on to the BBS in niceemu
     tools/format.py     writes the server as BASIC's LIST shows it
-    Makefile            test, format, play, card, load, put
+    tools/board.py      the server on the board, for its tests
+    Makefile            test, format, play, card, load, put, board-test
 
 `NICEMON`, `../NiceMonMEGA65` by default, is a checkout of NiceMonMEGA65 of
 V3.3.1 or later with its submodule, as for nice_chess. From it come:
@@ -104,6 +105,9 @@ or its own:
   state machine, whose state is kept per session, as a sequence may be split
   over two reads. Only `DO TIMING-MARK` has an answer, `WONT TIMING-MARK`:
   `telnet` sends it after a Ctrl-C, and shows nothing from the BBS until then.
+- The banner starts with `IAC DO BINARY`. Without it, GNU `telnet` 2.5 drops the
+  byte `85` that is typed, so an `Å` is lost. `nc` strips nothing, and passes
+  the 3 bytes on to the terminal, which may show them as strange characters.
 - CR, LF, CR LF, and CR NUL each end one line, so `telnet`, PuTTY, and `nc`
   all work.
 - After the telnet filter, UTF-8 is decoded to ISO 8859-1. The decoder's state
@@ -372,6 +376,11 @@ to it through the bridge with plain sockets. What a real TCP stack cannot be mad
 to do, a window of 0 or a peer that vanishes, is a `Script` of `tcppeer.py`.
 `make play` starts the same for a person: `telnet localhost 2323`, with no board.
 
+`make board-test ETH=IP` runs the same tests on the board, with its card and real
+TCP, but for a peer that vanishes, a full card, and no card. It stops what runs
+there, copies the server to `NICE/BBS`, keeps its messages in `TEST.MSG`, never in
+`WALL.MSG`, and prints the times of the card and of the output.
+
 niceemu without its window takes the console's keys from a file, as a read of a
 pipe or a terminal would stop the whole system until a key came. So a test gives
 its keys before the run, and a key during one, which V0.2 needs, has to come over
@@ -397,13 +406,16 @@ The cases of V0.1:
 ## Risks and open questions
 
 - **The card holds the network up.** No connection moves during a statement of
-  the card. The time of an `APPEND#`, and of the scan of a long file, is measured
-  on the R6 in V0.1, and sets the limits.
-- **The time of the scan** (V0.1): about 28000 steps a message in niceemu, so
-  about 1 second for 1000 messages on the R6, and the card's time on top.
+  the card. On the R6, with messages of 5 lines (2026-12-13), in ms:
+
+  | Messages | The scan at the start | A header | A message | A post |
+  |---:|---:|---:|---:|---:|
+  | 10 | 52 | 2.1 | 3.6 | 8.7 |
+  | 100 | 141 | 2.2 | 3.7 | 8.8 |
+  | 1000 | 1052 | 3.4 | 5.2 | 9.0 |
+
+  So only the scan is slow, about 1 ms a message.
 - **Messages in a forum** (V0.5): how many, which follows from those times.
 - **Guests** (V0.4): whether one may read without an account.
-- **Telnet and the 8th bit** (V0.1): some clients may strip it unless the option
-  `BINARY` is agreed on. To be tested with the real ones; `nc` strips nothing.
-- **The time of UTF-8** (V0.1): `PROCSEND` visits each character in BASIC. The
-  time of a page is measured on the R6.
+- **The time of UTF-8** (V0.1): `PROCSEND` visits each character in BASIC. A page
+  of 20 lines of 78 takes 56 ms on the R6, and 93 ms when all are Danish letters.

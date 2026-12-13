@@ -12,7 +12,7 @@ export NICEMON
 # take them. Only the board targets need one.
 BOARDLINK = $(if $(ETH),--eth $(ETH),$(if $(PORT),--port $(PORT),$(error ETH=IP or PORT=DEVICE names the board)))
 
-.PHONY: help test format play card load put clean
+.PHONY: help test format play card load put board-test clean
 .DELETE_ON_ERROR:
 
 help:
@@ -23,6 +23,7 @@ help:
 	@echo "make card                  make build/card.img, a card with the BBS alone"
 	@echo "make load ETH=IP           type the BBS into the board, and run it"
 	@echo "make put ETH=IP            copy the BBS to the board's card, for RUN \"BBS/BBS\""
+	@echo "make board-test ETH=IP     run the tests on the board; they stop what runs there"
 	@echo "make clean                 delete build/, with the card of make play"
 	@echo "PORT=DEVICE reaches the board over its UART in place of ETH=IP, and"
 	@echo "NICEMON=DIR names the checkout of NiceMonMEGA65, $(NICEMON)"
@@ -54,6 +55,9 @@ load:
 put:
 	$(PYTHON) $(NICEMON)/tools/nicemon.py sd $(BOARDLINK) mkdir BBS
 	$(PYTHON) $(NICEMON)/tools/nicemon.py sd $(BOARDLINK) put src/bbs.bas BBS/BBS.BAS
+
+board-test:
+	$(PYTHON) tests/test_board.py $(or $(ETH),$(error ETH=IP names the board)) $(ARGS)
 
 clean:
 	rm -rf build
