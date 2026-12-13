@@ -125,7 +125,7 @@ class Passage(Script):
 
 
 class Bbs:
-    """niceemu with the card's image card, and its console's input keys,
+    """niceemu with the card's image card, or none for "", and its console's input keys,
     and the port of the PC for its callers: a free one when port is 0."""
 
     def __init__(self, card: str, port: int = 0, keys: str = KEYS) -> None:
@@ -140,7 +140,7 @@ class Bbs:
         self.input.write(keys)
         self.input.flush()
         self.emu = subprocess.Popen(
-            [NICEEMU, "-i", self.input.name, "--sd0", card,
+            [NICEEMU, "-i", self.input.name, *(["--sd0", card] if card else []),
              "--eth-udp", f"127.0.0.1:{self.peer.emu_port}",
              "--eth-peer", f"127.0.0.1:{self.peer.port}", ROM],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

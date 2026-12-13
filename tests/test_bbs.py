@@ -10,6 +10,7 @@ of the BBS of its own. Only the Python standard library is used.
 import os
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -223,6 +224,146 @@ class TestBbs(unittest.TestCase):
 
     def test_q_stops(self) -> None:
         self.start(KEYS + "q", ready=r"^The server is stopped\nREADY\.$")
+
+
+class TestStore(unittest.TestCase):
+    """The store alone: lines from 20000 on, in place of the main loop, call it."""
+
+    TIME = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"
+    POST = ('BN(1) = 2: BD$(1, 1) = "The first line.": BD$(1, 2) = "@1|9|no header"',
+            'PROCPOST(1, "ANNA", "A | subject"): PRINT "posted "; HNO; " "; FAIL')
+    # What the messages 1 to 4 are, a line for each that is there, and its body
+    SHOW = ('FOR M = 1 TO 4: PROCFETCH(1, M)',
+            'IF HNO > 0 THEN PRINT "#"; HNO; "/"; HA$; "/"; HS$; "/"; HL; "/"; BN(1)',
+            'IF HNO > 0 AND BN(1) > 0 THEN FOR K = 1 TO BN(1): PRINT "["; BD$(1, K); "]": NEXT K',
+            'NEXT M')
+    ANNA = "#{}/ANNA/A | subject/2/2\n[The first line.]\n[@1|9|no header]\n"
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+        self.card = shutil.copy(CARD, tmp.name)
+
+    def put(self, data: bytes, name: str = "NICE/BBS/WALL.MSG") -> None:
+        path = os.path.join(self.tmp, "file")
+        with open(path, "wb") as f:
+            f.write(data)
+        subprocess.run(["mcopy", "-o", "-i", self.card, path, "::" + name], check=True)
+
+    def wall(self) -> bytes:
+        return subprocess.run(["mtype", "-i", self.card, "::NICE/BBS/WALL.MSG"],
+                              check=True, capture_output=True).stdout
+
+    def run_lines(self, *lines: str, settings: str = "", load: str = LOAD) -> str:
+        """What the BBS prints from its start on, with lines for its main loop.
+        With another load than from the card, it has no card."""
+        keys = load + settings + "400 GOTO 20000\r"
+        for k, line in enumerate(lines + ('PRINT "DONE"', "END")):
+            keys += f"{20000 + 10 * k} {line}\r"
+        with Bbs(self.card if load == LOAD else "", keys=keys + "RUN\r") as bbs:
+            self.assertTrue(bbs.wait("^DONE\nREADY"), bbs.console)
+            return bbs.console.split("\nRUN\n", 1)[1]
+
+    def test_post_and_read(self) -> None:
+        out = self.run_lines(*self.POST, *self.POST, *self.SHOW)
+        self.assertIn("Messages: 0\n", out)
+        self.assertIn("posted 1 0\nposted 2 0\n" + self.ANNA.format(1) + self.ANNA.format(2) + "DONE", out)
+        text = (r"@1\|{}\|" + self.TIME.replace("{4}", "{{4}}")
+                + r"\|ANNA\|2\|33\|A \| subject\n The first line.\n @1\|9\|no header\n")
+        self.assertRegex(self.wall().decode(), "^" + text.format(1) + text.format(2) + "$")
+        # After a restart
+        out = self.run_lines(*self.SHOW, *self.POST)
+        self.assertNotIn("damaged", out)
+        self.assertIn("Messages: 2\n", out)
+        self.assertIn(self.ANNA.format(1) + self.ANNA.format(2) + "posted 3 0\n", out)
+        self.assertRegex(self.wall().decode(),
+                         "^" + text.format(1) + text.format(2) + text.format(3) + "$")
+
+    def test_danish(self) -> None:
+        """A byte a letter on the card, and an empty body and subject."""
+        self.run_lines('BN(1) = 1: BD$(1, 1) = CHR$(230) + CHR$(248) + CHR$(229)',
+                       'PROCPOST(1, "S" + CHR$(216) + "REN", CHR$(197))',
+                       'BN(1) = 0: PROCPOST(1, "BO", "")')
+        self.assertRegex(self.wall().decode("latin-1"),
+                         rf"^@1\|1\|{self.TIME}\|SØREN\|1\|5\|Å\n æøå\n"
+                         rf"@1\|2\|{self.TIME}\|BO\|0\|0\|\n$")
+        self.assertIn("#1/SØREN/Å/1/1\n[æøå]\n#2/BO//0/0\nDONE", self.run_lines(*self.SHOW))
+
+    def test_largest(self) -> None:
+        self.run_lines('BN(1) = 20: FOR K = 1 TO 20: BD$(1, K) = STRING$(78, "x"): NEXT K',
+                       'PROCPOST(1, STRING$(20, "N"), STRING$(78, "S"))', *self.POST)
+        out = self.run_lines(*self.SHOW)
+        self.assertNotIn("damaged", out)
+        self.assertIn("/20/20\n" + ("[" + "x" * 78 + "]\n") * 20 + self.ANNA.format(2), out)
+
+    def test_damaged(self) -> None:
+        """Each message after a damage is found, and one posted after it too."""
+        one = b"@1|1|2026-12-13 14:30:00|BO|1|7|one\n first\n"
+        two = b"@1|2|2026-12-13 14:31:00|BO|1|8|two\n second\n"
+        for name, wall, left, after in (
+                ("count too small", one.replace(b"|7|", b"|3|") + two, 2, 1),
+                ("count too large", one.replace(b"|7|", b"|9|") + two, 2, 1),
+                ("count past the end", one.replace(b"|7|", b"|999999999|") + two, 2, 1),
+                ("count no number", one.replace(b"|7|", b"|1E9999|") + two, 1, 0),
+                ("number too high", one.replace(b"@1|1|", b"@1|5001|") + two, 1, 0),
+                ("text first", b"junk\n@junk\n" + b"x" * 300 + b"\n" + one + two, 2, 0),
+                ("text between", one + b"\0\xff@1|\n\n" + two, 2, 1),
+                ("CR LF", (one + two).replace(b"\n", b"\r\n"), 2, 1),
+                ("cut in a body", one + two[:-4], 2, 2),
+                ("cut in a header", one + two[:20], 1, 1)):
+            with self.subTest(name):
+                self.put(wall)
+                out = self.run_lines(*self.SHOW, *self.POST, "M = MTOP: PROCFETCH(1, M)", self.SHOW[1])
+                self.assertIn(f"WALL.MSG is damaged after message {after}\n", out)
+                self.assertIn(f"Messages: {left}\n", out)
+                self.assertNotIn(" in ", out)
+                if left == 2:
+                    self.assertIn("#1/BO/one/1/1\n[first]\n#2/BO/two/1/1\n[sec", out)
+                self.assertRegex(out, r"posted (\d) 0\n#\1/ANNA")
+                self.assertTrue(self.wall().startswith(wall))
+                self.assertIn(f"Messages: {left + 1}\n", self.run_lines())
+
+    def test_no_such_message(self) -> None:
+        """That is no failure, on an empty wall either."""
+        show = 'PROCFETCH(1, M): PRINT "read "; HNO; " "; FAIL; " "; BN(1)'
+        loop = ("FOR M = -1 TO 2", show, "NEXT M")
+        self.assertIn("Port 2323, Q stops the server\n" + "read 0 0 0\n" * 4 + "DONE", self.run_lines(*loop))
+        self.put(b"@1|1|t|BO|0|0|one\n@1|3|t|BO|0|0|three\n")
+        self.assertIn("read 0 0 0\nread 0 0 0\nread 1 0 0\nread 0 0 0\nDONE", self.run_lines(*loop))
+
+    def test_last_record_counts(self) -> None:
+        self.put(b"@1|1|t|BO|0|0|old\n@1|3|t|BO|0|0|three\n@1|1|t|BO|0|0|new\n")
+        out = self.run_lines(*self.SHOW)
+        self.assertIn("Messages: 2\n", out)
+        self.assertIn("#1/BO/new/0/0\n#3/BO/three/0/0\nDONE", out)
+
+    def test_wall_full(self) -> None:
+        out = self.run_lines(*self.POST, *self.POST, settings="195 NMAX = 1\r")
+        self.assertIn("posted 1 0\nWALL.MSG is full\nposted 0 1\n", out)
+        self.assertEqual(self.wall().count(b"ANNA"), 1)
+
+    def test_card_full(self) -> None:
+        """A post that does not fit fails, and the one before it is still there."""
+        self.run_lines(*self.POST)
+        mdir = subprocess.run(["mdir", "-i", self.card, "::"], check=True, capture_output=True).stdout
+        free = mdir.split(b"bytes free")[0].split(b"\n")[-1].replace(b" ", b"")
+        self.put(b"\0" * int(free), "ROOM")
+        out = self.run_lines('BN(1) = 20: FOR K = 1 TO 20: BD$(1, K) = STRING$(78, "x"): NEXT K',
+                             'PROCPOST(1, "ANNA", "long"): PRINT "posted "; HNO; " "; FAIL',
+                             *self.SHOW)
+        self.assertIn("File error 30", out)
+        self.assertIn("posted 0 1\n", out)
+        self.assertIn(self.ANNA.format(1), out)
+
+    def test_no_card(self) -> None:
+        """Each use of the store fails, and the BBS goes on."""
+        with open(SOURCE, encoding="ascii") as f:
+            load = 'IP "10.0.0.9"\r' + f.read().replace("\n", "\r")
+        out = self.run_lines(*self.POST, 'PROCHEAD(1): PRINT "read "; HNO; " "; FAIL', load=load)
+        self.assertIn("The messages cannot be read\nPort 2323", out)
+        self.assertIn("posted 0 1\n", out)
+        self.assertIn("read 0 1\n", out)
 
 
 def main(argv: List[str]) -> None:

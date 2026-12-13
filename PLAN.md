@@ -175,10 +175,16 @@ header. A name has no `|`, and the subject comes last, so it may have one.
 - **The text is ISO 8859-1**, a byte for each character, so the bytes of a body
   are its `LEN`. An editor on a PC must keep that: a file saved as UTF-8 has
   wrong counts.
-- **The index** is an array of whole numbers, the offset of each message.
+- **The index** is an array of whole numbers, the offset of each message plus 1
+  by the message's number, or 0. It has room for 5000, and then the wall is full.
   `LOF` right after `APPEND#` is the offset of a new one.
 - **A damaged file**: where a header should start with `@` and does not, the
-  scan reads on line by line to the next that does, and tells the sysop.
+  scan goes on from the last good header, byte by byte, to the next line that
+  does, and tells the sysop. It goes by bytes, as a line read does not tell
+  whether it ended in CR LF, which the offsets need. A file that does not end in
+  a LF gets one before the next message.
+- **A card that fails**: the next use of the store reads the file again, so a
+  post never takes a number that is in use.
 - **The wall** of V0.1, `WALL.MSG`, has this format too, so it becomes the first
   forum with no conversion.
 - **A change**, such as a new password or a deleted message, is a new record,
@@ -265,8 +271,8 @@ Steps, each with its tests:
 1. [x] The Makefile, the card's image, the bridge, and a server that greets and
        echoes
 2. [x] The line editor, the telnet filter, and UTF-8 in and out
-3. [ ] The store: append, scan, read
-4. [ ] The commands, the idle limit, and the error handler
+3. [x] The store: append, scan, read, and an error handler that sets `FAIL`
+4. [ ] The commands, the idle limit, and the error handler's limit on errors
 5. [ ] A run on the R6 with `telnet`, and the times of the card
 
 Not in it: a second caller, whose connection simply gets no answer, accounts,
@@ -393,6 +399,8 @@ The cases of V0.1:
 - **The card holds the network up.** No connection moves during a statement of
   the card. The time of an `APPEND#`, and of the scan of a long file, is measured
   on the R6 in V0.1, and sets the limits.
+- **The time of the scan** (V0.1): about 28000 steps a message in niceemu, so
+  about 1 second for 1000 messages on the R6, and the card's time on top.
 - **Messages in a forum** (V0.5): how many, which follows from those times.
 - **Guests** (V0.4): whether one may read without an account.
 - **Telnet and the 8th bit** (V0.1): some clients may strip it unless the option
