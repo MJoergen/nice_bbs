@@ -1,0 +1,59 @@
+# nice_bbs: a bulletin board system in BASIC for the MEGA65 (PLAN.md).
+# make help lists the targets.
+
+# A checkout of NiceMonMEGA65, V3.3.1 or later, with its submodule
+NICEMON ?= ../NiceMonMEGA65
+PYTHON  ?= python3
+# The PC's port of make play
+PLAYPORT ?= 2323
+export NICEMON
+
+# How to reach the board: ETH=IP or PORT=DEVICE, as NiceMonMEGA65's tools
+# take them. Only the board targets need one.
+BOARDLINK = $(if $(ETH),--eth $(ETH),$(if $(PORT),--port $(PORT),$(error ETH=IP or PORT=DEVICE names the board)))
+
+.PHONY: help test format play card load put clean
+.DELETE_ON_ERROR:
+
+help:
+	@echo "make test                  run the tests, in niceemu"
+	@echo "make format                write src/bbs.bas as BASIC's LIST shows it"
+	@echo "make play [PLAYPORT=2323]  run the BBS in niceemu, for telnet localhost 2323;"
+	@echo "                           its card, build/play.img, is kept between the runs"
+	@echo "make card                  make build/card.img, a card with the BBS alone"
+	@echo "make load ETH=IP           type the BBS into the board, and run it"
+	@echo "make put ETH=IP            copy the BBS to the board's card, for RUN \"BBS/BBS\""
+	@echo "make clean                 delete build/, with the card of make play"
+	@echo "PORT=DEVICE reaches the board over its UART in place of ETH=IP, and"
+	@echo "NICEMON=DIR names the checkout of NiceMonMEGA65, $(NICEMON)"
+
+test: build/card.img
+	$(PYTHON) tests/test_bbs.py build/card.img $(ARGS)
+
+format: build/card.img
+	$(PYTHON) tools/format.py build/card.img src/bbs.bas
+
+play: build/card.img
+	@test -e build/play.img || cp build/card.img build/play.img
+	@mcopy -o -i build/play.img src/bbs.bas ::NICE/BBS/BBS.BAS
+	@$(PYTHON) tools/bridge.py --port $(PLAYPORT) build/play.img
+
+card: build/card.img
+
+build/card.img: src/bbs.bas Makefile
+	@mkdir -p build
+	@rm -f $@
+	truncate -s 64M $@
+	mkfs.fat -F 32 -s 1 $@ > /dev/null
+	mmd -i $@ ::NICE ::NICE/BBS
+	mcopy -i $@ src/bbs.bas ::NICE/BBS/BBS.BAS
+
+load:
+	$(PYTHON) $(NICEMON)/tools/nicemon.py load $(BOARDLINK) --bas src/bbs.bas
+
+put:
+	$(PYTHON) $(NICEMON)/tools/nicemon.py sd $(BOARDLINK) mkdir BBS
+	$(PYTHON) $(NICEMON)/tools/nicemon.py sd $(BOARDLINK) put src/bbs.bas BBS/BBS.BAS
+
+clean:
+	rm -rf build

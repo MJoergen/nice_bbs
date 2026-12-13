@@ -48,7 +48,8 @@ than 4 connections.
     src/bbs.bas         the server
     tests/              tests in Python, which run it in niceemu
     tools/bridge.py     a TCP port of the PC, passed on to the BBS in niceemu
-    Makefile            test, play, card, load, put
+    tools/format.py     writes the server as BASIC's LIST shows it
+    Makefile            test, format, play, card, load, put
 
 `NICEMON`, `../NiceMonMEGA65` by default, is a checkout of NiceMonMEGA65 of
 V3.3.1 or later with its submodule, as for nice_chess. From it come:
@@ -92,7 +93,7 @@ or its own:
 | `TCPSTATE` | What the loop does |
 |---|---|
 | 0 | `TCP LISTEN#N` |
-| 5 | Nothing: no caller yet |
+| 5, or 1 | Nothing: no caller yet, or one whose handshake is not done |
 | 2 | The first time, a new session and the banner; then its input |
 | 3, or negative | Takes the input that is left, and `TCP CLOSE#N` |
 | 4 | Waits. A peer that vanished can hold this state for 2 minutes, so after a few seconds `TCP CLOSE#N, 1` |
@@ -260,7 +261,7 @@ Connection closed by foreign host.
 
 Steps, each with its tests:
 
-1. [ ] The Makefile, the card's image, the bridge, and a server that greets and
+1. [x] The Makefile, the card's image, the bridge, and a server that greets and
        echoes
 2. [ ] The line editor, the telnet filter, and UTF-8 in and out
 3. [ ] The store: append, scan, read
@@ -363,6 +364,11 @@ Mail between users, chat, files to fetch, and games.
 to it through the bridge with plain sockets. What a real TCP stack cannot be made
 to do, a window of 0 or a peer that vanishes, is a `Script` of `tcppeer.py`.
 `make play` starts the same for a person: `telnet localhost 2323`, with no board.
+
+niceemu without its window takes the console's keys from a file, as a read of a
+pipe or a terminal would stop the whole system until a key came. So a test gives
+its keys before the run, and a key during one, which V0.2 needs, has to come over
+`--link` or the window.
 
 niceemu runs in real time here, so the timeouts are settings at the top of the
 program, which a test lowers.
