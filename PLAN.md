@@ -203,6 +203,61 @@ A caller with no input for 5 minutes is logged off, as one idle caller would
 block the board. The board's own screen shows a line for each event, and `Q` on
 its keyboard stops the server.
 
+A name is kept and shown in capitals, with `UPPER$`, so `søren` and `SØREN` are
+the same. The server does not echo what the caller types: `telnet` on a port
+other than 23 normally does that itself, as does a terminal that runs `nc`.
+
+A draft of a session, with made-up messages:
+
+```
+$ telnet 192.168.1.64 2323
+Trying 192.168.1.64...
+Connected to 192.168.1.64.
+Escape character is '^]'.
+
+NICE BBS V0.1
+A bulletin board in BASIC on a MEGA65
+
+Your name: søren
+Welcome, SØREN. There are 16 messages. Type ? for help.
+
+> ?
+L     List the latest 20 messages
+R n   Read message n
+P     Post a message
+?     This help
+Q     Quit
+
+> l
+  No  Date              Author            Subject
+  16  2026-12-13 11:02  SØREN             Blåbærgrød, the recipe
+  15  2026-12-12 22:47  ANNA              test
+  14  2026-12-12 20:15  ANNA              Which SD card do you use?
+  (...)
+
+> r 14
+Message 14, by ANNA, 2026-12-12 20:15
+Subject: Which SD card do you use?
+
+Mine is slow when a file gets long.
+(...)
+
+> p
+Subject: Re: Which SD card do you use?
+Up to 20 lines. A line with only . ends the message, /A drops it.
+ 1: An old one of 8 GB.
+ 2: It works fine, også med æ, ø og å.
+ 3: .
+Message 17 is posted.
+
+> r 99
+There is no message 99.
+
+> q
+Goodbye, SØREN.
+Connection closed by foreign host.
+```
+
 Steps, each with its tests:
 
 1. [ ] The Makefile, the card's image, the bridge, and a server that greets and
@@ -220,6 +275,50 @@ and forums.
 At the board's own screen and keyboard, as there are no accounts yet: delete a
 message, throw out the caller, a screen of the sessions, and a log file. The
 screen goes over all `NCH` channels, so it needs no change for V0.3.
+
+A deleted message stays in the sysop's list as `(deleted)`, and callers do not see
+it at all. The bottom row gathers the sysop's keys with `GET`, as an `INPUT` would
+stop the main loop.
+
+A draft of the screen, which is 80×32 characters. The frame only marks its edges,
+and the empty rows have room for the two more sessions of V0.3:
+
+```
++--------------------------------------------------------------------------------+
+| NICE BBS V0.2            192.168.1.64 port 2323            2026-12-13 14:32:10 |
+|                                                                                |
+| SESSIONS                                                on 1 of 1, today 7     |
+| CH STATE      NAME             ADDRESS          SINCE     IDLE   LAST          |
+|--------------------------------------------------------------------------------|
+| 1  reading    SØREN            192.168.1.23     14:29:41  0:12   R 17          |
+|                                                                                |
+| MESSAGES                                                17, deleted 1          |
+|   NO  DATE             AUTHOR           LINES  SUBJECT                         |
+|--------------------------------------------------------------------------------|
+|   17  2026-12-13 14:30 MICHAEL              2  Hello world                     |
+|   16  2026-12-13 11:02 SØREN                5  Blåbærgrød, the recipe          |
+|   15  2026-12-12 22:47 ANNA                 1  (deleted)                       |
+|   14  2026-12-12 20:15 ANNA                12  Which SD card do you use?       |
+|   13  2026-12-12 19:58 MICHAEL              3  Re: the fan of the R6           |
+|   12  2026-12-11 21:30 BO                   7  The fan of the R6               |
+|                                                                                |
+| LOG                                                                            |
+|--------------------------------------------------------------------------------|
+| 14:24:07  1  192.168.1.40     connected                                        |
+| 14:24:15  1  192.168.1.40     logged in as ANNA                                |
+| 14:29:15  1  192.168.1.40     idle for 5 minutes, logged off                   |
+| 14:29:33  1  192.168.1.23     connected                                        |
+| 14:29:41  1  192.168.1.23     logged in as SØREN                               |
+| 14:31:58  1  192.168.1.23     read message 17                                  |
+|                                                                                |
+|                                                                                |
+|                                                                                |
+|                                                                                |
+|--------------------------------------------------------------------------------|
+| D n Delete   R n Read   T ch Throw out   N/P Older/newer   L Log   Q Quit      |
+| Delete message 16, "Blåbærgrød, the recipe", by SØREN (Y/N)? _                 |
++--------------------------------------------------------------------------------+
+```
 
 ### V0.3: several callers
 
