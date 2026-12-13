@@ -281,7 +281,7 @@ Steps, each with its tests:
 2. [x] The line editor, the telnet filter, and UTF-8 in and out
 3. [x] The store: append, scan, read, and an error handler that sets `FAIL`
 4. [x] The commands, the idle limit, and the error handler's limit on errors
-5. [ ] A run on the R6 with `telnet`, and the times of the card
+5. [x] A run on the R6 with `telnet`, and the times of the card
 
 Not in it: a second caller, whose connection simply gets no answer, accounts,
 and forums.
