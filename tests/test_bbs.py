@@ -83,12 +83,25 @@ class Server(unittest.TestCase):
         self.addCleanup(bbs.close)
         return bbs
 
+    def connect(self, bbs: Bbs) -> socket.socket:
+        """The board refuses a caller until its channel listens, which it
+        does a moment after it printed its port, or after the last caller."""
+        end = time.monotonic() + 10
+        while True:
+            try:
+                s = socket.create_connection((bbs.host, bbs.port), timeout=10)
+                self.addCleanup(s.close)
+                return s
+            except ConnectionRefusedError:
+                if time.monotonic() > end:
+                    raise
+                time.sleep(0.01)
+
     def call(self, bbs: Bbs) -> socket.socket:
         """A caller who got the banner; the channel may take a moment to listen."""
         end = time.monotonic() + 10
         while True:
-            s = socket.create_connection((bbs.host, bbs.port), timeout=10)
-            self.addCleanup(s.close)
+            s = self.connect(bbs)
             try:
                 banner = get(s, len(BANNER))
             except ConnectionResetError:
@@ -178,8 +191,7 @@ class TestBbs(Server):
     def test_long_output(self) -> None:
         """A text whose UTF-8 does not fit in a string of BASIC."""
         bbs = self.start(ECHO + "100 VER$ = STRING$(200, CHR$(248))\rRUN\r")
-        s = socket.create_connection((bbs.host, bbs.port), timeout=10)
-        self.addCleanup(s.close)
+        s = self.connect(bbs)
         banner = BANNER.replace(b"V0.1", "ø".encode() * 200)
         self.assertEqual(get(s, len(banner)), banner)
 
@@ -448,7 +460,7 @@ class TestSession(Server):
         self.ask(s, "bo")
         for _ in range(200):
             self.assertEqual(self.ask(s, "r 1"), self.BAD)
-        self.assertGreater(len(re.findall(r" in 7\d+$", bbs.console, re.M)), 200)
+        self.assertTrue(bbs.wait(r" in 7\d+$", count=200), bbs.console)
 
     def test_too_many_errors(self) -> None:
         """They start the server again, which drops the caller."""
