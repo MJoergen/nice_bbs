@@ -87,7 +87,7 @@ or its own:
 | 2000-2990 | Connections: listen, accept, close, timeouts |
 | 3000-5990 | The states of a session: name, menu, list, read, compose, and from V0.4 register and password |
 | 6000-6990 | The terminal: the telnet filter, the line editor, `PROCSEND` |
-| 7000-7990 | The store: the only code that touches the card |
+| 7000-7990 | The store: the only code that touches the card, of the forum in `FM` |
 | 8000-8690 | The log, and its file |
 | 8700-8990 | From V0.4: the users' store, which touches the card too, and calls the hash |
 | 9000-9190 | The error handler |
@@ -589,8 +589,10 @@ messages, and the messages that are new since the last visit. A board with no `F
 has one forum, the wall, and looks as in V0.4 but for the new commands.
 
 Tried in niceemu (2026-12-14): V0.4 leaves 53300 words free at its start, without the
-sysop's screen. An index of 8 forums with 2000 messages each and the marks of 100 users take
-18900 of them. A count over 1000 entries of the index takes 23 ms.
+sysop's screen, and a string takes a word for each character. With an index of 8 forums with
+1000 messages each, 8300 words are left when all texts are there: 100 users, 100 lines of the
+log, and three callers with the longest post written and a page in Danish in the queue. A
+count over 1000 entries of the index takes 23 ms.
 
 The rules:
 
@@ -612,9 +614,10 @@ The rules:
   sysop, and takes no change of the forums before it can be read.
 - **Each forum is a wall of its own**: its messages count from 1, and its file has the scan,
   the damage, and the failures of V0.1. A failure makes only that forum be read again.
-- **3000 messages a forum**, `NMAX`, in place of 5000 for the wall, as the index is now
-  `MP%(8, NMAX)`, 24000 words. Messages above that number are not shown, and the log tells
-  so. A board with few forums may have a lower `FMAX` and a higher `NMAX`.
+- **1000 messages a forum**, `NMAX`, in place of 5000 for the wall, as the index is now
+  `MP%(FMAX, NMAX)`, 8000 words. A message above that number is not shown, and the log calls
+  it damage. A board with few forums may have a lower `FMAX` and a higher `NMAX`, such as 1
+  and 5000. If that is not enough, the users' hashes as numbers would save 8000 words.
 - **The start** scans all forums, at about 1.1 ms a message on the R6, so 8 forums of 1000
   messages take about 9 s. The server takes no callers before its end.
 - **A session is in one forum**, the first of the list after a login, and all commands are
@@ -714,7 +717,7 @@ Up to 20 lines. A line with only . ends the message, /A drops it.
 
 Steps, each with its tests:
 
-1. [ ] The store for several forums: `FORUMS.TXT`, an index, counts, and a state of the file
+1. [x] The store for several forums: `FORUMS.TXT`, an index, counts, and a state of the file
        for each forum, and the scan of all. The server still shows forum 1 alone, and the
        tests of V0.1 to V0.4 pass as they are
 2. [ ] `F`, the prompt with the forum's name, and posts in different forums
@@ -879,7 +882,7 @@ The cases of V0.5:
 - A first visit to a forum of 5 and of 45 messages, and more than 99 new ones
 - `SEEN.TXT` with a damaged line, with a user or a forum that is gone, with a mark above the
   highest message, and one that cannot be read or written
-- 3001 messages in a file, and 8 forums with `NMAX` messages of index and three callers who read
+- 1001 messages in a file, and 8 forums with `NMAX` messages of index and three callers who read
   full pages, without `Out of memory`
 
 ## Risks and open questions
@@ -919,9 +922,8 @@ The cases of V0.5:
   The rows of V0.4 are of dev-V3.4 at 40bcc56, where the others came out the same.
 
   So a page is made in one go, as a wait of a tenth of a second is hardly seen.
-- **The memory** (V0.5): the index of 8 forums with 3000 messages takes 19000 words more than
-  that of V0.4, which leaves about 34000 for the users and the queues of output. Step 1
-  measures it, and `NMAX` follows from it.
+- **The memory** (V0.5) is nearly used up: 8300 words are left at the worst, before the marks
+  of step 7, which take 900. `test_memory` watches it.
 - **A copy of `USERS.TXT` gives weak passwords away** (V0.4). Whoever has one can try far more passwords a second on a PC than the R6 can, so a short password can
   be found. The README must say so.
 - **The time of the hash** (V0.4) on the R6 (2026-12-14, NiceMon's dev-V3.4 at 40732bb), in ms.

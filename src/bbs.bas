@@ -16,12 +16,12 @@
  182 SCRN = 1
  183 REM The messages that the screen has rows for
  184 MROWS = 6
- 185 REM The wall's file, the highest number of a message, and the most lines
- 186 REM of a body
- 187 REM The users' file, and the most users
- 188 REM The log file, or "" for none
+ 185 REM The wall's file, the highest number of a message in a forum, and the
+ 186 REM most lines of a body. The forums' list, the most of them, 8 at most, and
+ 187 REM what their files start with: forum 2 is in F02.MSG, and forum 1 is the
+ 188 REM wall. The users' file, the most users, and the log file, or "" for none.
  189 USER$ = "USERS.TXT": UMAX = 100
- 190 WALL$ = "WALL.MSG": NMAX = 5000: BMAX = 20
+ 190 WALL$ = "WALL.MSG": NMAX = 1000: BMAX = 20: FORUM$ = "FORUMS.TXT": FMAX = 8: FPRE$ = "F"
  191 LOGF$ = "BBS.LOG"
  192 REM The iterations of a password's hash, the microseconds after a wrong
  193 REM one, the characters of a name, and the messages that L lists
@@ -49,14 +49,17 @@
  266 REM what they give. The compiled function has the names that start with X.
  267 DIM SK%(63), SI%(7), SW%(63), SH%(7)
  268 DIM KN(NCH), KI%(NCH, 7), KO%(NCH, 7), KU%(NCH, 7), KT%(NCH, 7)
- 270 REM The wall. MP%: the offset of each message in the file plus 1, or 0,
- 272 REM and negative for a deleted one.
+ 270 REM The forums, with the state of each in the arrays from MP% on, as 7000
+ 271 REM tells. FT$: their names, "" for none. FM: the one that the store uses.
+ 272 REM MP%: the offset of each message in the file plus 1, or 0, and negative
+ 273 REM for a deleted one.
+ 274 DIM FT$(FMAX), MP%(FMAX, NMAX), MTOP(FMAX), MCNT(FMAX), MDEL(FMAX), WOK(FMAX), TORN(FMAX): FM = 1
  275 REM BN, BD$: the lines of a body, which channel N writes or reads, and in
  276 REM row 0 the sysop
  277 REM The users: the name, the date of the registration, U or L for a locked
  278 REM one, the hash's iterations, salt, and hash, and the wrong passwords
  279 DIM UN$(UMAX), UD$(UMAX), UF$(UMAX), UI(UMAX), US$(UMAX), UH$(UMAX), WR(UMAX): UCNT = 0
- 280 DIM MP%(NMAX), BN(NCH), BD$(NCH, BMAX), HF$(5)
+ 280 DIM BN(NCH), BD$(NCH, BMAX), HF$(5)
  282 REM The sessions. ST: what a line is, 1 the name, 2 a command, 3 a subject,
  284 REM 4 a line of a body, 0 nothing, as the session is over, and at a login 5
  285 REM to 9, at 3740. NA$: the name. UR: the user's number after the login.
@@ -76,9 +79,9 @@
  310 IF PEEK(0xFFFFFFB0) = 0 THEN DHCP
  320 IF PEEK(0xFFFFFFB0) = 0 THEN PRINT "The BBS needs an IP address": END
  325 TRAP 9000
- 326 PROCSTARTHASH: PROCSTARTLOG: PROCSCAN: PROCUSERS
+ 326 PROCSTARTHASH: PROCSTARTLOG: PROCFORUMS: PROCUSERS
  327 IF SCRN THEN PROCFRAME: GOTO 410
- 328 IF WOK THEN PRINT "Messages: "; MCNT ELSE PRINT "The messages cannot be read"
+ 328 IF WOK(FM) THEN PRINT "Messages: "; MCNT(FM) ELSE PRINT "The messages cannot be read"
  330 PRINT "Port "; PORT; ", Q stops the server"
  400 REM The main loop: a key of the sysop, and a visit to every channel.
  405 REM BASIC looks for CTRL-C now and then only, so GET mostly takes it
@@ -281,16 +284,16 @@
 1435  LOCAL K
 1440  IF VW <> 0 OR PG = 0 THEN ENDPROC
 1445  RM = 1
-1450  DO WHILE K < MROWS AND PG < MTOP
+1450  DO WHILE K < MROWS AND PG < MTOP(FM)
 1455   PG = PG + 1
-1460   IF MP%(PG) <> 0 THEN K = K + 1
+1460   IF MP%(FM, PG) <> 0 THEN K = K + 1
 1465  LOOP
-1470  IF PG >= MTOP THEN PG = 0
+1470  IF PG >= MTOP(FM) THEN PG = 0
 1475 ENDPROC
 1480 REM The highest message up to M, also a deleted one, or 0
 1485 DEF FNBELOW(M)
 1490  DO WHILE M > 0
-1495   IF MP%(M) <> 0 THEN = M
+1495   IF MP%(FM, M) <> 0 THEN = M
 1500   M = M - 1
 1505  LOOP
 1510 = 0
@@ -374,14 +377,14 @@
 1885 DEF PROCMESSAGES
 1890  LOCAL K, M, S$
 1895  M = PG: PB = 0
-1900  IF M = 0 THEN M = MTOP
+1900  IF M = 0 THEN M = MTOP(FM)
 1905  FOR K = 1 TO MROWS
 1910   M = FNBELOW(M): S$ = ""
-1915   IF WOK AND M > 0 THEN PROCHEAD(M): S$ = FNMESSAGE$: PB = M
-1920   IF WOK = 0 AND K = 1 THEN S$ = " The messages cannot be read"
+1915   IF WOK(FM) AND M > 0 THEN PROCHEAD(M): S$ = FNMESSAGE$: PB = M
+1920   IF WOK(FM) = 0 AND K = 1 THEN S$ = " The messages cannot be read"
 1925   PROCROW(MR + 2 + K, S$): M = M - 1
 1930  NEXT K
-1935  PROCROW(MR, FNPAD$(" MESSAGES", 57) + STR$(MCNT + MDEL) + ", deleted " + STR$(MDEL))
+1935  PROCROW(MR, FNPAD$(" MESSAGES", 57) + STR$(MCNT(FM) + MDEL(FM)) + ", deleted " + STR$(MDEL(FM)))
 1940 ENDPROC
 1945 DEF FNMESSAGE$
 1950  IF HNO = 0 THEN = " (this message cannot be read)"
@@ -593,7 +596,7 @@
 3575  WR(K) = 0
 3580 ENDPROC
 3582 DEF PROCCOUNT(N)
-3584  IF MCNT = 1 THEN PROCSEND(N, "There is 1 message.") ELSE PROCSEND(N, "There are " + STR$(MCNT) + " messages.")
+3584  IF MCNT(FM) = 1 THEN PROCSEND(N, "There is 1 message.") ELSE PROCSEND(N, "There are " + STR$(MCNT(FM)) + " messages.")
 3586  PROCSEND(N, " Type ? for help." + NL$)
 3588 ENDPROC
 3590 DEF PROCREPLACED(I)
@@ -733,12 +736,12 @@
 4320  LOCAL K, M
 4330  PROCREADY
 4340  IF FAIL THEN PROCNOCARD(N): ENDPROC
-4350  IF MCNT = 0 THEN PROCSEND(N, "There are no messages yet. P posts one." + NL$): ENDPROC
+4350  IF MCNT(FM) = 0 THEN PROCSEND(N, "There are no messages yet. P posts one." + NL$): ENDPROC
 4360  PROCSEND(N, "  No  Date              " + FNPAD$("Author", AMAX) + "  Subject" + NL$)
-4370  M = MTOP
+4370  M = MTOP(FM)
 4380  DO WHILE M > 0 AND K < LISTN
 4385   HNO = 0: FAIL = 0
-4390   IF MP%(M) > 0 THEN PROCHEAD(M)
+4390   IF MP%(FM, M) > 0 THEN PROCHEAD(M)
 4400   IF FAIL THEN PROCNOCARD(N): ENDPROC
 4410   IF HNO > 0 THEN K = K + 1: PROCSEND(N, LEFT$(STR$(M, 4) + "  " + FNPAD$(HT$, 16) + "  " + FNPAD$(HA$, AMAX) + "  " + HS$, 79) + NL$)
 4420   M = M - 1
@@ -790,7 +793,7 @@
 5010 DEF PROCCOMPOSE(N)
 5020  PROCREADY
 5030  IF FAIL THEN PROCNOCARD(N): ENDPROC
-5040  IF MTOP >= NMAX THEN PROCSEND(N, "The wall is full." + NL$): ENDPROC
+5040  IF MTOP(FM) >= NMAX THEN PROCSEND(N, "The wall is full." + NL$): ENDPROC
 5050  ST(N) = 3
 5060 ENDPROC
 5100 DEF PROCSUBJECT(N, A$)
@@ -920,20 +923,19 @@
 6985  NEXT I
 6988  PROCRAW(N, B$ + MID$(A$, P))
 6990 ENDPROC
-7000 REM The store. FAIL is 1 after a procedure that the card did not let end.
-7005 REM Reads the headers of the wall into MP%. MTOP: the highest number,
-7006 REM MDEL: the deleted ones
-7010 REM MCNT: the messages, WOK: 1 when all were read, TORN: 1 when the file
-7015 REM does not end in a LF
+7000 REM The store, of forum FM. FAIL is 1 after a procedure that the card did
+7002 REM not let end. PROCSCAN reads the headers of its file into MP%. MTOP: the
+7005 REM highest number, MDEL: the deleted ones, MCNT: the others, WOK: 1 when
+7010 REM all were read, TORN: 1 when the file does not end in a LF
 7020 DEF PROCSCAN
 7025  LOCAL C, F$, H$, J, K, P, Q, S, D
-7030  WOK = 0: MTOP = 0: MCNT = 0: MDEL = 0: TORN = 0: FAIL = 0: RM = 1
-7035  FOR K = 1 TO NMAX: MP%(K) = 0: NEXT K
-7040  F$ = DIR$("", WALL$)
+7030  WOK(FM) = 0: MTOP(FM) = 0: MCNT(FM) = 0: MDEL(FM) = 0: TORN(FM) = 0: FAIL = 0: RM = 1
+7035  FOR K = 1 TO NMAX: MP%(FM, K) = 0: NEXT K
+7040  F$ = DIR$("", FNWALL$)
 7045  DCLOSE
 7050  IF FAIL THEN ENDPROC
-7055  IF F$ = "" THEN WOK = 1: ENDPROC
-7060  DOPEN#1, WALL$
+7055  IF F$ = "" THEN WOK(FM) = 1: ENDPROC
+7060  DOPEN#1, FNWALL$
 7065  IF FAIL THEN ENDPROC
 7070  S = LOF(1)
 7075  REM Q: the last header, J: 1 when its bytes led to P
@@ -942,24 +944,24 @@
 7090   LINE INPUT#1, H$
 7095   PROCHEADER(H$)
 7100   IF HNO > 0 THEN
-7105    IF MP%(HNO) > 0 THEN MCNT = MCNT - 1
-7107    IF MP%(HNO) < 0 THEN MDEL = MDEL - 1
-7110    IF HD THEN MDEL = MDEL + 1: MP%(HNO) = -P - 1 ELSE MCNT = MCNT + 1: MP%(HNO) = P + 1
-7115    IF HNO > MTOP THEN MTOP = HNO
+7105    IF MP%(FM, HNO) > 0 THEN MCNT(FM) = MCNT(FM) - 1
+7107    IF MP%(FM, HNO) < 0 THEN MDEL(FM) = MDEL(FM) - 1
+7110    IF HD THEN MDEL(FM) = MDEL(FM) + 1: MP%(FM, HNO) = -P - 1 ELSE MCNT(FM) = MCNT(FM) + 1: MP%(FM, HNO) = P + 1
+7115    IF HNO > MTOP(FM) THEN MTOP(FM) = HNO
 7120    Q = P: P = P + LEN(H$) + 1 + HB: J = 1
 7125   ELSE
 7130    IF J = 0 THEN Q = P
 7135    P = S + 1
 7140   ENDIF
 7145   IF P > S THEN
-7150    IF D = 0 THEN PROCNOTE(WALL$ + " is damaged after message " + STR$(MTOP))
+7150    IF D = 0 THEN PROCNOTE(FNWALL$ + " is damaged after message " + STR$(MTOP(FM)))
 7155    D = 1: J = 0
 7160    PROCFIND(Q + 1)
 7165   ENDIF
 7170  LOOP
-7175  IF FAIL = 0 AND S > 0 THEN SEEK#1, S - 1: TORN = BGET(1) <> 10
+7175  IF FAIL = 0 AND S > 0 THEN SEEK#1, S - 1: TORN(FM) = BGET(1) <> 10
 7180  DCLOSE#1
-7185  IF FAIL = 0 THEN WOK = 1
+7185  IF FAIL = 0 THEN WOK(FM) = 1
 7190 ENDPROC
 7200 REM Sets P to the next @ that starts a line, from byte F on, or to S. It
 7205 REM goes by bytes, as lines do not tell whether they ended in CR LF.
@@ -1026,28 +1028,28 @@
 7545   BN(N) = BN(N) + 1: BD$(N, BN(N)) = MID$(A$, 2)
 7550  LOOP
 7555  DCLOSE#1
-7558  IF FAIL THEN WOK = 0
+7558  IF FAIL THEN WOK(FM) = 0
 7560 ENDPROC
 7600 REM Leaves the file open after the header of message M
 7605 DEF PROCOPENAT(M)
 7610  LOCAL H$
 7615  HNO = 0
 7620  PROCREADY
-7625  IF M < 1 OR M > MTOP THEN ENDPROC
-7630  IF MP%(M) = 0 THEN ENDPROC
-7635  DOPEN#1, WALL$
-7640  IF FAIL THEN WOK = 0: ENDPROC
-7645  SEEK#1, ABS(MP%(M)) - 1
+7625  IF M < 1 OR M > MTOP(FM) THEN ENDPROC
+7630  IF MP%(FM, M) = 0 THEN ENDPROC
+7635  DOPEN#1, FNWALL$
+7640  IF FAIL THEN WOK(FM) = 0: ENDPROC
+7645  SEEK#1, ABS(MP%(FM, M)) - 1
 7650  LINE INPUT#1, H$
 7655  PROCHEADER(H$)
 7660  REM Another message there: the file is not the one that was read
 7665  IF HNO <> M THEN FAIL = 1
-7670  IF FAIL THEN HNO = 0: WOK = 0
+7670  IF FAIL THEN HNO = 0: WOK(FM) = 0
 7675 ENDPROC
 7680 REM Reads the wall again after a failure, or with another card
 7685 DEF PROCREADY
 7690  FAIL = 0
-7692  IF WOK = 0 THEN PROCSCAN
+7692  IF WOK(FM) = 0 THEN PROCSCAN
 7695 ENDPROC
 7700 REM Appends a message with the body of BD$(N, 1) to BD$(N, BN(N)). A$, the
 7705 REM author, has no |. HNO is its number, or 0 with FAIL.
@@ -1056,22 +1058,22 @@
 7720  HNO = 0
 7725  PROCREADY
 7730  IF FAIL THEN ENDPROC
-7735  IF MTOP >= NMAX THEN FAIL = 1: PROCNOTE(WALL$ + " is full"): ENDPROC
+7735  IF MTOP(FM) >= NMAX THEN FAIL = 1: PROCNOTE(FNWALL$ + " is full"): ENDPROC
 7740  DO WHILE K < BN(N)
 7745   K = K + 1: B = B + LEN(BD$(N, K)) + 2
 7750  LOOP
-7755  PROCRECORD(N, "@1|" + STR$(MTOP + 1) + "|" + TIME$ + "|" + A$ + "|" + STR$(BN(N)) + "|" + STR$(B) + "|" + S$, BN(N))
+7755  PROCRECORD(N, "@1|" + STR$(MTOP(FM) + 1) + "|" + TIME$ + "|" + A$ + "|" + STR$(BN(N)) + "|" + STR$(B) + "|" + S$, BN(N))
 7760  IF FAIL THEN ENDPROC
-7765  MTOP = MTOP + 1: MCNT = MCNT + 1: MP%(MTOP) = HP + 1: HNO = MTOP
+7765  MTOP(FM) = MTOP(FM) + 1: MCNT(FM) = MCNT(FM) + 1: MP%(FM, MTOP(FM)) = HP + 1: HNO = MTOP(FM)
 7770 ENDPROC
 7800 REM Appends the header H$ and L lines of row N at the offset HP
 7805 DEF PROCRECORD(N, H$, L)
 7810  LOCAL K
 7815  RM = 1
-7820  APPEND#1, WALL$
-7825  IF FAIL THEN WOK = 0: ENDPROC
-7830  IF TORN THEN PRINT#1
-7835  TORN = 0: HP = LOF(1)
+7820  APPEND#1, FNWALL$
+7825  IF FAIL THEN WOK(FM) = 0: ENDPROC
+7830  IF TORN(FM) THEN PRINT#1
+7835  TORN(FM) = 0: HP = LOF(1)
 7840  PRINT#1, H$
 7845  DO WHILE K < L AND FAIL = 0
 7850   K = K + 1
@@ -1079,7 +1081,7 @@
 7860  LOOP
 7865  DCLOSE#1
 7870  REM A part of it may be in the file, so the next use reads the file again
-7875  IF FAIL THEN WOK = 0
+7875  IF FAIL THEN WOK(FM) = 0
 7880 ENDPROC
 7900 REM Deletes message M, by a record that has its date and author, and no
 7905 REM text. HNO is 0 when there is none, or with FAIL.
@@ -1089,8 +1091,54 @@
 7925  IF HNO = 0 THEN ENDPROC
 7930  PROCRECORD(0, "@1|" + STR$(M) + "|" + HT$ + "|" + HA$ + "|0|0|", 0)
 7935  IF FAIL THEN HNO = 0: ENDPROC
-7940  MCNT = MCNT - 1: MDEL = MDEL + 1: MP%(M) = -HP - 1
+7940  MCNT(FM) = MCNT(FM) - 1: MDEL(FM) = MDEL(FM) + 1: MP%(FM, M) = -HP - 1
 7945 ENDPROC
+7950 REM Reads the forums' list, NUMBER|NAME, whose last line of a number counts,
+7951 REM and then all their messages. Without the list there is only the wall.
+7952 DEF PROCFORUMS
+7953  LOCAL A$, D, F$, I, K
+7954  FAIL = 0: FT$(1) = "The wall"
+7955  F$ = DIR$("", FORUM$)
+7956  DCLOSE
+7957  IF FAIL = 0 AND F$ <> "" THEN DOPEN#1, FORUM$
+7958  DO WHILE FAIL = 0 AND F$ <> ""
+7959   IF EOF(1) THEN EXIT
+7960   K = K + 1: I = 1
+7961   LINE INPUT#1, A$
+7962   IF FAIL = 0 THEN I = FNFORUM(A$)
+7963   IF I = 0 AND D = 0 THEN D = 1: PROCNOTE(FORUM$ + " is damaged in line " + STR$(K))
+7964  LOOP
+7965  DCLOSE
+7966  IF FAIL THEN PROCNOTE(FORUM$ + " cannot be read")
+7967  K = 0
+7968  FOR I = 1 TO FMAX
+7969   IF FAIL THEN FT$(I) = ""
+7970   IF FT$(I) <> "" THEN K = K + 1
+7971  NEXT I
+7972  IF K = 0 THEN FT$(1) = "The wall"
+7973  FOR FM = FMAX TO 1 STEP -1
+7974   IF FT$(FM) <> "" THEN PROCSCAN
+7975  NEXT FM
+7976  FM = 1
+7977 ENDPROC
+7978 REM Takes a line of the list, and is 0 for a damaged one
+7979 DEF FNFORUM(A$)
+7980  LOCAL F, I
+7981  IF TRIM$(A$) = "" THEN = 1
+7982  F = FNWHOLE(LEFT$(A$, 1)): A$ = TRIM$(MID$(A$, 2))
+7983  IF F < 1 OR F > FMAX OR LEFT$(A$, 1) <> "|" THEN = 0
+7984  A$ = TRIM$(MID$(A$, 2))
+7985  IF LEN(A$) > 30 THEN = 0
+7986  DO WHILE I < LEN(A$)
+7987   I = I + 1
+7988   IF (ASC(MID$(A$, I, 1)) AND 127) < 32 THEN = 0
+7989  LOOP
+7990  FT$(F) = A$
+7991 = 1
+7993 REM The file of forum FM
+7994 DEF FNWALL$
+7995  IF FM = 1 THEN = WALL$
+7996 = FPRE$ + "0" + STR$(FM) + ".MSG"
 8000 REM The log: the time, the channel, the caller. N is 0 for the sysop.
 8010 DEF PROCLOG(N, A$)
 8020  IF N = 0 THEN PROCADD("-  " + FNPAD$("sysop", 15) + "  " + A$) ELSE PROCADD(STR$(N) + "  " + FNPAD$(AD$(N), 15) + "  " + A$)

@@ -5,8 +5,8 @@ Usage: tests/test_board.py HOST
 
 HOST is the board's IP address. What runs on the board is stopped, and
 src/bbs.bas is copied to NICE/BBS on its card, as "make put" does. The
-messages are in TEST.MSG there, the log in TEST.LOG, and the users in
-TEST.USR, which are deleted at the end. Left out are the tests of a peer
+messages are in TEST.MSG there, the log in TEST.LOG, the users in TEST.USR,
+and the forums in TEST.FRM, TEST02.MSG, and so on, which are deleted at the end. Left out are the tests of a peer
 that vanishes, of a full card, and of no card. The tests of the times print
 them.
 """
@@ -23,16 +23,20 @@ import test_bbs
 from test_bbs import LOAD, SOURCE
 
 # test_bbs has put tools/ in the path
-from board import TEST, TEST_LOG, TEST_USERS, Board, sd
+from board import TEST, TEST_LIST, TEST_LOG, TEST_PREFIX, TEST_USERS, Board, sd
 
 HOST = ""
 
 
 def delete_files() -> None:
-    for name in (TEST, TEST_LOG, TEST_USERS):
-        sd(HOST, "del", "BBS/" + name)  # it may not be there
-        if name.encode() in sd(HOST, "ls", "BBS").stdout:
-            raise RuntimeError(f"{name} is still on the card")
+    """Those of the tests, which all start with TEST."""
+    def names() -> List[str]:
+        return re.findall(r"\bTEST\w*\.\w+", sd(HOST, "ls", "BBS").stdout.decode("latin-1"))
+
+    for name in names():
+        sd(HOST, "del", "BBS/" + name)
+    if names():
+        raise RuntimeError(f"still on the card: {names()}")
 
 
 def get_file(name: str) -> bytes:
@@ -230,14 +234,26 @@ class TestStore(test_bbs.TestStore):
                               for n in range(1, count + 1)))
             out = self.run_lines(
                 "T = TI: PROCSCAN: T1 = TI - T",
-                "T = TI: FOR M = 1 TO 10: PROCHEAD(MTOP + 1 - M): NEXT M: T2 = (TI - T) / 10",
-                "T = TI: PROCFETCH(1, MTOP): T3 = TI - T",
+                "T = TI: FOR M = 1 TO 10: PROCHEAD(MTOP(FM) + 1 - M): NEXT M: T2 = (TI - T) / 10",
+                "T = TI: PROCFETCH(1, MTOP(FM)): T3 = TI - T",
                 'T = TI: PROCPOST(1, "BO", "subject"): T4 = TI - T',
                 'PRINT "times "; T1 / 1000; " "; T2 / 1000; " "; T3 / 1000; " "; T4 / 1000; " "; FAIL')
             times = re.search(r"^times (\S+) (\S+) (\S+) (\S+) 0$", out, re.M)
             assert times, out
             print("\n%d messages: scan %s, a header %s, a message %s, a post %s ms"
                   % (count, *times.groups()), end="", flush=True)
+
+
+class TestForums(test_bbs.TestForums):
+    LIST, WALL, SECOND, LAST = TEST_LIST, TEST, TEST_PREFIX + "02.MSG", TEST_PREFIX + "08.MSG"
+    setUp = TestStore.setUp
+    boot = TestStore.boot               # type: ignore[assignment]
+
+    def put_file(self, name: str, data: bytes) -> None:
+        put_file(name, data)
+
+    def get_file(self, name: str) -> bytes:
+        return get_file(name)
 
 
 class TestUsers(test_bbs.TestUsers):

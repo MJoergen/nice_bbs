@@ -1653,7 +1653,7 @@ class TestStore(unittest.TestCase):
                 ("cut in a header", one + two[:20], 1, 1)):
             with self.subTest(name):
                 self.put(wall)
-                out = self.run_lines(*self.SHOW, *self.POST, "M = MTOP: PROCFETCH(1, M)", self.SHOW[1])
+                out = self.run_lines(*self.SHOW, *self.POST, "M = MTOP(FM): PROCFETCH(1, M)", self.SHOW[1])
                 self.assertIn(f"{self.WALL} is damaged after message {after}\n", out)
                 self.assertIn(f"Messages: {left}\n", out)
                 self.assertNotIn(" in ", out)
@@ -1681,7 +1681,7 @@ class TestStore(unittest.TestCase):
         """The record of a deleted message keeps its date and author."""
         self.put(b"@1|1|then|BO|1|3|one\n x\n@1|2|t|BO|0|0|two\n@1|3|t|BO|0|0|\n")
         show = 'PRINT "#"; HNO; "/"; HD; "/"; HT$; "/"; HA$; "/"; FAIL'
-        count = 'PRINT MCNT; " and "; MDEL'
+        count = 'PRINT MCNT(FM); " and "; MDEL(FM)'
         out = self.run_lines(count, "PROCDELETE(3): " + 'PRINT "#"; HNO', "PROCDELETE(1): " + show,
                              "PROCDELETE(1): " + 'PRINT "#"; HNO', "PROCHEAD(1): " + show, count)
         self.assertIn("2 and 1\n#0\n#1/0/then/BO/0\n#0\n#1/1/then/BO/0\n1 and 2\nDONE", out)
@@ -1720,6 +1720,128 @@ class TestStore(unittest.TestCase):
         self.assertIn("The messages cannot be read\nPort 2323", out)
         self.assertIn("posted 0 1\n", out)
         self.assertIn("read 0 1\n", out)
+
+
+class TestForums(unittest.TestCase):
+    """The forums' list, and the store with more than one, called as the store is."""
+
+    setUp = TestStore.setUp
+    boot = TestStore.boot
+    run_lines = TestStore.run_lines
+    put = TestStore.put
+    LIST, WALL, SECOND, LAST = "FORUMS.TXT", "WALL.MSG", "F02.MSG", "F08.MSG"
+    SHOW = ('PRINT: FOR FM = 1 TO 8',
+            'IF FT$(FM) <> "" THEN PRINT "*"; FM; "/"; FT$(FM); "/"; MCNT(FM); "/"; MDEL(FM); "/"; WOK(FM)',
+            'NEXT FM: FM = 1')
+
+    def put_file(self, name: str, data: bytes) -> None:
+        self.put(data, "NICE/BBS/" + name)
+
+    def get_file(self, name: str) -> bytes:
+        return subprocess.run(["mtype", "-i", self.card, "::NICE/BBS/" + name],
+                              check=True, capture_output=True).stdout
+
+    def message(self, n: int, subject: str) -> bytes:
+        return b"@1|%d|t|BO|0|0|%s\n" % (n, subject.encode())
+
+    def test_no_list(self) -> None:
+        """Only the wall, also where another forum has a file."""
+        self.put_file(self.WALL, self.message(1, "one"))
+        self.put_file(self.SECOND, self.message(1, "two"))
+        for data in (None, b"", b"\n"):
+            if data is not None:
+                self.put_file(self.LIST, data)
+            out = self.run_lines(*self.SHOW)
+            self.assertIn("\n*1/The wall/1/0/1\nDONE", out)
+            self.assertNotIn("damaged", out)
+
+    def test_list(self) -> None:
+        """The last line of a number counts, and no name hides the forum."""
+        for data, shown in (
+                ("2|Two\n8|Eight", "1/The wall 2/Two 8/Eight"),
+                ("1|Første\r\n3| A | b \r\n", "1/Første 3/A | b"),
+                ("2|Two\n1|\n3|Old\n3|New\n", "2/Two 3/New"),
+                ("2|Two\n2|\n", "1/The wall"),
+                ("1|\n", "1/The wall"),            # one is left
+                ("2|" + "x" * 30 + "\n", "1/The wall 2/" + "x" * 30)):
+            with self.subTest(data):
+                self.put_file(self.LIST, data.encode("latin-1"))
+                out = self.run_lines(*self.SHOW)
+                self.assertEqual([line.rsplit("/", 3)[0] for line in re.findall(r"^\*(.*)$", out, re.M)],
+                                 re.split(r" (?=\d/)", shown), out)
+                self.assertNotIn("damaged", out)
+
+    def test_damaged_list(self) -> None:
+        """The lines before and behind the damage count, and the log tells."""
+        for bad in (b"9|Nine", b"0|Zero", b"x", b"4", b"22|Two", b"5|" + b"x" * 31, b"5|\x9b2J", b"|"):
+            with self.subTest(bad):
+                self.put_file(self.LIST, b"2|Two\n" + bad + b"\n" + bad + b"\n3|Three\n")
+                out = self.run_lines(*self.SHOW)
+                self.assertEqual(out.count("damaged"), 1, out)
+                self.assertIn(f"{self.LIST} is damaged in line 2\n", out)
+                self.assertIn("\n*1/The wall/0/0/1\n*2/Two/0/0/1\n*3/Three/0/0/1\nDONE", out)
+
+    def test_files(self) -> None:
+        """Each forum has its own numbers, counts, and file, also after a restart."""
+        self.put_file(self.LIST, b"2|Two\n8|Eight\n")
+        self.put_file(self.SECOND, self.message(1, "old"))
+        out = self.run_lines("BN(1) = 1", *(
+            f'FM = {f}: BD$(1, 1) = "{text}": PROCPOST(1, "ANNA", "{text}"): PRINT "posted "; HNO; " "; FAIL'
+            for f, text in ((1, "a"), (8, "b"), (2, "c"), (1, "d"))), "FM = 1: PROCDELETE(1)", *self.SHOW)
+        self.assertIn("posted 1 0\nposted 1 0\nposted 2 0\nposted 2 0\n", out)
+        shown = "\n*1/The wall/1/1/1\n*2/Two/2/0/1\n*8/Eight/1/0/1\nDONE"
+        self.assertIn(shown, out)
+        fetch = 'PROCFETCH(1, M): PRINT "#"; FM; "/"; HNO; "/"; HS$; "/"; BN(1); "/"; BD$(1, 1)'
+        out = self.run_lines(*self.SHOW, *(f"FM = {f}: M = {m}: " + fetch for f, m in ((8, 1), (1, 2), (2, 2), (2, 3))),
+                             "FM = 1", *self.SHOW[:2], "NEXT FM")
+        self.assertIn(shown[:-4], out)
+        self.assertIn("\n#8/1/b/1/b\n#1/2/d/1/d\n#2/2/c/1/c\n#2/0/", out)
+        self.assertNotIn("damaged", out)
+        self.assertEqual([self.get_file(name).count(b"ANNA") for name in (self.WALL, self.SECOND, self.LAST)], [3, 1, 1])
+
+    def test_damaged_forum(self) -> None:
+        self.put_file(self.LIST, b"2|Two\n")
+        self.put_file(self.WALL, self.message(1, "one"))
+        self.put_file(self.SECOND, self.message(1, "one") + b"junk\n" + self.message(2, "two"))
+        out = self.run_lines(*self.SHOW)
+        self.assertIn(f"{self.SECOND} is damaged after message 1\n", out)
+        self.assertNotIn(self.WALL + " is", out)
+        self.assertIn("\n*1/The wall/1/0/1\n*2/Two/2/0/1\nDONE", out)
+
+    def test_failed_forum(self) -> None:
+        """Only the one that failed is read again."""
+        self.put_file(self.LIST, b"2|Two\n")
+        self.put_file(self.WALL, self.message(1, "one"))
+        self.put_file(self.SECOND, self.message(1, "two"))
+        state = 'PRINT "state "; FM; " "; FAIL; " "; HNO; " "; WOK(1); " "; WOK(2); " "; HS$'
+        out = self.run_lines('P$ = FPRE$: FPRE$ = "NONE/"', "FM = 2: PROCHEAD(1): " + state,
+                             "FM = 1: PROCHEAD(1): " + state, "FPRE$ = P$: FM = 2: PROCHEAD(1): " + state)
+        self.assertRegex(out, r"state 2 1 0 1 0 .*\n(.*\n)*state 1 0 1 1 0 one\nstate 2 0 1 1 1 two\n")
+
+    def test_list_fails(self) -> None:
+        """Then there is only the wall, and the sysop is told."""
+        self.put_file(self.LIST, b"2|Two\n")
+        self.put_file(self.WALL, self.message(1, "one"))
+        out = self.run_lines(*self.SHOW, settings='7957 IF F$ <> "" THEN DOPEN#1, "NONE/X"\r')
+        self.assertIn(f"{self.LIST} cannot be read\n", out)
+        self.assertNotIn("damaged", out)
+        self.assertIn("\n*1/The wall/1/0/1\nDONE", out)
+
+    def test_memory(self) -> None:
+        """What is left with all users, forums, and log lines, and with three
+        callers who have just written the longest post and get one in Danish."""
+        self.put_file(self.LIST, "".join(f"{n}|{'x' * 30}\n" for n in range(1, 9)).encode())
+        out = self.run_lines('FOR K = 1 TO UMAX: UN$(K) = STRING$(16, "a"): UD$(K) = STRING$(19, "a")',
+                             'US$(K) = STRING$(32, "a"): UH$(K) = STRING$(64, "a"): NEXT K',
+                             'FOR N = 0 TO NCH: FOR K = 1 TO BMAX: BD$(N, K) = STRING$(78, "a"): NEXT K: NEXT N',
+                             'FOR K = 0 TO LGN: LG$(K) = STRING$(80, "a"): NEXT K',
+                             "FOR N = 1 TO NCH: FOR K = 1 TO BMAX + 3",
+                             "PROCSEND(N, STRING$(78, CHR$(248)) + NL$): NEXT K: NEXT N",
+                             'PRINT "free "; FRE(0); " "; FAIL')
+        free = re.search(r"^free (\d+) 0$", out, re.M)
+        assert free, out
+        print(f"\nfree words, with all full: {free[1]}", end="", flush=True)
+        self.assertGreater(int(free[1]), 4000)
 
 
 class TestUsers(unittest.TestCase):
