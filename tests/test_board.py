@@ -72,7 +72,7 @@ class TestBbs(test_bbs.TestBbs):
     test_vanished = None                # type: ignore[assignment]
 
     def boot(self, keys: str) -> Board:  # type: ignore[override]
-        board = Board(HOST, keys)
+        board = Board(HOST, self.fast(keys))
         self.addCleanup(board.close)
         return board
 
@@ -92,6 +92,17 @@ class TestCallers(test_bbs.TestCallers):
 
     def setUp(self) -> None:
         delete_files()
+
+
+class TestLogin(test_bbs.TestLogin):
+    FILE = TEST_USERS
+    boot = TestBbs.boot                 # type: ignore[assignment]
+
+    def setUp(self) -> None:
+        delete_files()
+
+    def users(self) -> str:
+        return get_file(TEST_USERS).decode("latin-1")
 
 
 class TestSysop(test_bbs.TestSysop):

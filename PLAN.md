@@ -483,14 +483,15 @@ The rules:
   V3.3.1 still does. A compiled function can have no `LOCAL`, so its variables have names
   that nothing else uses.
 - **The hash is made in slices** of about 10 ms, one in each visit to the channel, so the
-  others are served meanwhile. The session takes no input until it is done, and a caller
-  who hangs up ends it.
+  others are served meanwhile. The session takes no input until it is done, and a lost
+  connection ends it.
 - **The salt** is 16 bytes of the random word at `0xFFFFFF52`. Where that reads 0, as on
   V3.3.1, `PROCSALT` falls back to `RND`.
-- **Log in**: the name, then the password. After a wrong one the next question comes 3
-  seconds later, and the third one in a call ends it. The next login that works tells how
-  many were wrong since the last one, counted since the server's start. No account is locked
-  by wrong passwords, as anyone could then lock out another.
+- **Log in**: the name, then the password, or an empty line to go back to the name. After a
+  wrong one the next question comes 3 seconds later, and the third one in a call ends it.
+  The next login that works tells how many were wrong since the last one, counted since the
+  server's start. No account is locked by wrong passwords, as anyone could then lock out
+  another.
 - **Register**: a name that is not known gets a question, so that a typing error makes no
   account, and then the password twice. A password has 8 to 64 characters, and capitals
   count. A longer line is refused, not cut.
@@ -566,7 +567,7 @@ Steps, each with its tests:
        and without `COMPILE`, in slices, and its times on the R6, which give `ITER`. If it is
        too slow without `COMPILE`, V0.4 needs V3.4
 2. [x] The users' store: the scan, a search by name, a new record, and the salt
-3. [ ] Register and log in, with no echo, the hash in slices, the wrong passwords, and a user
+3. [x] Register and log in, with no echo, the hash in slices, the wrong passwords, and a user
        who is on already
 4. [ ] `C`, the change of a password
 5. [ ] The sysop's list of users, `K`, and `C`

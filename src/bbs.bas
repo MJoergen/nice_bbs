@@ -23,9 +23,9 @@
  189 USER$ = "USERS.TXT": UMAX = 100
  190 WALL$ = "WALL.MSG": NMAX = 5000: BMAX = 20
  191 LOGF$ = "BBS.LOG"
- 192 REM The iterations of a password's hash, the characters of a name, and
- 193 REM the messages that L lists
- 194 ITER = 300: AMAX = 16: LISTN = 20
+ 192 REM The iterations of a password's hash, the microseconds after a wrong
+ 193 REM one, the characters of a name, and the messages that L lists
+ 194 ITER = 300: PWAIT = 3000000: AMAX = 16: LISTN = 20
  196 REM The minutes without input after which a caller is logged off
  198 IDLE = 5
  200 REM UP: 1 while the channel has a caller. AD$: the caller's address.
@@ -54,12 +54,13 @@
  275 REM BN, BD$: the lines of a body, which channel N writes or reads, and in
  276 REM row 0 the sysop
  277 REM The users: the name, the date of the registration, U or L for a locked
- 278 REM one, and the hash's iterations and salt, and the hash
- 279 DIM UN$(UMAX), UD$(UMAX), UF$(UMAX), UI(UMAX), US$(UMAX), UH$(UMAX): UCNT = 0
+ 278 REM one, the hash's iterations, salt, and hash, and the wrong passwords
+ 279 DIM UN$(UMAX), UD$(UMAX), UF$(UMAX), UI(UMAX), US$(UMAX), UH$(UMAX), WR(UMAX): UCNT = 0
  280 DIM MP%(NMAX), BN(NCH), BD$(NCH, BMAX), HF$(5)
  282 REM The sessions. ST: what a line is, 1 the name, 2 a command, 3 a subject,
- 284 REM 4 a line of a body, 0 nothing, as the session is over. NA$: the name.
- 286 DIM ST(NCH), NA$(NCH), SU$(NCH)
+ 284 REM 4 a line of a body, 0 nothing, as the session is over, and at a login 5
+ 285 REM to 9, at 3740. NA$: the name. UR: the user's number after the login.
+ 286 DIM ST(NCH), NA$(NCH), SU$(NCH), UR(NCH), PW$(NCH), SL$(NCH), TR(NCH), HJ(NCH), HW(NCH)
  287 REM The log's latest lines: line K is in LG$(K MOD LGN). LT: the lines so
  288 REM far, LW: those in the file. WT: the wait from TW, the last write.
  289 LGN = 100: DIM LG$(LGN): LT = 0: LW = 0: WT = 1000000: TW = 0: LERR = 0: QUIET = 0
@@ -337,11 +338,11 @@
 2175 PROCIDLE(N)
 2180 ENDPROC
 2182 REM The connection is lost: the lines that came still count, as a post may
-2183 REM end in one, and nobody gets the answers
+2183 REM end in one, but not behind a login. Nobody gets the answers.
 2184 DEF PROCLOST(N, S)
 2186  DO
 2188   OH(N) = 0: OT(N) = 0: GOT = 0
-2190   IF ST(N) > 0 THEN PROCINPUT(N)
+2190   IF ST(N) > 0 AND ST(N) < 9 THEN PROCINPUT(N)
 2192  LOOP WHILE GOT
 2194  IF ST(N) > 0 THEN PROCLOG(N, "lost, error " + STR$(-S))
 2196  PROCCLOSE(N)
@@ -360,7 +361,7 @@
 2340  PROCBANNER(N)
 2350 ENDPROC
 2400 DEF PROCCLOSE(N)
-2410  UP(N) = 0: TC(N) = TI: RS = 1: OH(N) = 0: OT(N) = 0
+2410  UP(N) = 0: TC(N) = TI: RS = 1: OH(N) = 0: OT(N) = 0: PW$(N) = ""
 2420  TCP CLOSE#N
 2430 ENDPROC
 2440 REM The session is over, and the channel closes when the queue is sent
@@ -420,12 +421,13 @@
 3015  PROCRAW(N, CHR$(255) + CHR$(253) + CHR$(0))
 3020  PROCSEND(N, NL$ + "NICE BBS " + VER$ + NL$)
 3030  PROCSEND(N, "A bulletin board in BASIC on a MEGA65" + NL$ + NL$)
-3040  ST(N) = 1: NA$(N) = ""
+3040  ST(N) = 1: NA$(N) = "": UR(N) = 0: TR(N) = 0: HW(N) = 0
 3050  PROCPROMPT(N)
 3060 ENDPROC
 3100 REM One line at most in each visit, so that no caller holds the loop
 3110 DEF PROCINPUT(N)
 3120  LOCAL A$
+3125  IF ST(N) = 9 THEN PROCWORK(N): ENDPROC
 3130  PROCREAD(N)
 3135  IF GOT THEN TL(N) = TI
 3140  IF WHOLE = 0 THEN ENDPROC
@@ -436,21 +438,30 @@
 3180 ENDPROC
 3200 REM A line of the caller, by the state of the session
 3210 DEF PROCLINE(N, A$)
-3220  ON ST(N) GOTO 3230, 3240, 3250, 3260
+3220  ON ST(N) GOTO 3230, 3240, 3250, 3260, 3262, 3264, 3266, 3268
 3230 PROCNAME(N, UPPER$(TRIM$(A$))): ENDPROC
 3240 PROCCOMMAND(N, UPPER$(TRIM$(A$))): ENDPROC
 3250 PROCSUBJECT(N, TRIM$(A$)): ENDPROC
 3260 PROCBODY(N, A$)
+3261 ENDPROC
+3262 PROCYESNO(N, UPPER$(TRIM$(A$))): ENDPROC
+3264 PROCPASSWORD(N, A$): ENDPROC
+3266 PROCCHOOSE(N, A$): ENDPROC
+3268 PROCAGAIN(N, A$)
 3270 ENDPROC
 3300 REM What the next line is asked with
 3310 DEF PROCPROMPT(N)
-3320  ON ST(N) GOTO 3340, 3350, 3360, 3370
+3320  ON ST(N) GOTO 3340, 3350, 3360, 3370, 3382, 3384, 3384, 3386
 3330 ENDPROC
 3340 PROCSEND(N, "Your name: "): ENDPROC
 3350 PROCSEND(N, NL$ + "> "): ENDPROC
 3360 PROCSEND(N, "Subject: "): ENDPROC
 3370 IF BN(N) < BMAX THEN PROCSEND(N, STR$(BN(N) + 1, 2) + ": ") ELSE PROCSEND(N, ". or /A: ")
 3380 ENDPROC
+3382 PROCSEND(N, "There is no user " + NA$(N) + ". Register this name (Y/N)? "): ENDPROC
+3384 PROCHIDE(N): PROCSEND(N, "Password: "): ENDPROC
+3386 PROCHIDE(N): PROCSEND(N, "Again: ")
+3388 ENDPROC
 3400 REM The name, in capitals
 3410 DEF PROCNAME(N, A$)
 3420  IF A$ = "" THEN ENDPROC
@@ -458,15 +469,38 @@
 3440   PROCSEND(N, "A name has up to " + STR$(AMAX) + " letters, digits, blanks, and . - _ '" + NL$)
 3450  ENDPROC
 3460 ENDIF
-3470 NA$(N) = A$: ST(N) = 2
-3475 SI$(N) = RIGHT$(TIME$, 8)
-3480 PROCLOG(N, "logged in as " + A$)
-3490 PROCSEND(N, "Welcome, " + A$ + ". ")
-3500 PROCREADY
-3510 IF FAIL THEN PROCNOCARD(N): ENDPROC
-3520 IF MCNT = 1 THEN PROCSEND(N, "There is 1 message.") ELSE PROCSEND(N, "There are " + STR$(MCNT) + " messages.")
-3530 PROCSEND(N, " Type ? for help." + NL$)
-3540 ENDPROC
+3465 PROCUREADY
+3470 IF FAIL THEN PROCNOUSERS(N): ENDPROC
+3475 IF FNUSER(A$) > 0 THEN NA$(N) = A$: ST(N) = 6: ENDPROC
+3480 IF UCNT < UMAX THEN NA$(N) = A$: ST(N) = 5: ENDPROC
+3485 PROCSEND(N, "There is no user " + A$ + ", and no room for a new one." + NL$)
+3490 ENDPROC
+3500 REM The user K, whose password was right. An older call of K ends, as it
+3505 REM most likely lost its connection.
+3510 DEF PROCENTER(N, K)
+3515  LOCAL I
+3520  IF UF$(K) = "L" THEN PROCSEND(N, "This account is locked. Goodbye." + NL$): PROCLOG(N, "locked, " + NA$(N)): PROCEND(N): ENDPROC
+3525  FOR I = 1 TO NCH
+3530   IF I <> N AND UP(I) AND ST(I) > 0 AND UR(I) = K THEN PROCREPLACED(I)
+3535  NEXT I
+3540  UR(N) = K: ST(N) = 2: SI$(N) = RIGHT$(TIME$, 8)
+3545  PROCLOG(N, "logged in as " + NA$(N))
+3550  PROCSEND(N, "Welcome, " + NA$(N) + ". ")
+3555  PROCREADY
+3560  IF FAIL THEN PROCNOCARD(N) ELSE PROCCOUNT(N)
+3565  IF WR(K) = 1 THEN PROCSEND(N, "There was 1 wrong password since your last call." + NL$)
+3570  IF WR(K) > 1 THEN PROCSEND(N, "There were " + STR$(WR(K)) + " wrong passwords since your last call." + NL$)
+3575  WR(K) = 0
+3580 ENDPROC
+3582 DEF PROCCOUNT(N)
+3584  IF MCNT = 1 THEN PROCSEND(N, "There is 1 message.") ELSE PROCSEND(N, "There are " + STR$(MCNT) + " messages.")
+3586  PROCSEND(N, " Type ? for help." + NL$)
+3588 ENDPROC
+3590 DEF PROCREPLACED(I)
+3592  PROCSEND(I, NL$ + "You logged in from elsewhere, so this call ends. Goodbye." + NL$)
+3594  PROCLOG(I, "ended, as " + NA$(I) + " logged in again")
+3596  PROCEND(I)
+3598 ENDPROC
 3600 REM Whether A$, in capitals, is a name. No | is in it, for the store.
 3610 DEF FNISNAME(A$)
 3620  LOCAL C, I
@@ -480,6 +514,84 @@
 3700 DEF PROCNOCARD(N)
 3710  PROCSEND(N, "The messages cannot be read now." + NL$)
 3720 ENDPROC
+3730 DEF PROCNOUSERS(N): PROCSEND(N, "The users cannot be read now, so no one can log in." + NL$): ENDPROC
+3740 REM The passwords. ST is 5 for the Y or N before a registration, 6 for the
+3745 REM password of a login, 7 and 8 for a new one and the same again, and 9
+3750 REM when no line is wanted: a hash is made, for a login when HJ is 1 or a
+3755 REM registration when it is 2, or a wait runs up to HW. TR: the wrong ones
+3760 REM of the call. PW$: a new one until it came again. SL$: its salt.
+3765 DEF PROCYESNO(N, A$)
+3770  IF A$ = "N" OR A$ = "" THEN PROCNONAME(N): ENDPROC
+3775  IF A$ <> "Y" THEN ENDPROC
+3780  ST(N) = 7
+3785  PROCSEND(N, "Choose a password of 8 to 64 characters. It is sent in the clear, so use one" + NL$)
+3790  PROCSEND(N, "that you have nowhere else. /A drops the registration." + NL$)
+3795 ENDPROC
+3800 DEF PROCNONAME(N): ST(N) = 1: NA$(N) = "": ENDPROC
+3805 REM telnet shows what is typed, but not after WILL ECHO, up to WONT ECHO
+3810 DEF PROCHIDE(N): PROCRAW(N, CHR$(255) + CHR$(251) + CHR$(1)): ENDPROC
+3815 DEF PROCUNHIDE(N): PROCRAW(N, CHR$(255) + CHR$(252) + CHR$(1) + NL$): ENDPROC
+3820 DEF PROCPASSWORD(N, A$)
+3825  LOCAL K
+3830  PROCUNHIDE(N)
+3835  IF A$ = "" THEN PROCNONAME(N): ENDPROC
+3840  PROCUREADY
+3845  IF FAIL = 0 THEN K = FNUSER(NA$(N))
+3850  IF K = 0 THEN PROCNOUSERS(N): PROCNONAME(N): ENDPROC
+3855  IF LEN(A$) > 64 THEN PROCWRONG(N, K): ENDPROC
+3860  PROCHASH(N, A$, US$(K), UI(K))
+3865  HJ(N) = 1: ST(N) = 9
+3870 ENDPROC
+3875 DEF PROCCHOOSE(N, A$)
+3880  PROCUNHIDE(N)
+3885  IF UPPER$(A$) = "/A" THEN PROCNONAME(N): ENDPROC
+3890  IF LEN(A$) < 8 OR LEN(A$) > 64 THEN PROCSEND(N, "A password has 8 to 64 characters." + NL$): ENDPROC
+3895  PW$(N) = A$: ST(N) = 8
+3900 ENDPROC
+3905 DEF PROCAGAIN(N, A$)
+3910  LOCAL P$
+3915  P$ = PW$(N): PW$(N) = ""
+3920  PROCUNHIDE(N)
+3925  IF UPPER$(A$) = "/A" THEN PROCNONAME(N): ENDPROC
+3930  IF A$ <> P$ THEN ST(N) = 7: PROCSEND(N, "The two are not the same." + NL$): ENDPROC
+3935  SL$(N) = FNSALT$
+3940  PROCHASH(N, P$, SL$(N), ITER)
+3945  HJ(N) = 2: ST(N) = 9
+3950 ENDPROC
+3955 REM A part of the hash, or of the wait. GOT keeps the call of a caller who
+3956 REM closed only their own side.
+3958 DEF PROCWORK(N)
+3960  GOT = 1
+3962  IF HW(N) > TI THEN ENDPROC
+3964  IF HW(N) > 0 THEN HW(N) = 0: ST(N) = 6: PROCPROMPT(N): ENDPROC
+3966  PROCSLICE(N)
+3968  IF KN(N) > 0 THEN ENDPROC
+3970  IF HJ(N) = 1 THEN PROCCHECK(N, FNDIGEST$(N)) ELSE PROCREGISTER(N, FNDIGEST$(N))
+3972  RS = 1
+3974  PROCPROMPT(N)
+3976 ENDPROC
+3978 DEF PROCCHECK(N, H$)
+3979  LOCAL K
+3980  PROCUREADY
+3981  IF FAIL = 0 THEN K = FNUSER(NA$(N))
+3982  IF K = 0 THEN PROCNOUSERS(N): PROCNONAME(N): ENDPROC
+3983  IF H$ = UH$(K) THEN PROCENTER(N, K) ELSE PROCWRONG(N, K)
+3984 ENDPROC
+3985 DEF PROCWRONG(N, K)
+3986  WR(K) = WR(K) + 1: TR(N) = TR(N) + 1
+3987  PROCLOG(N, "wrong password for " + NA$(N))
+3988  IF TR(N) > 2 THEN PROCSEND(N, "That is not the password. Goodbye." + NL$): PROCEND(N): ENDPROC
+3989  PROCSEND(N, "That is not the password." + NL$)
+3990  HW(N) = TI + PWAIT: ST(N) = 9
+3991 ENDPROC
+3992 DEF PROCREGISTER(N, H$)
+3993  PROCUREADY
+3994  IF FAIL = 0 THEN IF FNUSER(NA$(N)) > 0 THEN PROCSEND(N, "The name " + NA$(N) + " was taken meanwhile." + NL$): PROCNONAME(N): ENDPROC
+3995  PROCPUTUSER(NA$(N), TIME$, "U", ITER, SL$(N), H$)
+3996  IF FAIL THEN PROCSEND(N, "The registration cannot be saved now." + NL$): PROCNONAME(N): ENDPROC
+3997  WR(UNO) = 0: PROCLOG(N, "registered " + NA$(N))
+3998  PROCENTER(N, UNO)
+3999 ENDPROC
 4000 REM The commands. C$ is in capitals.
 4010 DEF PROCCOMMAND(N, C$)
 4020  IF C$ = "" THEN ENDPROC
@@ -535,16 +647,18 @@
 4610   K = K + 1: PROCSEND(N, BD$(N, K) + NL$)
 4620  LOOP
 4630 ENDPROC
-4700 REM Who is on, without those who gave no name yet, and without addresses
+4700 REM Who is on, without those who did not log in yet, and without addresses
 4710 DEF PROCWHO(N)
 4720  LOCAL I
 4730  PROCSEND(N, FNPAD$("Name", AMAX) + "  Since     Idle   State" + NL$)
 4740  FOR I = 1 TO NCH
-4750   IF UP(I) THEN IF ST(I) > 1 THEN PROCSEND(N, FNPAD$(NA$(I), AMAX) + "  " + FNPAD$(SI$(I), 10) + FNPAD$(FNIDLE$(I), 7) + FNSTATE$(I) + NL$)
+4750   IF UP(I) AND ST(I) > 0 AND UR(I) > 0 THEN PROCSEND(N, FNPAD$(NA$(I), AMAX) + "  " + FNPAD$(SI$(I), 10) + FNPAD$(FNIDLE$(I), 7) + FNSTATE$(I) + NL$)
 4760  NEXT I
 4770 ENDPROC
 4800 REM What the caller on channel I does, also for the sysop's screen
-4810 DEF FNSTATE$(I) = TRIM$(MID$("leavingname   menu   writingwriting", 7 * ST(I) + 1, 7))
+4810 DEF FNSTATE$(I)
+4812  IF ST(I) > 4 THEN = "name"
+4814 = TRIM$(MID$("leavingname   menu   writingwriting", 7 * ST(I) + 1, 7))
 4820 REM The minutes and seconds since the last input
 4830 DEF FNIDLE$(I)
 4840  LOCAL D
