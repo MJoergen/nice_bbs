@@ -19,6 +19,7 @@ from typing import List
 # bridge puts NiceMonMEGA65's tools in the path
 from bridge import BBS_PORT, CONTROL, NICEMON, PAUSE, read_screen
 from lib.boardlink import ETH_PORT, Eth, Link  # noqa: E402
+from places import numbered
 
 TEST = "TEST.MSG"
 TEST_LOG = "TEST.LOG"
@@ -55,10 +56,11 @@ class Board:
         # A lower HIMEM stays after the program that set it
         self.type(f"NEW\rHIMEM = {HIMEM}\r")
         keys = re.sub(r'^IP "[^"]*"\r', "", keys)
-        keys = keys.replace("RUN\r", f'205 WALL$ = "{TEST}": LOGF$ = "{TEST_LOG}": USER$ = "{TEST_USERS}": '
+        keys = keys.replace("RUN\r", f'@SET WALL$ = "{TEST}": LOGF$ = "{TEST_LOG}": USER$ = "{TEST_USERS}": '
                             f'FORUM$ = "{TEST_LIST}": FPRE$ = "{TEST_PREFIX}"\rRUN\r', 1)
         # The LOAD reads no keys for some seconds, and the buffer of the keys
         # would be full before its end
+        keys = numbered(keys)
         load, found, rest = keys.partition(LOAD_LINE)
         self.type(load + found)
         if found and not self.wait(r'^LOAD "BBS/BBS"\nREADY\.$', 30):

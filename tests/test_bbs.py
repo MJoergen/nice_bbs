@@ -26,6 +26,7 @@ from typing import List, cast
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 from bridge import KEYS, LOAD, LOAD_SCREEN, Bbs, LinkedBbs  # noqa: E402
 from format import listed  # noqa: E402
+from places import readme  # noqa: E402
 from lib.tcppeer import Conn, Script, Segment  # noqa: E402
 
 CARD = ""
@@ -38,12 +39,12 @@ FULL = b"\r\nThe board is full, with %s. Please try again later.\r\n"
 # The seconds for a LOAD and what is typed after it, which take 6 on a quiet PC
 START = 90
 # One iteration of the password's hash, so that a login takes no time
-FAST = "201 ITER = 1\r"
+FAST = "@SET ITER = 1\r"
 PASSWORD = "secret password"
 # What a new caller sends to register, all at once
 REGISTER = f"y\r\n{PASSWORD}\r\n{PASSWORD}\r\n".encode()
-ONE = "150 NCH = 1\r"                   # one caller at a time, so always channel 1
-ECHO = LOAD + "3155 PROCSEND(N, A$ + NL$): ENDPROC\r"
+ONE = "@SET NCH = 1\r"                   # one caller at a time, so always channel 1
+ECHO = LOAD + "@LINE PROCSEND(N, A$ + NL$): ENDPROC\r"
 
 
 def plain(data: bytes) -> str:
@@ -223,6 +224,11 @@ class TestBbs(Server):
         with open(SOURCE, encoding="ascii") as f:
             self.assertEqual(f.read(), listed(CARD, SOURCE), "make format writes it so")
 
+    def test_readme_has_the_lines(self) -> None:
+        with open(os.path.join(os.path.dirname(os.path.dirname(SOURCE)), "README.md"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertEqual(text, readme(text), "make renumber writes them so")
+
     def check(self, s: socket.socket, data: bytes, answer: bytes) -> None:
         """The BBS understands data as the lines of answer, and no more: a
         line after it, which is answered last, shows that."""
@@ -292,7 +298,7 @@ class TestBbs(Server):
 
     def test_long_output(self) -> None:
         """A text whose UTF-8 does not fit in a string of BASIC."""
-        bbs = self.start(ECHO + "100 VER$ = STRING$(200, CHR$(248))\rRUN\r")
+        bbs = self.start(ECHO + "@SET VER$ = STRING$(200, CHR$(248))\rRUN\r")
         s = self.connect(bbs)
         banner = BANNER.replace(b"V0.4", "ø".encode() * 200)
         self.assertEqual(get(s, len(banner)), banner)
@@ -344,7 +350,7 @@ class TestBbs(Server):
 
     def test_vanished(self) -> None:
         """A peer that vanished in the close is reset after TCLOSE."""
-        bbs = self.start(ECHO + ONE + "130 TCLOSE = 1E6\rRUN\r")
+        bbs = self.start(ECHO + ONE + "@SET TCLOSE = 1E6\rRUN\r")
         bbs.connect(Vanish())
         self.assertTrue(bbs.wait("gone, reset$"), bbs.console)
         self.call(bbs)
@@ -373,7 +379,7 @@ class TestSession(Server):
 
     def no_card(self, *lines: str) -> str:
         """The keys for a run whose every scan of the card fails."""
-        return LOAD + '7040 F$ = DIR$("NONE", WALL$)\r' + "".join(x + "\r" for x in lines) + "RUN\r"
+        return LOAD + '@SCAN F$ = DIR$("NONE", WALL$)\r' + "".join(x + "\r" for x in lines) + "RUN\r"
 
     def test_session(self) -> None:
         """The draft of PLAN.md."""
@@ -475,7 +481,7 @@ class TestSession(Server):
 
     def test_idle(self) -> None:
         """Input of any kind counts, and half a line too."""
-        bbs = self.start(LOAD + "198 IDLE = 0.025\rRUN\r")
+        bbs = self.start(LOAD + "@SET IDLE = 0.025\rRUN\r")
         s = self.login(bbs)
         for _ in range(5):
             time.sleep(0.7)
@@ -487,14 +493,14 @@ class TestSession(Server):
 
     def test_gone(self) -> None:
         """A peer that vanished is logged off as an idle one, and then reset."""
-        bbs = self.start(LOAD + ONE + "198 IDLE = 0.02\r130 TCLOSE = 1E6\rRUN\r")
+        bbs = self.start(LOAD + ONE + "@SET IDLE = 0.02\r@SET TCLOSE = 1E6\rRUN\r")
         bbs.connect(Gone())
         self.assertTrue(bbs.wait("logged off$"), bbs.console)
         self.assertTrue(bbs.wait("gone, reset$"), bbs.console)
         self.call(bbs)
 
     def test_wall_full(self) -> None:
-        s = self.login(self.start(LOAD + "195 NMAX = 1\rRUN\r"))
+        s = self.login(self.start(LOAD + "@SET NMAX = 1\rRUN\r"))
         self.post(s, "one")
         self.assertEqual(self.ask(s, "p"), "The wall is full.\r\n")
 
@@ -508,9 +514,9 @@ class TestSession(Server):
     def test_card_back(self) -> None:
         """A failure in a post keeps its text, also of 20 lines, and . tries
         again. Lines put into the program move the wall to where it is not."""
-        bbs = self.start(LOAD + '4077 IF C$ = "X" THEN WALL$ = "NONE/X": ENDPROC\r'
-                         '5375 IF C$ = "FAIL" THEN WALL$ = "NONE/X"\r'
-                         '5365 IF C$ = "BACK" THEN WALL$ = "' + self.WALL + '": ENDPROC\rRUN\r')
+        bbs = self.start(LOAD + '@COMMAND IF C$ = "X" THEN WALL$ = "NONE/X": ENDPROC\r'
+                         '@BODYLINE IF C$ = "FAIL" THEN WALL$ = "NONE/X"\r'
+                         '@BODY IF C$ = "BACK" THEN WALL$ = "' + self.WALL + '": ENDPROC\rRUN\r')
         s = self.login(bbs)
         self.post(s, "first")
         self.ask(s, "p", "Subject: ")
@@ -529,16 +535,16 @@ class TestSession(Server):
 
     def test_errors_lose_no_frames(self) -> None:
         """200 commands, each with an error in the procedures of the store."""
-        bbs = self.start(self.no_card("294 EMAX = 1E9: ETIME = 1E7: EC = 0: ET = 0"))
+        bbs = self.start(self.no_card("@EMAX EMAX = 1E9: ETIME = 1E7: EC = 0: ET = 0"))
         s = self.call(bbs)
         self.enter(s, "bo")
         for _ in range(200):
             self.assertEqual(self.ask(s, "r 1"), self.BAD)
-        self.assertTrue(bbs.wait(r" in 7\d+$", count=200), bbs.console)
+        self.assertTrue(bbs.wait(r" in \d+$", count=200), bbs.console)
 
     def test_too_many_errors(self) -> None:
         """They start the server again, which drops the caller."""
-        bbs = self.start(self.no_card("294 EMAX = 20: ETIME = 1E9: EC = 0: ET = 0"))
+        bbs = self.start(self.no_card("@EMAX EMAX = 20: ETIME = 1E9: EC = 0: ET = 0"))
         s = self.call(bbs)
         self.enter(s, "bo")
         s.sendall(b"r 1\r\n" * 30)
@@ -601,7 +607,7 @@ class TestCallers(Server):
 
     def test_full_and_gone(self) -> None:
         """One who vanishes then holds the fourth channel up to TCLOSE."""
-        bbs = self.start(LOAD + "130 TCLOSE = 1E6\rRUN\r")
+        bbs = self.start(LOAD + "@SET TCLOSE = 1E6\rRUN\r")
         self.callers(bbs)
         bbs.connect(GoneWhenFull())
         self.assertTrue(bbs.wait(r"  4  \S+ +gone, reset$"), bbs.console)
@@ -695,7 +701,7 @@ class TestCallers(Server):
 
     def test_idle(self) -> None:
         """The one who is idle is logged off, and the others are not."""
-        bbs = self.start(LOAD + "198 IDLE = 0.05\rRUN\r")
+        bbs = self.start(LOAD + "@SET IDLE = 0.05\rRUN\r")
         callers = self.callers(bbs)
         for _ in range(8):
             time.sleep(0.5)
@@ -719,7 +725,7 @@ class TestForum(Server):
         """The server, with a list. A typed line is ASCII, so the names'
         other letters come as their codes."""
         text = "".join(c if 31 < ord(c) < 127 else f'" + CHR$({ord(c)}) + "' for c in names + "\n")
-        return self.start(LOAD + settings + f'324 APPEND#1, FORUM$: PRINT#1, "{text}"; : DCLOSE#1\rRUN\r')
+        return self.start(LOAD + settings + f'@START APPEND#1, FORUM$: PRINT#1, "{text}"; : DCLOSE#1\rRUN\r')
 
     def enter_forum(self, bbs: Bbs, name: str = "anna") -> socket.socket:
         """Logged in, in the first of several forums."""
@@ -799,9 +805,9 @@ class TestForum(Server):
 
     def test_forum_fails(self) -> None:
         """The other forums work on, and the failed one is read again."""
-        bbs = self.forums(settings='202 DN$ = ""\r7040 F$ = DIR$(DN$, FNWALL$)\r'
-                                   '4077 IF C$ = "AWAY" THEN DN$ = "NONE": P$ = FPRE$: FPRE$ = "NONE/": ENDPROC\r'
-                                   '4078 IF C$ = "BACK" THEN DN$ = "": FPRE$ = P$: ENDPROC\r')
+        bbs = self.forums(settings='@SET DN$ = ""\r@SCAN F$ = DIR$(DN$, FNWALL$)\r'
+                                   '@COMMAND IF C$ = "AWAY" THEN DN$ = "NONE": P$ = FPRE$: FPRE$ = "NONE/": ENDPROC\r'
+                                   '@COMMAND IF C$ = "BACK" THEN DN$ = "": FPRE$ = P$: ENDPROC\r')
         s = self.enter_forum(bbs)
         self.ask(s, "f 2", self.TWO)
         self.ask(s, "p", "Subject: ")
@@ -832,7 +838,7 @@ class TestLogin(Server):
 
     def quick(self, settings: str = "") -> Bbs:
         """With no wait after a wrong password."""
-        return self.start(LOAD + "202 PWAIT = 0\r" + settings + "RUN\r")
+        return self.start(LOAD + "@SET PWAIT = 0\r" + settings + "RUN\r")
 
     def test_bytes(self) -> None:
         """The draft of PLAN.md, with the options that hide the passwords."""
@@ -858,7 +864,7 @@ class TestLogin(Server):
 
     def test_record(self) -> None:
         """What the card has is the hash, and it is enough after a restart."""
-        bbs = self.start(LOAD + "201 ITER = 7\r4077 IF C$ = \"STOP\" THEN DONE = 1\rRUN\r")
+        bbs = self.start(LOAD + "@SET ITER = 7\r@COMMAND IF C$ = \"STOP\" THEN DONE = 1\rRUN\r")
         for name in ("anna", "bo"):     # with the same password
             s = self.login(bbs, name)
         s.sendall(b"stop\r\n")
@@ -915,7 +921,7 @@ class TestLogin(Server):
 
     def test_wrong(self) -> None:
         """Three wrong passwords, with a wait after each, and their count."""
-        bbs = self.start(LOAD + "202 PWAIT = 1E6\rRUN\r")
+        bbs = self.start(LOAD + "@SET PWAIT = 1E6\rRUN\r")
         self.login(bbs)
         s = self.call(bbs)
         self.ask(s, "anna", "Password: ")
@@ -959,7 +965,7 @@ class TestLogin(Server):
     def test_others_meanwhile(self) -> None:
         """A caller is served while a hash is made, and one who is lost in
         the middle of one registers nothing."""
-        bbs = self.start(LOAD + "201 ITER = 1\r4077 IF C$ = \"SLOW\" THEN ITER = 1500: ENDPROC\rRUN\r")
+        bbs = self.start(LOAD + "@SET ITER = 1\r@COMMAND IF C$ = \"SLOW\" THEN ITER = 1500: ENDPROC\rRUN\r")
         s = self.login(bbs)
         self.ask(s, "slow")
         start = time.monotonic()
@@ -988,7 +994,7 @@ class TestLogin(Server):
     def test_change(self) -> None:
         """Only the new password works then, also after another start's read
         of the file, and what is no new one changes nothing."""
-        bbs = self.quick("4077 IF C$ = \"READ\" THEN UOK = 0: ENDPROC\r")
+        bbs = self.quick("@COMMAND IF C$ = \"READ\" THEN UOK = 0: ENDPROC\r")
         s = self.login(bbs)
         keeps = self.CHOOSE.replace("drops the registration", "keeps the old one")
         stays = "\r\nThe password stays as it was.\r\n"
@@ -1023,8 +1029,8 @@ class TestLogin(Server):
     def test_change_fails(self) -> None:
         """Three wrong old passwords end the call, and without the file
         nothing is changed."""
-        bbs = self.quick('4077 IF C$ = "AWAY" THEN USER$ = "NONE/X": UOK = 0: ENDPROC\r'
-                         '4078 IF C$ = "BACK" THEN USER$ = "' + self.FILE + '": ENDPROC\r')
+        bbs = self.quick('@COMMAND IF C$ = "AWAY" THEN USER$ = "NONE/X": UOK = 0: ENDPROC\r'
+                         '@COMMAND IF C$ = "BACK" THEN USER$ = "' + self.FILE + '": ENDPROC\r')
         s = self.login(bbs)
         self.ask(s, "c", "Old password: ")
         for _ in range(2):
@@ -1044,7 +1050,7 @@ class TestLogin(Server):
 
     def test_full(self) -> None:
         """There is no room for one more, and those who are there get in."""
-        bbs = self.start(LOAD + "202 UMAX = 1\rRUN\r")
+        bbs = self.start(LOAD + "@SET UMAX = 1\rRUN\r")
         self.login(bbs)
         s = self.call(bbs)
         self.assertEqual(self.ask(s, "bo", self.NAME), "There is no user BO, and no room for a new one.\r\n")
@@ -1052,7 +1058,7 @@ class TestLogin(Server):
 
     def test_no_users(self) -> None:
         """No one gets in, or can take a name, while the file cannot be read."""
-        bbs = self.start(LOAD + '4077 IF C$ = "AWAY" THEN USER$ = "NONE/X": UOK = 0: ENDPROC\rRUN\r')
+        bbs = self.start(LOAD + '@COMMAND IF C$ = "AWAY" THEN USER$ = "NONE/X": UOK = 0: ENDPROC\rRUN\r')
         s = self.login(bbs)
         self.ask(s, "away")
         other = self.call(bbs)
@@ -1145,7 +1151,7 @@ class TestQueue(Server):
 
     def test_stuck_for_good(self) -> None:
         """The idle limit ends it, and the next caller gets none of its queue."""
-        bbs = self.posted(ONE + "130 TCLOSE = 1E6\r198 IDLE = 0.04\r")
+        bbs = self.posted(ONE + "@SET TCLOSE = 1E6\r@SET IDLE = 0.04\r")
         _, c = self.stuck(bbs, b"bo\r\n" + REGISTER + b"r 1\r\n")
         self.assertTrue(bbs.wait("logged off$"), bbs.console)
         self.assertTrue(bbs.wait("gone, reset$"), bbs.console)
@@ -1155,7 +1161,7 @@ class TestQueue(Server):
 
     def test_last_words(self) -> None:
         """They come after the page, when the caller takes it in time."""
-        bbs = self.posted("130 TCLOSE = 1E7\r")
+        bbs = self.posted("@SET TCLOSE = 1E7\r")
         script, c = self.stuck(bbs, b"bo\r\n" + REGISTER + b"r 1\r\nq\r\n")
         script.open(bbs, c)
         text = self.got(c, "Goodbye, BO\\.\r\n$")
@@ -1283,11 +1289,11 @@ class TestSysop(Server):
 
     def test_error(self) -> None:
         """An error is a line of the log, and the screen does not scroll."""
-        bbs = self.open('4077 IF C$ = "X" THEN DOPEN#1, "NONE/X": ENDPROC\r')
+        bbs = self.open('@COMMAND IF C$ = "X" THEN DOPEN#1, "NONE/X": ENDPROC\r')
         s = self.login(bbs)
         for _ in range(20):
             self.ask(s, "x")
-        rows = self.shows(bbs, r"  -  board            File error \d+.* in 4077$")
+        rows = self.shows(bbs, r"  -  board            File error \d+.* in \d+$")
         self.assertTrue(rows[0].startswith(" NICE BBS"))
         self.assertEqual(rows[30], self.KEYS)
 
@@ -1318,8 +1324,8 @@ class TestSysop(Server):
 
     def test_read_in_pages(self) -> None:
         """With 3 channels there are rows for 18 of the 20 lines."""
-        bbs = self.open('150 NCH = 3\r325 TRAP 9000: BN(1) = 20: FOR K = 1 TO 20: BD$(1, K) = STR$(K): NEXT K\r'
-                        '329 PROCPOST(1, "BO", "x")\r327 PROCPOST(1, "BO", "x"): PROCFRAME: GOTO 410\r')
+        bbs = self.open('@SET NCH = 3\r@START BN(1) = 20: FOR K = 1 TO 20: BD$(1, K) = STR$(K): NEXT K\r'
+                        '@READY PROCPOST(1, "BO", "x")\r')
         self.asks(bbs, "r1\r", "Any key shows the rest of the message.")
         self.assertEqual(bbs.screen()[28], " 18")
         self.asks(bbs, " ", "Any key goes back to the messages.")
@@ -1354,7 +1360,7 @@ class TestSysop(Server):
 
     def test_three_callers(self) -> None:
         """Each has a row, T ends one of them, and Q counts them."""
-        bbs = self.open("150 NCH = 3\r")
+        bbs = self.open("@SET NCH = 3\r")
         rows = self.shows(bbs, "^ MESSAGES", self.MESSAGES + 2)
         self.assertEqual(rows[2:9], [" SESSIONS".ljust(57) + "on 0 of 3, today 0", rows[3], rows[4],
                                      " 1  free", " 2  free", " 3  free", ""])
@@ -1381,7 +1387,7 @@ class TestSysop(Server):
 
     def test_throw_out_stuck(self) -> None:
         """A caller who takes no output is leaving up to TCLOSE."""
-        bbs = self.open("130 TCLOSE = 3E6\r")
+        bbs = self.open("@SET TCLOSE = 3E6\r")
         s = self.login(bbs)
         self.post(s, "long", *["x" * 78] * 19)
         s.sendall(b"q\r\n")
@@ -1466,8 +1472,8 @@ class TestSysop(Server):
 
     def test_users(self) -> None:
         """The list, its pages, and the ways to the other views."""
-        bbs = self.open('150 NCH = 2\r327 FOR K = 1 TO 8: PROCPUTUSER("USER" + STR$(K), TIME$, "U", 1, '
-                        'FNSALT$, STRING$(64, "0")): NEXT K: PROCFRAME: GOTO 410\r')
+        bbs = self.open('@SET NCH = 2\r@READY FOR K = 1 TO 8: PROCPUTUSER("USER" + STR$(K), TIME$, "U", 1, '
+                        'FNSALT$, STRING$(64, "0")): NEXT K\r')
         at = self.MESSAGES + 1
         self.login(bbs)
         bbs.type("u")
@@ -1502,7 +1508,7 @@ class TestSysop(Server):
 
     def test_forums(self) -> None:
         """The list, and D and R in the second forum, while a caller is there."""
-        bbs = self.open('150 NCH = 2\r324 APPEND#1, FORUM$: PRINT#1, "2|Caf" + CHR$(233): '
+        bbs = self.open('@SET NCH = 2\r@START APPEND#1, FORUM$: PRINT#1, "2|Caf" + CHR$(233): '
                         'PRINT#1, "8|" + STRING$(30, "x"): DCLOSE#1\r')
         at = self.MESSAGES + 1
         self.shows(bbs, "^" + " MESSAGES in 1 The wall".ljust(57) + "0, deleted 0$", at)
@@ -1546,7 +1552,7 @@ class TestSysop(Server):
     def test_lock(self) -> None:
         """A locked user's call ends, and no password lets them in, also
         after a restart, until they are unlocked."""
-        bbs = self.open("150 NCH = 2\r")
+        bbs = self.open("@SET NCH = 2\r")
         s, other = self.login(bbs), self.login(bbs, "bo")
         bbs.type("u")
         self.asks(bbs, "k0\r", "There is no user 0.")
@@ -1584,8 +1590,8 @@ class TestSysop(Server):
     def test_new_password(self) -> None:
         """The sysop's C: the bottom row alone has the password, up to the
         next key, and a caller is served while its hash is made."""
-        bbs = self.open("150 NCH = 2\r201 ITER = 1\r"
-                        '4077 IF C$ = "SLOW" THEN ITER = 600: ENDPROC\r')
+        bbs = self.open("@SET NCH = 2\r@SET ITER = 1\r"
+                        '@COMMAND IF C$ = "SLOW" THEN ITER = 600: ENDPROC\r')
         self.login(bbs).close()
         s = self.login(bbs, "bo")
         self.ask(s, "slow")
@@ -1623,7 +1629,7 @@ class TestSysop(Server):
 
     def test_users_fail(self) -> None:
         """K and C change nothing when the file cannot be read or written."""
-        bbs = self.open('4077 IF C$ = "AWAY" THEN USER$ = "NONE/X": UOK = 0: ENDPROC\r')
+        bbs = self.open('@COMMAND IF C$ = "AWAY" THEN USER$ = "NONE/X": UOK = 0: ENDPROC\r')
         s = self.login(bbs)
         self.ask(s, "away")
         bbs.type("u")
@@ -1667,8 +1673,8 @@ class TestSysop(Server):
 
     def test_log_file_fails(self) -> None:
         """The log says so once, and what it could not write is written later."""
-        bbs = self.open('206 LOGF$ = "NONE/X"\r'
-                        '4077 IF C$ = "BACK" THEN LOGF$ = "' + self.FILE + '": WT = 0: ENDPROC\r')
+        bbs = self.open('@SET LOGF$ = "NONE/X"\r'
+                        '@COMMAND IF C$ = "BACK" THEN LOGF$ = "' + self.FILE + '": WT = 0: ENDPROC\r')
         s = self.login(bbs)
         self.event(bbs, "-", "board", "NONE/X cannot be written")
         time.sleep(2)
@@ -1694,15 +1700,15 @@ class TestSysop(Server):
         self.event(bbs, "-", "board", r"BBS\.LOG cannot be written")
         for key in "rd":
             self.asks(bbs, key + "1\r", "The card failed. The messages cannot be read or changed now.")
-        errors = len([row for row in bbs.screen() if " in 7" in row])
+        errors = len([row for row in bbs.screen() if re.search(r" in \d+$", row)])
         time.sleep(2)
         rows = bbs.screen()
-        self.assertEqual(len([row for row in rows if " in 7" in row]), errors, rows)
+        self.assertEqual(len([row for row in rows if re.search(r" in \d+$", row)]), errors, rows)
         self.assertEqual(rows[self.LOG], " LOG")
 
 
 class TestStore(unittest.TestCase):
-    """The store alone: lines from 20000 on, in place of the main loop, call it."""
+    """The store alone: lines from 60000 on, in place of the main loop, call it."""
 
     TIME = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"
     POST = ('BN(1) = 2: BD$(1, 1) = "The first line.": BD$(1, 2) = "@1|9|no header"',
@@ -1739,9 +1745,9 @@ class TestStore(unittest.TestCase):
     def run_lines(self, *lines: str, settings: str = "", load: str = LOAD) -> str:
         """What the BBS prints from its start on, with lines for its main loop.
         With another load than from the card, it has no card."""
-        keys = load + settings + "400 GOTO 20000\r"
+        keys = load + settings + "@MAIN GOTO 60000\r"
         for k, line in enumerate(lines + ('PRINT "DONE"', "END")):
-            keys += f"{20000 + 10 * k} {line}\r"
+            keys += f"{60000 + 10 * k} {line}\r"
         with self.boot(keys + "RUN\r", load == LOAD) as bbs:
             self.assertTrue(bbs.wait("^DONE\nREADY", START), bbs.console)
             return bbs.console.split("\nRUN\n", 1)[1]
@@ -1749,7 +1755,7 @@ class TestStore(unittest.TestCase):
     def test_address(self) -> None:
         """The sysop's screen shows it. From 128.0.0.0 up it is a negative number."""
         out = self.run_lines(*(f"HEADER = {a}: PRINT FNIP$" for a in (0x0A000009, -1062731453, -1)),
-                             settings="8630 A = HEADER\r")
+                             settings="@ADDRESS A = HEADER\r")
         self.assertIn("\n10.0.0.9\n192.168.1.67\n255.255.255.255\nDONE", out)
 
     def test_long_idle(self) -> None:
@@ -1757,7 +1763,7 @@ class TestStore(unittest.TestCase):
         out = self.run_lines("UP(1) = 1: ST(1) = 1: TL(1) = TI - 3600000000: PROCSESSIONS",
                              'PRINT: PRINT "errors"; FAIL')
         self.assertIn("\nerrors0\n", out)
-        self.assertNotIn(" in 18", out)
+        self.assertNotRegex(out, r" in \d+")
 
     def test_post_and_read(self) -> None:
         out = self.run_lines(*self.POST, *self.POST, *self.SHOW)
@@ -1850,7 +1856,7 @@ class TestStore(unittest.TestCase):
         self.assertRegex(out, r"\n\(51 lines are lost\)\n  -  sysop            51\nDONE")
 
     def test_wall_full(self) -> None:
-        out = self.run_lines(*self.POST, *self.POST, settings="195 NMAX = 1\r")
+        out = self.run_lines(*self.POST, *self.POST, settings="@SET NMAX = 1\r")
         self.assertIn(f"posted 1 0\n{self.WALL} is full\nposted 0 1\n", out)
         self.assertEqual(self.wall().count(b"ANNA"), 1)
 
@@ -1870,7 +1876,7 @@ class TestStore(unittest.TestCase):
     def test_no_card(self) -> None:
         """Each use of the store fails, and the BBS goes on."""
         with open(SOURCE, encoding="ascii") as f:
-            load = 'IP "10.0.0.9"\r' + f.read().replace("\n", "\r") + "199 SCRN = 0\r"
+            load = 'IP "10.0.0.9"\r' + f.read().replace("\n", "\r") + "@SET SCRN = 0\r"
         out = self.run_lines(*self.POST, 'PROCHEAD(1): PRINT "read "; HNO; " "; FAIL', load=load)
         self.assertIn("The messages cannot be read\nPort 2323", out)
         self.assertIn("posted 0 1\n", out)
@@ -1977,7 +1983,7 @@ class TestForums(unittest.TestCase):
         """Then there is only the wall, and the sysop is told."""
         self.put_file(self.LIST, b"2|Two\n")
         self.put_file(self.WALL, self.message(1, "one"))
-        out = self.run_lines(*self.SHOW, settings='7957 IF F$ <> "" THEN DOPEN#1, "NONE/X"\r')
+        out = self.run_lines(*self.SHOW, settings='@FORUMS IF F$ <> "" THEN DOPEN#1, "NONE/X"\r')
         self.assertIn(f"{self.LIST} cannot be read\n", out)
         self.assertNotIn("damaged", out)
         self.assertIn("\n*1/The wall/1/0/1\nDONE", out)
@@ -2105,7 +2111,7 @@ class TestUsers(unittest.TestCase):
 
     def test_no_card(self) -> None:
         with open(SOURCE, encoding="ascii") as f:
-            load = 'IP "10.0.0.9"\r' + f.read().replace("\n", "\r") + "199 SCRN = 0\r"
+            load = 'IP "10.0.0.9"\r' + f.read().replace("\n", "\r") + "@SET SCRN = 0\r"
         out = self.run_lines(self.SHOW[0], self.write("ANNA"), self.SHOW[0], load=load)
         self.assertIn("\nThe users cannot be read\n", out)
         self.assertIn("users 0 0\n", out)
@@ -2113,7 +2119,7 @@ class TestUsers(unittest.TestCase):
 
     def test_salt(self) -> None:
         """Of the random word, and of RND where the word reads 0."""
-        for settings in ("", "8980 X = 0\r"):
+        for settings in ("", "@RANDOM X = 0\r"):
             with self.subTest(settings):
                 out = self.run_lines(*['PRINT "salt "; FNSALT$'] * 3, settings=settings)
                 salts = re.findall("^salt ([0-9A-F]{32})$", out, re.M)
@@ -2127,7 +2133,7 @@ class TestHash(unittest.TestCase):
     setUp = TestStore.setUp
     boot = TestStore.boot
     run_lines = TestStore.run_lines
-    LINES = "9535 REM\r"                # no COMPILE, as before V3.4
+    LINES = "@COMPILE REM\r"                # no COMPILE, as before V3.4
 
     def hash(self, n: int, password: bytes, salt: bytes, count: int) -> List[str]:
         """The lines that start it, in row n. A typed line is ASCII, so the
@@ -2185,7 +2191,7 @@ class TestHash(unittest.TestCase):
     def test_not_compiled(self) -> None:
         """What COMPILE does not take is told, and runs as lines."""
         out = self.run_lines(*self.hash(1, b"password", bytes(16), 1), "PRINT FNDIGEST$(1)",
-                             settings='9572 XZ$ = ""\r')
+                             settings='@SHA XZ$ = ""\r')
         self.assertIn("\nThe hash is slow: Can't compile\n", out)
         self.assertIn(self.digest(b"password", bytes(16), 1), out)
 

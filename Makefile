@@ -1,7 +1,8 @@
 # nice_bbs: a bulletin board system in BASIC for the MEGA65 (PLAN.md).
 # make help lists the targets.
 
-# A checkout of NiceMonMEGA65, V3.3.1 or later, with its submodule
+# A checkout of NiceMonMEGA65 with its submodule: V3.3.1 or later, and V3.4
+# for make format, make renumber, and the test of the source's layout
 NICEMON ?= ../NiceMonMEGA65
 PYTHON  ?= python3
 # The PC's port of make play
@@ -12,12 +13,14 @@ export NICEMON
 # take them. Only the board targets need one.
 BOARDLINK = $(if $(ETH),--eth $(ETH),$(if $(PORT),--port $(PORT),$(error ETH=IP or PORT=DEVICE names the board)))
 
-.PHONY: help test format play emu card load put board-test clean
+.PHONY: help test format renumber play emu card load put board-test clean
 .DELETE_ON_ERROR:
 
 help:
 	@echo "make test                  run the tests, in niceemu"
 	@echo "make format                write src/bbs.bas as BASIC's LIST shows it"
+	@echo "make renumber              number its lines afresh, with NiceMon V3.4, and write"
+	@echo "                           the README's settings with them"
 	@echo "make play [PLAYPORT=2323]  run the BBS in niceemu, for telnet localhost 2323;"
 	@echo "                           its card, build/play.img, is kept between the runs"
 	@echo "make play WINDOW=1         the same with the sysop's screen, in a window"
@@ -46,6 +49,11 @@ test: build/card.img $(EMU)
 
 format: build/card.img
 	$(PYTHON) tools/format.py build/card.img src/bbs.bas
+
+# The tests name places in the program, of tools/places.py, and not its lines
+renumber: build/card.img
+	$(PYTHON) tools/format.py --renumber build/card.img src/bbs.bas
+	$(PYTHON) tools/places.py README.md
 
 play: build/card.img $(if $(WINDOW),$(EMU))
 	@test -e build/play.img || cp build/card.img build/play.img

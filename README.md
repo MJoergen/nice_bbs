@@ -96,18 +96,18 @@ The settings are at the top of the program. To change one for a single run, type
 its line after a `LOAD`:
 
     LOAD "BBS/BBS"
-    110 PORT = 2400
+    10120 PORT = 2400
     RUN
 
 | Line | Setting |
 |---|---|
-| 110 | `PORT`, the port |
-| 150 | `NCH`, the callers at once, 1 to 3 |
-| 182 | `SCRN`, 1 for the sysop's screen, or 0 for a log that scrolls, where `Q` is the only key |
-| 191 | `LOGF$`, the log file, or `""` for none |
-| 189 | `USER$`, the users' file, and `UMAX`, the most users |
-| 194 | `ITER`, the work in a password's hash, where a login takes longer with more. A change counts for new passwords only. `PWAIT`, the microseconds after a wrong password, `AMAX`, the characters of a name, and `LISTN`, the messages that `L` lists |
-| 198 | `IDLE`, the minutes without input before a caller is logged off |
+| 10120 | `PORT`, the port |
+| 10170 | `NCH`, the callers at once, 1 to 3 |
+| 10220 | `SCRN`, 1 for the sysop's screen, or 0 for a log that scrolls, where `Q` is the only key |
+| 10310 | `LOGF$`, the log file, or `""` for none |
+| 10290 | `USER$`, the users' file, and `UMAX`, the most users |
+| 10340 | `ITER`, the work in a password's hash, where a login takes longer with more. A change counts for new passwords only. `PWAIT`, the microseconds after a wrong password, `AMAX`, the characters of a name, and `LISTN`, the messages that `L` lists |
+| 10360 | `IDLE`, the minutes without input before a caller is logged off |
 
 To keep a change, edit the file on the card.
 

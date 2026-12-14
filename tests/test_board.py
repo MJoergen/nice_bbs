@@ -139,9 +139,9 @@ class TestSysop(test_bbs.TestSysop):
         and the screen, the mean and the longest, in ms. T, put into the
         program, tells both, and starts afresh. At last it prints the same
         while one and two callers log in, with how long that takes them."""
-        bbs = self.open("150 NCH = 3\r201 ITER = 300\r323 QL = TI: QS = TI: QK = 0: QM = 0\r"
-                        "448 QD = TI - QL: QL = TI: QK = QK + 1: IF QD > QM THEN QM = QD\r"
-                        '4077 IF C$ = "T" THEN PROCSEND(N, STR$((TI - QS) / QK / 1000) + " " + STR$(QM / 1000) + NL$)'
+        bbs = self.open("@SET NCH = 3\r@SET ITER = 300\r@START QL = TI: QS = TI: QK = 0: QM = 0\r"
+                        "@ROUND QD = TI - QL: QL = TI: QK = QK + 1: IF QD > QM THEN QM = QD\r"
+                        '@COMMAND IF C$ = "T" THEN PROCSEND(N, STR$((TI - QS) / QK / 1000) + " " + STR$(QM / 1000) + NL$)'
                         ": QS = TI: QK = 0: QM = 0: ENDPROC\r")
         callers = [self.login(bbs, name) for name in ("anna", "bo", "carl")]
         for k, letter in enumerate("xø", 1):

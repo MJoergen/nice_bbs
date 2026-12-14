@@ -48,12 +48,14 @@ than 4 connections.
     src/bbs.bas         the server
     tests/              tests in Python, which run it in niceemu
     tools/bridge.py     a TCP port of the PC, passed on to the BBS in niceemu
-    tools/format.py     writes the server as BASIC's LIST shows it
+    tools/format.py     writes the server as BASIC's LIST shows it, and renumbers it
+    tools/places.py     finds lines of the server by name, for the tests
     tools/board.py      the server on the board, for its tests
-    Makefile            test, format, play, card, load, put, board-test
+    Makefile            test, format, renumber, play, card, load, put, board-test
 
-`NICEMON`, `../NiceMonMEGA65` by default, is a checkout of NiceMonMEGA65 of
-V3.3.1 or later with its submodule, as for nice_chess. From it come:
+`NICEMON`, `../NiceMonMEGA65` by default, is a checkout of NiceMonMEGA65 with its
+submodule, as for nice_chess. It is of V3.3.1 or later, and of V3.4 for `make format` and
+`make renumber`. From it come:
 
 - `nice_cpu/emulator/zig-out/bin/niceemu`, and `build/rom_test.bin`, the ROM
   of the tests.
@@ -76,25 +78,31 @@ A session's data is in arrays indexed by its channel from V0.1 on, with
 
 ### Layers
 
-Each layer has a range of lines, and calls only those below it in this table,
-or its own:
+Each layer starts with a `REM ###` in `src/bbs.bas`, and calls only those below it in this
+table, or its own:
 
-| Lines | Layer |
-|---|---|
-| 10-490 | The settings (port, limits), `DIM`, the start, and the main loop |
-| 500-990 | From V0.4: the sysop's list of users, a part of the next layer |
-| 1000-1990 | The sysop's keys and screen |
-| 2000-2990 | Connections: listen, accept, close, timeouts |
-| 3000-5990 | The states of a session: name, menu, list, read, compose, and from V0.4 register and password |
-| 6000-6990 | The terminal: the telnet filter, the line editor, `PROCSEND` |
-| 7000-7990 | The store: the only code that touches the card, of the forum in `FM` |
-| 8000-8690 | The log, and its file |
-| 8700-8990 | From V0.4: the users' store, which touches the card too, and calls the hash |
-| 9000-9190 | The error handler |
-| 9200-9990 | From V0.4: the hash, which calls nothing |
+| Layer |
+|---|
+| The settings (port, limits), `DIM`, the start, and the main loop |
+| The sysop's lists of users and of forums |
+| The sysop's keys and screen |
+| Connections: listen, accept, close, timeouts |
+| The states of a session: name, menu, list, read, compose, register, and password |
+| The terminal: the telnet filter, the line editor, `PROCSEND` |
+| The store: the only code that touches the card, of the forum in `FM`, and the forums' list |
+| The log, and its file |
+| The users' store, which touches the card too, and calls the hash |
+| The error handler |
+| The hash, which calls nothing |
 
-No line has 5 digits, as `LIST` then indents each line by one more, and the whole file
-would change.
+**The line numbers** have 5 digits, from 10000 in steps of 10. A layer starts at a multiple
+of 1000, with `REM ###`, and a section, mostly a procedure or a function with the remark
+above it, at a multiple of 100, with `REM ##`. A short helper may share its section. New
+lines go between the others, and `make renumber` then numbers all of them afresh: BASIC's
+`RENUMBER` does it, and knows the marks since NiceMon V3.4. The server itself runs on
+V3.3.1, where they are remarks. The file is as `LIST` shows it after `LISTO 7`, with an
+empty line before each section, which a `LOAD` passes over. No test has a line number:
+`tools/places.py` finds its places.
 
 ### The life of a channel
 

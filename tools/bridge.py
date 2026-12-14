@@ -44,12 +44,14 @@ for _path, _how in ((NICEEMU, f"make -C {NICEMON}/nice_cpu/emulator build"),
 sys.path.insert(0, os.path.join(NICEMON, "tools"))
 from lib.boardlink import CONTROL, PAUSE, RAM, Link, Tcp  # noqa: E402
 from lib.tcppeer import Conn, Peer, Script  # noqa: E402
+from places import numbered  # noqa: E402
 
 BBS_PORT = 2323                         # PORT in src/bbs.bas
 WINDOW = 8192                           # the bytes held for a side that reads slowly
-# The program with lines that change its settings, and then the RUN
+# The program with lines that change its settings, and then the RUN.
+# places.py tells what an @NAME is.
 LOAD_SCREEN = 'IP "10.0.0.9"\rLOAD "BBS/BBS"\r'
-LOAD = LOAD_SCREEN + "199 SCRN = 0\r"  # the log printed, with no screen
+LOAD = LOAD_SCREEN + "@SET SCRN = 0\r"  # the log printed, with no screen
 KEYS = LOAD + "RUN\r"
 SCREEN = 0xFFFF0000                     # 32 rows of 80 words, a character in bits 7..0
 
@@ -164,7 +166,7 @@ class Bbs:
             self.peer.emu_port = s.getsockname()[1]
         self.console = ""               # what the board printed
         self.input = tempfile.NamedTemporaryFile("w", suffix=".keys")
-        self.input.write(keys)
+        self.input.write(numbered(keys))
         self.input.flush()
         self.echo = False               # whether the console goes to stdout too
         self.start([*(["--sd0", card] if card else []),
