@@ -380,7 +380,7 @@ Steps, each with its tests:
 4. [x] `D`: the record of a deleted message, in the store, for the callers, and on
        the screen
 5. [x] The log file
-6. [ ] A run on the R6 at its own screen and keyboard, and the times of the screen
+6. [x] A run on the R6 at its own screen and keyboard, and the times of the screen
        and of the log file
 
 Not in it: a second caller, a sysop who calls over the network, and locking a user,
