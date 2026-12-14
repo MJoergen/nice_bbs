@@ -575,7 +575,8 @@ Steps, each with its tests:
 4. [x] `C`, the change of a password
 5. [x] The sysop's list of users, `K`, and `C`
 6. [ ] A run on the R6 with `telnet`, the longest round of the main loop during a login, and
-       the README, also on how to move from V0.3
+       the README, also on how to move from V0.3. All is done but a try by hand on the R6,
+       which is deferred (2026-12-14), and the tag V0.4 waits for it
 
 Not in it: limits for each address and for the registrations of a day, which come with the
 Internet in V0.6, a sysop who calls over the network, and deleting a user, whose name could
@@ -583,8 +584,152 @@ then be taken by another.
 
 ### V0.5: forums
 
-`FORUMS.TXT`, and `F01.MSG` and so on, pages, replies, and the messages that are
-new since the last visit.
+Several walls, each with a subject of its own, replies, a list that goes on to older
+messages, and the messages that are new since the last visit. A board with no `FORUMS.TXT`
+has one forum, the wall, and looks as in V0.4 but for the new commands.
+
+Tried in niceemu (2026-12-14): V0.4 leaves 53300 words free at its start, without the
+sysop's screen. An index of 8 forums with 2000 messages each and the marks of 100 users take
+18900 of them. A count over 1000 entries of the index takes 23 ms.
+
+The rules:
+
+- **`FORUMS.TXT`** has lines `NUMBER|NAME`, with a number from 1 to 8 and a name of up to 30
+  characters. The last line of a number counts, and one with no name hides the forum. Forum 1
+  is `The wall` until a line says otherwise. A damaged line is skipped, and the log tells so.
+- **The sysop edits the forums on the board**, while the server runs: each change is a new
+  line at the end of the file, and counts at once. No PC is needed, but as it is plain text,
+  an editor there works too, while the server is stopped.
+- **The number gives the file**: 1 is `WALL.MSG`, so the wall needs no conversion, and 2 to 8
+  are `F02.MSG` to `F08.MSG`. A hidden forum keeps its file, and gets its messages back with
+  a new name. So a number should not be used again for another subject.
+- **A forum is hidden** while callers may be in it: their next command tells them so, and puts
+  them in the first forum of the list. A post that is being written is still saved. The last
+  forum that is left cannot be hidden.
+- **A forum that is added** has its file scanned then, if there is one, which holds the callers
+  up for about 1.1 ms a message on the R6.
+- **If `FORUMS.TXT` is there but cannot be read**, the server has only the wall, tells the
+  sysop, and takes no change of the forums before it can be read.
+- **Each forum is a wall of its own**: its messages count from 1, and its file has the scan,
+  the damage, and the failures of V0.1. A failure makes only that forum be read again.
+- **3000 messages a forum**, `NMAX`, in place of 5000 for the wall, as the index is now
+  `MP%(8, NMAX)`, 24000 words. Messages above that number are not shown, and the log tells
+  so. A board with few forums may have a lower `FMAX` and a higher `NMAX`.
+- **The start** scans all forums, at about 1.1 ms a message on the R6, so 8 forums of 1000
+  messages take about 9 s. The server takes no callers before its end.
+- **A session is in one forum**, the first of the list after a login, and all commands are
+  about it. With more than one forum the prompt has its name. A post goes to the forum where
+  it was begun, as its writer gives no commands before its end.
+- **A reply** is a message whose header tells what it answers. `A n` answers message `n`, and
+  `A` alone the one read last. The subject is the old one behind `Re: `, which is not put
+  there twice, and cut at 78 characters, and the caller is not asked for it. Reading it
+  shows `Reply to message 17, by ANNA`, or the number alone if that message is deleted.
+- **The header of a reply** has one field more, and the version 2:
+  `@2|18|2026-12-20 14:30:00|BO|2|46|17|Re: Hello world`. Other messages keep `@1`, so a file
+  without replies is still one of V0.4. V0.4 takes a reply for damage, and skips it.
+- **Pages**: `L` lists the latest 20 messages, and an empty line right after a list goes on
+  with the next 20 older ones. `L n` starts at message `n`. At other times an empty line does
+  nothing, as now.
+- **New messages**: each user has a mark in each forum, the number of the last message that
+  counts as seen. What is above it and not deleted is new. `N` reads the next new one, and
+  moves the mark to it. After the last new one of a forum, `N` goes on to the next forum that
+  has some, and says so.
+- **`R n` moves no mark**, as a caller who reads the latest message has not seen those before
+  it. `N *` marks all in the forum as seen. A post of one's own moves the mark if nothing was
+  new before it.
+- **The first visit**: for a user with no mark in a forum, the latest 20 messages are new, so
+  that a newcomer does not get thousands.
+- **A count stops at 99**, shown as `99+`, so that `F` and the login stay short.
+
+**`SEEN.TXT`** has the marks, one record for each call in which they changed, written at its
+end: `@1|ANNA|2026-12-20 15:10:40|1:17,2:4`. The last record of a name counts. It is not in
+`USERS.TXT`, as that file has the passwords' hashes, and is better not written at each call.
+If the server stops without its `Q`, the marks of the calls that were on are lost, and those
+messages are new once more. A failure to write it is a line in the log, and stops no one. A
+file that cannot be read counts as no marks, and then none are written before the next start,
+so that the old ones are not lost.
+
+The commands that are new or change:
+
+| Command | What it does |
+|---|---|
+| `F` | Lists the forums, with the messages and the new ones of each |
+| `F n` | Goes to forum `n` |
+| `L`, `L n` | Lists the latest 20 messages, or 20 from `n` down. RETURN goes on |
+| `N`, `N *` | Reads the next new message, or marks all in this forum as seen |
+| `A`, `A n` | Answers the message read last, or message `n` |
+
+**The sysop's** rows of messages show one forum at a time, with its name in their title, and
+`D` and `R` are about that one. The log tells the forum with a message's number, as `read
+message 2/17`, when there is more than one. The bottom row has no room for another key as it
+is, so its texts get shorter. The new key `F` shows the list of forums in place of the
+messages, and back, with a row for each of the 8 numbers, and so two rows less of the log:
+
+| Key | What it does |
+|---|---|
+| `S n` | Shows the messages of forum `n` |
+| `E n` | Edits the name of forum `n` in the bottom row. RETURN saves it, and ESC drops the change. A number that is free makes a new forum, and an empty name hides the forum, after a `Y` |
+
+```
+ FORUMS                                                  3 of 8
+   NO  NAME                            MESSAGES  DELETED  FILE
+--------------------------------------------------------------------------------
+    1  The wall                              17        1  WALL.MSG
+    2  Retro computers                        4        0  F02.MSG
+    3  For sale                               0        0  F03.MSG
+    4
+ (...)
+ S n Show  E n Name  T ch Throw out  F Messages  U Users  L Log  Q Quit
+ Name of forum 4: Music_
+```
+
+The name is the first text that the sysop types: until now the keys gathered only numbers.
+Its keys are the printable ones, also the Danish letters, and backspace. The callers are
+served meanwhile, and all other commands wait for RETURN or ESC.
+
+A draft of a session:
+
+```
+Welcome, ANNA. There are 17 messages, 2 of them new. Type ? for help.
+There are 3 new messages in other forums. F lists the forums.
+
+1 The wall> f
+  No  Forum                           Messages   New
+   1  The wall                              17     2
+   2  Retro computers                        4     3
+   3  For sale                               0     0
+
+1 The wall> n
+Message 16, by BO, 2026-12-20 14:30
+Subject: Re: Hello world
+Reply to message 12, by ANNA
+
+I agree.
+
+1 The wall> a
+Answer to message 16: Re: Hello world
+Up to 20 lines. A line with only . ends the message, /A drops it.
+ 1: 
+```
+
+Steps, each with its tests:
+
+1. [ ] The store for several forums: `FORUMS.TXT`, an index, counts, and a state of the file
+       for each forum, and the scan of all. The server still shows forum 1 alone, and the
+       tests of V0.1 to V0.4 pass as they are
+2. [ ] `F`, the prompt with the forum's name, and posts in different forums
+3. [ ] The sysop's screen: the forum in the title, the list of forums, `S`, and the log
+4. [ ] `E`: the editor of a name, and a forum that is added, renamed, or hidden while callers
+       are on
+5. [ ] `L n`, and the empty line that goes on with a list
+6. [ ] Replies: the header of version 2, `A`, and the line that tells what is answered
+7. [ ] `SEEN.TXT`, `N`, `N *`, and the counts at the login and in `F`
+8. [ ] A run on the R6 with 8 forums, and names typed on its keyboard: the time of the start,
+       the memory left with three callers on, the longest round during `F` and `N`, and the
+       README, also on how to move from V0.4
+
+Not in it: the list of forums in another order than by number, a view of a thread, a search,
+moving a message to another forum, and forums that only some users may read or write.
 
 ### V0.6: the Internet
 
@@ -705,6 +850,38 @@ The cases of V0.4, where a low `ITER` keeps the tests fast:
   password works, and the old one does not
 - Two who register the same name at the same time: the second is told that it is taken
 
+The cases of V0.5:
+
+- No `FORUMS.TXT`, and a wall of V0.4: the same session as in V0.4, and the same file after it
+- `FORUMS.TXT` with a damaged line, a number twice, a number of 9, a name that is too long,
+  Danish letters, and no LF at its end
+- The sysop's `E`: a new forum, a new name, and a hidden one that comes back with its messages,
+  each seen by a caller at once, and also after a restart
+- `E` with ESC, with backspace, Danish letters, a name of 31 characters, cursor keys, and a
+  number of 0 and 9; `N` answered to the question; and the last forum, which cannot be hidden
+- A forum hidden while one caller reads in it and another writes a post in it
+- A caller who is served while the sysop has typed half a name, and a key `Q` in a name, which
+  does not stop the server
+- `E` when the card fails, which changes nothing
+- Two callers who write posts in two forums at the same time, and two in the same forum
+- A damaged file of one forum, and one that fails: the others work, and the failed one is read
+  again
+- `F` with a number that is not there, and `R 1` in two forums, which gives two messages
+- The sysop's `D` and `R` in the second forum, after which the message of the same number in
+  the first is still there
+- A list of 0, 20, 21, and 45 messages, with deleted ones among them, to its end; an empty line
+  after another command; `L n` with the highest number, a deleted one, and one that is not there
+- `A`, before any message was read, and to one that is deleted; a reply to a reply, with one
+  `Re: `; a subject of 78 characters; and a reply that is found again after a restart
+- `N` over two forums with deleted messages among the new ones, `N` with nothing new, and `N *`
+- The marks after `Q`, a hang-up, a lost connection, the idle limit, a second login of the same
+  user, and a stop of the server, each followed by a restart
+- A first visit to a forum of 5 and of 45 messages, and more than 99 new ones
+- `SEEN.TXT` with a damaged line, with a user or a forum that is gone, with a mark above the
+  highest message, and one that cannot be read or written
+- 3001 messages in a file, and 8 forums with `NMAX` messages of index and three callers who read
+  full pages, without `Out of memory`
+
 ## Risks and open questions
 
 - **The card holds the network up.** No connection moves during a statement of
@@ -742,7 +919,9 @@ The cases of V0.4, where a low `ITER` keeps the tests fast:
   The rows of V0.4 are of dev-V3.4 at 40bcc56, where the others came out the same.
 
   So a page is made in one go, as a wait of a tenth of a second is hardly seen.
-- **Messages in a forum** (V0.5): how many, which follows from those times.
+- **The memory** (V0.5): the index of 8 forums with 3000 messages takes 19000 words more than
+  that of V0.4, which leaves about 34000 for the users and the queues of output. Step 1
+  measures it, and `NMAX` follows from it.
 - **A copy of `USERS.TXT` gives weak passwords away** (V0.4). Whoever has one can try far more passwords a second on a PC than the R6 can, so a short password can
   be found. The README must say so.
 - **The time of the hash** (V0.4) on the R6 (2026-12-14, NiceMon's dev-V3.4 at 40732bb), in ms.
