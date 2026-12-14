@@ -380,7 +380,7 @@ class TestSession(Server):
         self.assertEqual(self.enter(s, " søren "), "Welcome, SØREN. There are 0 messages. Type ? for help.\r\n")
         self.assertEqual(self.ask(s, "?"),
                          "L     List the latest 20 messages\r\nR n   Read message n\r\n"
-                         "P     Post a message\r\nW     Who is on\r\n?     This help\r\nQ     Quit\r\n")
+                         "P     Post a message\r\nW     Who is on\r\nC     Change your password\r\n?     This help\r\nQ     Quit\r\n")
         self.assertEqual(self.ask(s, "l"), "There are no messages yet. P posts one.\r\n")
         self.assertEqual(self.ask(s, "p", "Subject: "), "")
         self.assertEqual(self.ask(s, "Blåbærgrød | æøåÆØÅ", " 1: "),
@@ -875,6 +875,63 @@ class TestLogin(Server):
         self.ask(s, "?")
         self.assertNotIn("registered CARL", bbs.console)
         self.assertNotRegex(bbs.console, r" in \d+$")
+
+    def test_change(self) -> None:
+        """Only the new password works then, also after another start's read
+        of the file, and what is no new one changes nothing."""
+        bbs = self.quick("4077 IF C$ = \"READ\" THEN UOK = 0: ENDPROC\r")
+        s = self.login(bbs)
+        keeps = self.CHOOSE.replace("drops the registration", "keeps the old one")
+        stays = "\r\nThe password stays as it was.\r\n"
+        self.assertEqual(self.ask(s, "c", "Old password: "), "")
+        self.assertEqual(self.ask(s, ""), stays)
+        self.ask(s, "c", "Old password: ")
+        self.assertEqual(self.ask(s, "wrong one", "Old password: "), self.WRONG)
+        self.assertEqual(self.ask(s, PASSWORD, "New password: "), "\r\n" + keeps)
+        self.assertEqual(self.ask(s, "short", "New password: "), "\r\nA password has 8 to 64 characters.\r\n")
+        self.ask(s, "the new one", "Again: ")
+        self.assertEqual(self.ask(s, "the new ONE", "New password: "), "\r\nThe two are not the same.\r\n")
+        self.assertEqual(self.ask(s, "/a"), stays)
+        self.ask(s, "c", "Old password: ")
+        self.ask(s, PASSWORD, "New password: ")
+        self.ask(s, "the new one", "Again: ")
+        other = self.login(bbs, "bo")
+        self.assertRegex(self.ask(other, "w"), r"ANNA .* menu\r\nBO .* menu\r\n$")
+        self.assertEqual(self.ask(s, "the new one"), "\r\nThe password is changed.\r\n")
+        self.assertTrue(bbs.wait("changed the password$"), bbs.console)
+        self.assertEqual(self.ask(s, "l"), "There are no messages yet. P posts one.\r\n")
+        for _ in range(2):
+            again = self.call(bbs)
+            self.ask(again, "anna", "Password: ")
+            self.assertEqual(self.ask(again, PASSWORD, "Password: "), self.WRONG)
+            self.assertIn("Welcome, ANNA. ", self.ask(again, "the new one"))
+            self.ask(again, "read")
+            again.sendall(b"q\r\n")
+            self.rest(again)
+            again.close()
+        self.assertNotRegex(bbs.console, r" in \d+$|the new one")
+
+    def test_change_fails(self) -> None:
+        """Three wrong old passwords end the call, and without the file
+        nothing is changed."""
+        bbs = self.quick('4077 IF C$ = "AWAY" THEN USER$ = "NONE/X": UOK = 0: ENDPROC\r'
+                         '4078 IF C$ = "BACK" THEN USER$ = "' + self.FILE + '": ENDPROC\r')
+        s = self.login(bbs)
+        self.ask(s, "c", "Old password: ")
+        for _ in range(2):
+            self.ask(s, "wrong one", "Old password: ")
+        s.sendall(b"wrong one\r\n")
+        self.assertEqual(self.rest(s), "\r\nThat is not the password. Goodbye.\r\n")
+        s = self.login(bbs)
+        other = self.login(bbs, "bo")
+        self.ask(s, "c", "Old password: ")
+        self.ask(s, PASSWORD, "New password: ")
+        self.ask(s, "the new one", "Again: ")
+        self.ask(other, "away")
+        self.assertEqual(self.ask(s, "the new one"), "\r\nThe password cannot be changed now.\r\n"
+                                                     "The password stays as it was.\r\n")
+        self.ask(other, "back")
+        self.login(bbs)
 
     def test_full(self) -> None:
         """There is no room for one more, and those who are there get in."""

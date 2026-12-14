@@ -569,7 +569,7 @@ Steps, each with its tests:
 2. [x] The users' store: the scan, a search by name, a new record, and the salt
 3. [x] Register and log in, with no echo, the hash in slices, the wrong passwords, and a user
        who is on already
-4. [ ] `C`, the change of a password
+4. [x] `C`, the change of a password
 5. [ ] The sysop's list of users, `K`, and `C`
 6. [ ] A run on the R6 with `telnet`, the longest round of the main loop during a login, and
        the README, also on how to move from V0.3
