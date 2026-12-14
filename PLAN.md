@@ -478,7 +478,7 @@ The rules:
 - **The hash** is PBKDF2 with HMAC-SHA-256, so a test can compare it with Python's `hashlib`.
   The input is the bytes in ISO 8859-1. Each iteration is two blocks of SHA-256. The number
   of iterations is the setting `ITER`, and each user's record has its own, so it can be
-  raised later. It is 300, for a login that takes about 1.2 seconds on the R6, or 7 with no
+  raised later. It is 300, for a login that takes about 1.3 seconds on the R6, or 7 with no
   `COMPILE`.
 - **`COMPILE`** is used where BASIC has it. Without it the same lines run, only slower, so
   V3.3.1 still does. A compiled function can have no `LOCAL`, so its variables have names
@@ -736,14 +736,18 @@ The cases of V0.4, where a low `ITER` keeps the tests fast:
   | Reads a page of Danish letters | 1.3 | 111 |
   | `L`, with 2 messages | 1.1 | 18 |
   | `W` | 1.1 | 12 |
+  | Logs in (V0.4), which takes 1.3 s | 12.5 | 25 |
+  | Two log in at once (V0.4), 2.5 s for both | 24 | 36 |
+
+  The rows of V0.4 are of dev-V3.4 at 40bcc56, where the others came out the same.
 
   So a page is made in one go, as a wait of a tenth of a second is hardly seen.
 - **Messages in a forum** (V0.5): how many, which follows from those times.
 - **A copy of `USERS.TXT` gives weak passwords away** (V0.4). Whoever has one can try far more passwords a second on a PC than the R6 can, so a short password can
   be found. The README must say so.
 - **The time of the hash** (V0.4) on the R6 (2026-12-14, NiceMon's dev-V3.4 at 40732bb), in ms.
-  The server's start takes 5 ms more. Three logins at once hold a round up for 45 ms, or 75
-  as lines.
+  The server's start takes 5 ms more. Three logins at once would hold a round up for 45 ms, or
+  75 as lines, by these.
 
   | | With `COMPILE` | As lines |
   |---|---:|---:|

@@ -2,7 +2,7 @@
   20 REM It needs NiceMon V3.3.1 or later. RUN "BBS/BBS" starts it, and Q on
   30 REM the keyboard stops it.
   40 REM The settings. A line typed after a LOAD changes one for the run.
- 100 VER$ = "V0.3"
+ 100 VER$ = "V0.4"
  110 PORT = 2323
  120 REM The microseconds that a closing channel gets before it is reset
  130 TCLOSE = 5000000

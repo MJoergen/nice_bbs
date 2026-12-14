@@ -31,7 +31,7 @@ from lib.tcppeer import Conn, Script, Segment  # noqa: E402
 CARD = ""
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "bbs.bas")
 # It starts with DO BINARY, for the letters that GNU telnet would drop
-BANNER = b"\xff\xfd\0\r\nNICE BBS V0.3\r\nA bulletin board in BASIC on a MEGA65\r\n\r\nYour name: "
+BANNER = b"\xff\xfd\0\r\nNICE BBS V0.4\r\nA bulletin board in BASIC on a MEGA65\r\n\r\nYour name: "
 FULL = b"\r\nThe board is full, with %s. Please try again later.\r\n"
 # A line that sends each line of the caller back as it was understood, for the
 # tests of the terminal, in place of the session
@@ -292,7 +292,7 @@ class TestBbs(Server):
         """A text whose UTF-8 does not fit in a string of BASIC."""
         bbs = self.start(ECHO + "100 VER$ = STRING$(200, CHR$(248))\rRUN\r")
         s = self.connect(bbs)
-        banner = BANNER.replace(b"V0.3", "ø".encode() * 200)
+        banner = BANNER.replace(b"V0.4", "ø".encode() * 200)
         self.assertEqual(get(s, len(banner)), banner)
 
     def test_next_caller_starts_afresh(self) -> None:
@@ -542,7 +542,7 @@ class TestSession(Server):
         s.sendall(b"r 1\r\n" * 30)
         with self.assertRaises(ConnectionResetError):
             self.rest(s)
-        self.assertTrue(bbs.wait("^Too many errors, the server starts again\nNICE BBS V0.3$"), bbs.console)
+        self.assertTrue(bbs.wait("^Too many errors, the server starts again\nNICE BBS V0.4$"), bbs.console)
         self.assertTrue(bbs.wait("^Port 2323, ", count=2), bbs.console)
         self.login(bbs)
 
@@ -754,7 +754,6 @@ class TestLogin(Server):
         s.sendall(b"stop\r\n")
         self.assertTrue(bbs.wait("^The server is stopped$"), bbs.console)
         self.assertNotIn(PASSWORD, bbs.console)
-        bbs.close()
         records = [line.split("|") for line in self.users().splitlines()]
         self.assertEqual([record[:2] + record[3:5] for record in records],
                          [["@1", "ANNA", "U", "7"], ["@1", "BO", "U", "7"]])
@@ -1116,7 +1115,7 @@ class TestSysop(Server):
 
     def test_screen(self) -> None:
         bbs = self.open()
-        rows = self.shows(bbs, r"^ NICE BBS V0\.3 +\d+\.\d+\.\d+\.\d+ port 2323 +\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$", 0)
+        rows = self.shows(bbs, r"^ NICE BBS V0\.4 +\d+\.\d+\.\d+\.\d+ port 2323 +\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$", 0)
         self.assertEqual(len(rows[0]), 79)
         # The messages are drawn after the clock and the sessions
         rows = self.shows(bbs, "^" + " MESSAGES".ljust(57) + "0, deleted 0$", self.MESSAGES)
@@ -1162,7 +1161,7 @@ class TestSysop(Server):
         self.assertNotIn("", rows[self.LOG + 2:29])
         bbs.type("l")
         self.shows(bbs, "^ LOG$", self.MESSAGES)
-        self.shows(bbs, self.LINE.format("-", "board", "started, V0.3"), self.MESSAGES + 2)
+        self.shows(bbs, self.LINE.format("-", "board", "started, V0.4"), self.MESSAGES + 2)
         time.sleep(0.5)                 # the rows below are drawn after it
         rows = bbs.screen()
         self.assertEqual(len([row for row in rows if "read message" in row]), 15)
@@ -1506,7 +1505,7 @@ class TestSysop(Server):
         self.stop(bbs)
         who = f"{bbs.caller:15}"
         events = [line[19:] for line in self.log_file().splitlines()]
-        self.assertEqual(events, ["  -  board            started, V0.3", f"  1  {who}  connected",
+        self.assertEqual(events, ["  -  board            started, V0.4", f"  1  {who}  connected",
                                   f"  1  {who}  registered SØREN", f"  1  {who}  logged in as SØREN", f"  1  {who}  hung up",
                                   "  -  sysop            stopped the server"])
         self.assertRegex(self.log_file(), r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  -")

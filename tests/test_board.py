@@ -6,8 +6,9 @@ Usage: tests/test_board.py HOST
 HOST is the board's IP address. What runs on the board is stopped, and
 src/bbs.bas is copied to NICE/BBS on its card, as "make put" does. The
 messages are in TEST.MSG there, the log in TEST.LOG, and the users in
-TEST.USR, which are deleted at the end. Left out are the tests of a peer that vanishes, of a full card,
-and of no card. The tests of the times print them.
+TEST.USR, which are deleted at the end. Left out are the tests of a peer
+that vanishes, of a full card, and of no card. The tests of the times print
+them.
 """
 
 import os
@@ -102,6 +103,8 @@ class TestLogin(test_bbs.TestLogin):
         delete_files()
 
     def users(self) -> str:
+        """After the server's stop. The link to the board is closed for it."""
+        self.doCleanups()
         return get_file(TEST_USERS).decode("latin-1")
 
 
@@ -122,8 +125,9 @@ class TestSysop(test_bbs.TestSysop):
     def test_time_of_round(self) -> None:
         """Prints how long a round of the main loop takes with three callers
         and the screen, the mean and the longest, in ms. T, put into the
-        program, tells both, and starts afresh."""
-        bbs = self.open("150 NCH = 3\r323 QL = TI: QS = TI: QK = 0: QM = 0\r"
+        program, tells both, and starts afresh. At last it prints the same
+        while one and two callers log in, with how long that takes them."""
+        bbs = self.open("150 NCH = 3\r201 ITER = 300\r323 QL = TI: QS = TI: QK = 0: QM = 0\r"
                         "448 QD = TI - QL: QL = TI: QK = QK + 1: IF QD > QM THEN QM = QD\r"
                         '4077 IF C$ = "T" THEN PROCSEND(N, STR$((TI - QS) / QK / 1000) + " " + STR$(QM / 1000) + NL$)'
                         ": QS = TI: QK = 0: QM = 0: ENDPROC\r")
@@ -141,6 +145,25 @@ class TestSysop(test_bbs.TestSysop):
                 time.sleep(0.5)
             mean, longest = self.ask(callers[0], "t").split()
             print(f"a round, {what}: {float(mean):.1f}, the longest {float(longest):.1f} ms", flush=True)
+        for names in (["bo"], ["bo", "carl"]):
+            for s in callers[1:]:
+                s.sendall(b"q\r\n")
+                self.rest(s)
+                s.close()
+            callers[1:] = [self.call(bbs) for _ in names]
+            for s, name in zip(callers[1:], names):
+                self.ask(s, name, "Password: ")
+            time.sleep(1)
+            self.ask(callers[0], "t")
+            start = time.monotonic()
+            for s in callers[1:]:
+                s.sendall(test_bbs.PASSWORD.encode() + b"\r\n")
+            for s in callers[1:]:
+                self.assertIn("Welcome", self.until(s, "\r\n> "))
+            took = time.monotonic() - start
+            mean, longest = self.ask(callers[0], "t").split()
+            print(f"a round, logins at once {len(names)}: {float(mean):.1f}, the longest {float(longest):.1f} ms, "
+                  f"and a login {took:.2f} s", flush=True)
         self.no_errors(bbs)
 
 
