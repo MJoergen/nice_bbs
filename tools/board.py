@@ -23,6 +23,7 @@ from lib.boardlink import ETH_PORT, Eth, Link  # noqa: E402
 TEST = "TEST.MSG"
 TEST_LOG = "TEST.LOG"
 BREAK = b"\x03"
+LOAD_LINE = 'LOAD "BBS/BBS"\r'
 HIMEM = 121856                          # BASIC's default on the MEGA65
 
 
@@ -52,7 +53,13 @@ class Board:
         self.type(f"NEW\rHIMEM = {HIMEM}\r")
         keys = re.sub(r'^IP "[^"]*"\r', "", keys)
         keys = keys.replace("RUN\r", f'205 WALL$ = "{TEST}": LOGF$ = "{TEST_LOG}"\rRUN\r', 1)
-        self.type(keys)
+        # The LOAD reads no keys for some seconds, and the buffer of the keys
+        # would be full before its end
+        load, found, rest = keys.partition(LOAD_LINE)
+        self.type(load + found)
+        if found and not self.wait(r'^LOAD "BBS/BBS"\nREADY\.$', 30):
+            raise RuntimeError("the LOAD did not end: " + self.console)
+        self.type(rest)
 
     def type(self, keys: str) -> None:
         self.link.send_console(keys.encode("latin-1"))

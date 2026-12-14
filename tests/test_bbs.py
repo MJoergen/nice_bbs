@@ -7,7 +7,9 @@ Each test has a copy of CARD, the image that "make card" makes, and a run
 of the BBS of its own. Only the Python standard library is used.
 """
 
+import hashlib
 import os
+import random
 import re
 import shutil
 import socket
@@ -1273,6 +1275,75 @@ class TestStore(unittest.TestCase):
         self.assertIn("The messages cannot be read\nPort 2323", out)
         self.assertIn("posted 0 1\n", out)
         self.assertIn("read 0 1\n", out)
+
+
+class TestHash(unittest.TestCase):
+    """The hash of a password alone, called as the store is."""
+
+    setUp = TestStore.setUp
+    boot = TestStore.boot
+    run_lines = TestStore.run_lines
+    LINES = "9535 REM\r"                # no COMPILE, as before V3.4
+
+    def hash(self, n: int, password: bytes, salt: bytes, count: int) -> List[str]:
+        """The lines that start it, in row n. A typed line is ASCII, so the
+        password comes as its codes."""
+        return ['P$ = ""', *(f"P$ = P$ + CHR$({c})" for c in password),
+                f'PROCHASH({n}, P$, "{salt.hex().upper()}", {count})']
+
+    def digest(self, password: bytes, salt: bytes, count: int) -> str:
+        return hashlib.pbkdf2_hmac("sha256", password, salt, count).hex().upper()
+
+    def both(self, *lines: str) -> str:
+        """The output, the same compiled and as lines."""
+        outs = [self.run_lines(*lines, settings=settings) for settings in ("", self.LINES)]
+        self.assertEqual(*outs)
+        self.assertNotIn(" in ", outs[0])
+        return outs[0].split("stops the server\n")[1]
+
+    def test_sha256(self) -> None:
+        """The examples of FIPS 180, of one and two blocks, and the empty text."""
+        lines, digests = [], []
+        for text in (b"", b"abc", b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", b"x" * 55):
+            data = text + b"\x80" + bytes(-(len(text) + 9) % 64) + struct.pack(">Q", 8 * len(text))
+            lines.append("FOR K = 0 TO 7: SH%(K) = SI%(K): NEXT K")
+            for k in range(0, len(data), 64):
+                words = struct.unpack(">16i", data[k:k + 64])
+                lines += [f"SW%({i}) = {word}" for i, word in enumerate(words)] + ["J = FNSHA(0, 0)"]
+            lines.append("FOR K = 0 TO 7: PRINT HEX$(SH%(K)); : NEXT K: PRINT")
+            digests.append(hashlib.sha256(text).hexdigest().upper())
+        self.assertEqual(self.both(*lines).split("\n")[:4], digests)
+
+    def test_pbkdf2(self) -> None:
+        """Against Python's own, with random passwords, salts, and iterations."""
+        rnd = random.Random(1)
+        letters = bytes([*range(32, 127), *range(160, 256)])
+        lines, digests = [], []
+        for size, count in ((0, 1), (8, 1), (8, 2), (9, 7), (33, 3), (63, 2), (64, 5)):
+            password, salt = bytes(rnd.choices(letters, k=size)), rnd.randbytes(16)
+            lines += self.hash(1, password, salt, count)
+            lines += ["DO WHILE KN(1) > 0: PROCSLICE(1): LOOP", "PRINT FNDIGEST$(1)"]
+            digests.append(self.digest(password, salt, count))
+        self.assertEqual(self.both(*lines).split("\n")[:len(digests)], digests)
+
+    def test_slices(self) -> None:
+        """Each row has its own hash, in slices between those of the others,
+        one of which starts later."""
+        salt = bytes(range(16))
+        jobs = [(0, b"Bl\xe5b\xe6rgr\xf8d", 30), (1, b"password", 50), (2, b"password", 31), (3, b"Password", 25)]
+        lines = [line for n, password, count in jobs[:3] for line in self.hash(n, password, salt, count)]
+        lines += ["Z = 0", "DO", "K = 0: FOR N = 0 TO 3: PROCSLICE(N): K = K + KN(N): NEXT N", "IF Z = 0 THEN",
+                  *self.hash(3, b"Password", salt, 25), "Z = 1: K = 1", "ENDIF", "LOOP UNTIL K = 0"]
+        lines.append("FOR N = 0 TO 3: PRINT FNDIGEST$(N): NEXT N")
+        self.assertEqual(self.both(*lines).split("\n")[:4],
+                         [self.digest(password, salt, count) for _, password, count in jobs])
+
+    def test_not_compiled(self) -> None:
+        """What COMPILE does not take is told, and runs as lines."""
+        out = self.run_lines(*self.hash(1, b"password", bytes(16), 1), "PRINT FNDIGEST$(1)",
+                             settings='9572 XZ$ = ""\r')
+        self.assertIn("\nThe hash is slow: Can't compile\n", out)
+        self.assertIn(self.digest(b"password", bytes(16), 1), out)
 
 
 def main(argv: List[str]) -> None:

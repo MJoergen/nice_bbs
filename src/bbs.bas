@@ -21,8 +21,9 @@
  188 REM The log file, or "" for none
  190 WALL$ = "WALL.MSG": NMAX = 5000: BMAX = 20
  191 LOGF$ = "BBS.LOG"
- 192 REM The characters of a name, and the messages that L lists
- 194 AMAX = 16: LISTN = 20
+ 192 REM The iterations of a password's hash, the characters of a name, and
+ 193 REM the messages that L lists
+ 194 ITER = 300: AMAX = 16: LISTN = 20
  196 REM The minutes without input after which a caller is logged off
  198 IDLE = 5
  200 REM UP: 1 while the channel has a caller. AD$: the caller's address.
@@ -42,6 +43,10 @@
  262 REM It holds one visit's: a page, telnet's answers, and the last words.
  263 OMAX = LISTN + BMAX + 10
  264 DIM OQ$(NCH, OMAX), OH(NCH), OT(NCH)
+ 265 REM The hash, at 9200. KN: the iterations that row N still needs, and KT%
+ 266 REM what they give. The compiled function has the names that start with X.
+ 267 DIM SK%(63), SI%(7), SW%(63), SH%(7)
+ 268 DIM KN(NCH), KI%(NCH, 7), KO%(NCH, 7), KU%(NCH, 7), KT%(NCH, 7)
  270 REM The wall. MP%: the offset of each message in the file plus 1, or 0,
  272 REM and negative for a deleted one.
  275 REM BN, BD$: the lines of a body, which channel N writes or reads, and in
@@ -65,7 +70,7 @@
  310 IF PEEK(0xFFFFFFB0) = 0 THEN DHCP
  320 IF PEEK(0xFFFFFFB0) = 0 THEN PRINT "The BBS needs an IP address": END
  325 TRAP 9000
- 326 PROCSTARTLOG: PROCSCAN
+ 326 PROCSTARTHASH: PROCSTARTLOG: PROCSCAN
  327 IF SCRN THEN PROCFRAME: GOTO 410
  328 IF WOK THEN PRINT "Messages: "; MCNT ELSE PRINT "The messages cannot be read"
  330 PRINT "Port "; PORT; ", Q stops the server"
@@ -889,3 +894,129 @@
 9070 EC = EC + 1
 9080 IF EC > EMAX THEN PROCNOTE("Too many errors, the server starts again"): RUN
 9090 RESUME NEXT
+9200 REM The hash of a password: PBKDF2 with HMAC-SHA-256, of 32 bytes. Row N
+9205 REM is a channel, or 0 for the sysop. PROCHASH starts it, with the password
+9210 REM P$ of up to 64 characters, the salt S$ of 32 hex digits, and I
+9215 REM iterations, and PROCSLICE goes on until KN(N) is 0. FNDIGEST$ is it.
+9220 DEF PROCHASH(N, P$, S$, I)
+9225  LOCAL J, K
+9230  PROCPAD(P$, 0x36363636)
+9235  FOR K = 0 TO 7: KI%(N, K) = SH%(K): NEXT K
+9240  PROCPAD(P$, 0x5C5C5C5C)
+9245  FOR K = 0 TO 7: KO%(N, K) = SH%(K): NEXT K
+9250  REM The first iteration: the salt and the number 1, with the inner key
+9255  FOR K = 0 TO 15: SW%(K) = 0: NEXT K
+9260  FOR K = 0 TO 3: SW%(K) = FNWORD(MID$(S$, 8 * K + 1, 8)): NEXT K
+9265  SW%(4) = 1: SW%(5) = 0x80000000: SW%(15) = 672
+9270  FOR K = 0 TO 7: SH%(K) = KI%(N, K): NEXT K
+9275  J = FNSHA(N, 0)
+9280  REM and its digest, with the outer key
+9285  FOR K = 0 TO 7: SW%(K) = SH%(K): SH%(K) = KO%(N, K): NEXT K
+9290  PROCPADDING
+9295  J = FNSHA(N, 0)
+9300  FOR K = 0 TO 7: KU%(N, K) = SH%(K): KT%(N, K) = SH%(K): NEXT K
+9305  KN(N) = I - 1
+9310 ENDPROC
+9315 REM Iterations for up to about 10 ms, and one at least
+9320 DEF PROCSLICE(N)
+9325  LOCAL J, T
+9330  T = TI: PROCPADDING
+9335  DO WHILE KN(N) > 0 AND TI - T < 8000
+9345   J = FNSHA(N, 1): KN(N) = KN(N) - 1
+9350  LOOP
+9355 ENDPROC
+9360 DEF FNDIGEST$(N)
+9365  LOCAL A$, K
+9370  FOR K = 0 TO 7: A$ = A$ + HEX$(KT%(N, K)): NEXT K
+9375 = A$
+9380 REM The state after the password's block, each byte of it XOR X's
+9385 DEF PROCPAD(P$, X)
+9390  LOCAL J, K
+9395  P$ = P$ + STRING$(64 - LEN(P$), CHR$(0))
+9400  FOR K = 0 TO 15
+9405   J = 4 * K + 1
+9410   SW%(K) = X XOR (ASC(MID$(P$, J, 1)) << 24 OR ASC(MID$(P$, J + 1, 1)) << 16 OR ASC(MID$(P$, J + 2, 1)) << 8 OR ASC(MID$(P$, J + 3, 1)))
+9415  NEXT K
+9420  FOR K = 0 TO 7: SH%(K) = SI%(K): NEXT K
+9425  J = FNSHA(0, 0)
+9430 ENDPROC
+9435 REM The rest of a block after a digest: the end, and the bits with the key's
+9440 DEF PROCPADDING
+9445  LOCAL K
+9450  SW%(8) = 0x80000000: SW%(15) = 768
+9455  FOR K = 9 TO 14: SW%(K) = 0: NEXT K
+9460 ENDPROC
+9465 REM The word of 8 hex digits
+9470 DEF FNWORD(A$)
+9475  LOCAL X
+9480  X = VAL("0x" + A$)
+9485  IF X >= 2 ^ 31 THEN X = X - 2 ^ 32
+9490 = X
+9495 REM SHA-256's constants. COMPILE came with V3.4: without it the same lines
+9500 REM run, at about a tenth of the speed, and COMPILE is a Syntax error, 11.
+9505 DEF PROCSTARTHASH
+9510  LOCAL A$, K
+9515  RESTORE 9780
+9520  FOR K = 0 TO 7: READ A$: SI%(K) = FNWORD(A$): NEXT K
+9525  FOR K = 0 TO 63: READ A$: SK%(K) = FNWORD(A$): NEXT K
+9530  QUIET = 1: FAIL = 0
+9535  COMPILE FNSHA
+9540  QUIET = 0
+9541  IF FAIL THEN IF ER <> 11 THEN PROCNOTE("The hash is slow: " + ERR$(ER))
+9542  FAIL = 0: EC = 0
+9545 ENDPROC
+9550 REM SHA-256 of the block SW%(0) to SW%(15), from the state SH% to the next.
+9555 REM With XM% = 1 it is an iteration of row XN%: it takes KU% with the inner
+9560 REM key, then that digest with the outer one, which is the new KU%, and
+9565 REM adds it to KT%. It calls nothing and has no LOCAL, for COMPILE.
+9570 DEF FNSHA(XN%, XM%)
+9575  XP% = XM%
+9580  IF XM% = 1 THEN
+9585   FOR XI% = 0 TO 7: SW%(XI%) = KU%(XN%, XI%): SH%(XI%) = KI%(XN%, XI%): NEXT XI%
+9590  ENDIF
+9595  DO
+9600   FOR XI% = 16 TO 63
+9605    XA% = SW%(XI% - 15): XE% = SW%(XI% - 2)
+9610    XS% = (XA% >> 7 OR XA% << 25) XOR (XA% >> 18 OR XA% << 14) XOR XA% >> 3
+9615    XT% = (XE% >> 17 OR XE% << 15) XOR (XE% >> 19 OR XE% << 13) XOR XE% >> 10
+9620    XQ = SW%(XI% - 16) + XS% + SW%(XI% - 7) + XT%
+9625    SW%(XI%) = XQ - INT(XQ / 4294967296 + 0.5) * 4294967296
+9630   NEXT XI%
+9635   XA% = SH%(0): XB% = SH%(1): XC% = SH%(2): XD% = SH%(3)
+9640   XE% = SH%(4): XF% = SH%(5): XG% = SH%(6): XH% = SH%(7)
+9645   FOR XI% = 0 TO 63
+9650    XS% = (XE% >> 6 OR XE% << 26) XOR (XE% >> 11 OR XE% << 21) XOR (XE% >> 25 OR XE% << 7)
+9655    XQ = XH% + XS% + (XG% XOR XE% AND (XF% XOR XG%)) + SK%(XI%) + SW%(XI%)
+9660    XS% = (XA% >> 2 OR XA% << 30) XOR (XA% >> 13 OR XA% << 19) XOR (XA% >> 22 OR XA% << 10)
+9665    XR = XQ + XS% + (XA% AND XB% OR XC% AND (XA% OR XB%))
+9670    XQ = XQ + XD%
+9675    XH% = XG%: XG% = XF%: XF% = XE%: XE% = XQ - INT(XQ / 4294967296 + 0.5) * 4294967296
+9680    XD% = XC%: XC% = XB%: XB% = XA%: XA% = XR - INT(XR / 4294967296 + 0.5) * 4294967296
+9685   NEXT XI%
+9690   XQ = SH%(0) + XA%: SH%(0) = XQ - INT(XQ / 4294967296 + 0.5) * 4294967296
+9695   XQ = SH%(1) + XB%: SH%(1) = XQ - INT(XQ / 4294967296 + 0.5) * 4294967296
+9700   XQ = SH%(2) + XC%: SH%(2) = XQ - INT(XQ / 4294967296 + 0.5) * 4294967296
+9705   XQ = SH%(3) + XD%: SH%(3) = XQ - INT(XQ / 4294967296 + 0.5) * 4294967296
+9710   XQ = SH%(4) + XE%: SH%(4) = XQ - INT(XQ / 4294967296 + 0.5) * 4294967296
+9715   XQ = SH%(5) + XF%: SH%(5) = XQ - INT(XQ / 4294967296 + 0.5) * 4294967296
+9720   XQ = SH%(6) + XG%: SH%(6) = XQ - INT(XQ / 4294967296 + 0.5) * 4294967296
+9725   XQ = SH%(7) + XH%: SH%(7) = XQ - INT(XQ / 4294967296 + 0.5) * 4294967296
+9730   IF XP% = 0 THEN EXIT
+9735   REM The inner digest: its block again with the outer key
+9740   XP% = 0
+9745   FOR XI% = 0 TO 7: SW%(XI%) = SH%(XI%): SH%(XI%) = KO%(XN%, XI%): NEXT XI%
+9750  LOOP
+9755  IF XM% = 1 THEN
+9760   FOR XI% = 0 TO 7: KU%(XN%, XI%) = SH%(XI%): KT%(XN%, XI%) = KT%(XN%, XI%) XOR SH%(XI%): NEXT XI%
+9765  ENDIF
+9770 = 0
+9775 REM The first state, and the constants of the 64 rounds
+9780 DATA 6A09E667, BB67AE85, 3C6EF372, A54FF53A, 510E527F, 9B05688C, 1F83D9AB, 5BE0CD19
+9785 DATA 428A2F98, 71374491, B5C0FBCF, E9B5DBA5, 3956C25B, 59F111F1, 923F82A4, AB1C5ED5
+9790 DATA D807AA98, 12835B01, 243185BE, 550C7DC3, 72BE5D74, 80DEB1FE, 9BDC06A7, C19BF174
+9795 DATA E49B69C1, EFBE4786, 0FC19DC6, 240CA1CC, 2DE92C6F, 4A7484AA, 5CB0A9DC, 76F988DA
+9800 DATA 983E5152, A831C66D, B00327C8, BF597FC7, C6E00BF3, D5A79147, 06CA6351, 14292967
+9805 DATA 27B70A85, 2E1B2138, 4D2C6DFC, 53380D13, 650A7354, 766A0ABB, 81C2C92E, 92722C85
+9810 DATA A2BFE8A1, A81A664B, C24B8B70, C76C51A3, D192E819, D6990624, F40E3585, 106AA070
+9815 DATA 19A4C116, 1E376C08, 2748774C, 34B0BCB5, 391C0CB3, 4ED8AA4A, 5B9CCA4F, 682E6FF3
+9820 DATA 748F82EE, 78A5636F, 84C87814, 8CC70208, 90BEFFFA, A4506CEB, BEF9A3F7, C67178F2

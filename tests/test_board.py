@@ -206,6 +206,27 @@ class TestStore(test_bbs.TestStore):
                   % (count, *times.groups()), end="", flush=True)
 
 
+class TestHash(test_bbs.TestHash):
+    setUp = TestStore.setUp
+    boot = TestStore.boot               # type: ignore[assignment]
+
+    def test_time_of_hash(self) -> None:
+        """Prints how long the start of a hash, a slice, and an iteration
+        take, compiled and as lines, in ms."""
+        for name, settings in (("compiled", ""), ("as lines", self.LINES)):
+            out = self.run_lines(
+                "T = TI: PROCSTARTHASH: T0 = TI - T",
+                f'P$ = "x": T = TI: PROCHASH(1, P$, "{"0" * 32}", 101): T1 = TI - T',
+                "T = TI: PROCSLICE(1): T2 = TI - T: J = KN(1): T = TI",
+                "DO WHILE KN(1) > 0: PROCSLICE(1): LOOP",
+                'PRINT "times "; T0 / 1000; " "; T1 / 1000; " "; T2 / 1000; " "; (TI - T) / J / 1000; " "; FAIL',
+                settings=settings)
+            times = re.search(r"^times (\S+) (\S+) (\S+) (\S+) 0$", out, re.M)
+            assert times, out
+            print("\nthe hash %s: at the server's start %.1f, a hash's start %.1f, a slice %.1f, an iteration %.2f ms"
+                  % (name, *map(float, times.groups())), end="", flush=True)
+
+
 def main(argv: List[str]) -> None:
     global HOST
     if len(argv) < 2:

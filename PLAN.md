@@ -87,10 +87,13 @@ or its own:
 | 3000-5990 | The states of a session: name, menu, list, read, compose, and from V0.4 register and password |
 | 6000-6990 | The terminal: the telnet filter, the line editor, `PROCSEND` |
 | 7000-7990 | The store: the only code that touches the card |
-| 8000-8990 | The log, and its file |
-| 9000-9990 | The error handler |
-| 10000-10990 | From V0.4: the users' store, which touches the card too |
-| 11000-11990 | From V0.4: the hash |
+| 8000-8690 | The log, and its file |
+| 8700-8990 | From V0.4: the users' store, which touches the card too, and calls the hash |
+| 9000-9190 | The error handler |
+| 9200-9990 | From V0.4: the hash, which calls nothing |
+
+No line has 5 digits, as `LIST` then indents each line by one more, and the whole file
+would change.
 
 ### The life of a channel
 
@@ -474,7 +477,8 @@ The rules:
 - **The hash** is PBKDF2 with HMAC-SHA-256, so a test can compare it with Python's `hashlib`.
   The input is the bytes in ISO 8859-1. Each iteration is two blocks of SHA-256. The number
   of iterations is the setting `ITER`, and each user's record has its own, so it can be
-  raised later. Step 1 picks it, for a login that takes 1 to 2 seconds on the R6.
+  raised later. It is 300, for a login that takes about 1.2 seconds on the R6, or 7 with no
+  `COMPILE`.
 - **`COMPILE`** is used where BASIC has it. Without it the same lines run, only slower, so
   V3.3.1 still does. A compiled function can have no `LOCAL`, so its variables have names
   that nothing else uses.
@@ -557,7 +561,7 @@ And of the sysop's list of users:
 
 Steps, each with its tests:
 
-1. [ ] The hash: SHA-256, HMAC, and PBKDF2, against known values and Python's `hashlib`, with
+1. [x] The hash: SHA-256, HMAC, and PBKDF2, against known values and Python's `hashlib`, with
        and without `COMPILE`, in slices, and its times on the R6, which give `ITER`. If it is
        too slow without `COMPILE`, V0.4 needs V3.4
 2. [ ] The users' store: the scan, a search by name, a new record, and the salt
@@ -732,6 +736,15 @@ The cases of V0.4, where a low `ITER` keeps the tests fast:
 - **Messages in a forum** (V0.5): how many, which follows from those times.
 - **A copy of `USERS.TXT` gives weak passwords away** (V0.4). Whoever has one can try far more passwords a second on a PC than the R6 can, so a short password can
   be found. The README must say so.
+- **The time of the hash** (V0.4) on the R6 (2026-12-14, NiceMon's dev-V3.4 at 40732bb), in ms.
+  The server's start takes 5 ms more. Three logins at once hold a round up for 45 ms, or 75
+  as lines.
+
+  | | With `COMPILE` | As lines |
+  |---|---:|---:|
+  | The start of a hash | 20 | 60 |
+  | A slice | 15 | 25 |
+  | An iteration | 3.9 | 22 |
 - **COMPILE is not released** (V0.4). Its rules may change before V3.4, so the tests run the
   hash both ways.
 - **The time of UTF-8** (V0.1): `PROCSEND` visits each character in BASIC. A page
