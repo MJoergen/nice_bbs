@@ -105,17 +105,14 @@
  505 REM UG: the users before the first row. PU: the user who gets a new
  510 REM password while its hash is made, PN$: that password, PS$: its salt.
  515 DEF PROCUSERKEY(K$)
- 520  ON INSTR("NPLQTKCU", K$) GOTO 530, 535, 540, 545, 550, 550, 550, 555
+ 520  ON INSTR("NPQTKC", K$) GOTO 530, 535, 545, 550, 550, 550
  525 ENDPROC
  530 IF UG + MROWS < UCNT THEN UG = UG + MROWS: RS = 1
  532 ENDPROC
  535 UG = MAX(0, UG - MROWS): RS = 1
  537 ENDPROC
- 540 VW = 2: PROCFRAME: ENDPROC
  545 PROCQUERYSTOP: ENDPROC
  550 KM$ = K$: KD$ = "": ENDPROC
- 555 VW = 0: PROCFRAME
- 560 ENDPROC
  570 DEF PROCUSERROWS
  575  LOCAL K, S, S$
  580  DO WHILE K < UCNT
@@ -184,10 +181,35 @@
  900  PN$ = "": RB = 1
  905  PROCLOG(0, "gave " + UN$(K) + " a new password")
  910 ENDPROC
+ 920 REM The sysop's list of forums, when VW is 4
+ 922 DEF PROCFORUMKEY(K$)
+ 924  IF K$ = "Q" THEN PROCQUERYSTOP
+ 926  IF K$ = "S" OR K$ = "T" THEN KM$ = K$: KD$ = ""
+ 928 ENDPROC
+ 930 DEF PROCFORUMROWS
+ 932  LOCAL S$
+ 934  PROCROW(MR, FNPAD$(" FORUMS", 57) + STR$(FCNT) + " of " + STR$(FMAX))
+ 936  FOR FM = 1 TO FMAX
+ 938   IF WOK(FM) THEN S$ = STR$(MCNT(FM), 8) + STR$(MDEL(FM), 9) ELSE S$ = "       ?        ?"
+ 940   S$ = " " + STR$(FM, 4) + "  " + FNPAD$(FT$(FM), 32) + S$ + "  " + FNWALL$
+ 942   IF FT$(FM) = "" THEN S$ = " " + STR$(FM, 4)
+ 944   PROCROW(MR + 2 + FM, S$)
+ 946  NEXT FM
+ 948  FM = SF
+ 950 ENDPROC
+ 952 REM Shows the messages of forum F
+ 954 DEF PROCSHOWFORUM(F)
+ 956  LOCAL A$
+ 958  IF F > 0 AND F <= FMAX THEN A$ = FT$(F)
+ 960  IF A$ = "" THEN KT$ = "There is no forum " + STR$(F) + ".": ENDPROC
+ 962  SF = F: FM = F: PG = 0: VW = 0
+ 964  PROCFRAME
+ 966 ENDPROC
 1000 REM The sysop's keys and screen. VW: what the rows from MR on show, 0 the
-1005 REM messages and the log, 1 a message, 2 the log alone, 3 the users and the
-1010 REM log. KM$: the command whose number KD$ gathers, or the question, Y to
-1015 REM delete message KM, Z for a new password of user KM, and X to stop.
+1005 REM messages of forum SF and the log, 1 a message, 2 the log alone, 3 the
+1010 REM users and the log, 4 the forums and the log. KM$: the command whose
+1012 REM number KD$ gathers, or the question, Y to delete message KM, Z for a new
+1015 REM password of user KM, and X to stop.
 1017 REM KT$: an answer. The main loop draws what a key changed.
 1020 DEF PROCKEY(K$)
 1025  LOCAL C
@@ -199,17 +221,20 @@
 1050  KT$ = "": RB = 1
 1055  IF VW = 1 THEN PROCMORE: ENDPROC
 1060  IF KM$ <> "" THEN PROCGATHER(K$, C): ENDPROC
+1061  IF INSTR("LUF", K$) > 0 THEN PROCSWITCH(INSTR("LUF", K$) + 1): ENDPROC
 1062  IF VW = 3 THEN PROCUSERKEY(K$): ENDPROC
-1065  ON INSTR("NPLQDRTU", K$) GOTO 1075, 1080, 1085, 1090, 1095, 1095, 1095, 1102
+1063  IF VW = 4 THEN PROCFORUMKEY(K$): ENDPROC
+1065  ON INSTR("NPQDRT", K$) GOTO 1075, 1080, 1090, 1095, 1095, 1095
 1070 ENDPROC
 1075 PROCOLDER: ENDPROC
 1080 PROCNEWER: ENDPROC
-1085 VW = 2 - VW: PROCFRAME: ENDPROC
 1090 PROCQUERYSTOP: ENDPROC
 1095 KM$ = K$: KD$ = ""
 1100 ENDPROC
-1102 VW = 3: UG = 0: PROCFRAME
-1103 ENDPROC
+1101 REM Shows V in place of the messages, or them again
+1102 DEF PROCSWITCH(V)
+1103  IF VW = V THEN VW = 0 ELSE VW = V
+1104 UG = 0: PROCFRAME: ENDPROC
 1105 REM Whether the key is the rest of ESC [ A and so on, a cursor key
 1110 DEF FNINESC(C)
 1115  IF KE = 2 THEN
@@ -237,12 +262,13 @@
 1215 IF C <> 13 AND C <> 10 THEN ENDPROC
 1220 A$ = KM$: KM$ = ""
 1225 IF KD$ = "" THEN ENDPROC
-1230 ON INSTR("DRTKC", A$) GOTO 1235, 1240, 1245, 1246, 1248
+1230 ON INSTR("DRTKCS", A$) GOTO 1235, 1240, 1245, 1246, 1248, 1249
 1235 PROCQUERYDELETE(VAL(KD$)): ENDPROC
 1240 PROCVIEW(VAL(KD$)): ENDPROC
 1245 PROCTHROW(VAL(KD$)): ENDPROC
 1246 PROCLOCK(VAL(KD$)): ENDPROC
-1248 PROCQUERYRESET(VAL(KD$))
+1248 PROCQUERYRESET(VAL(KD$)): ENDPROC
+1249 PROCSHOWFORUM(VAL(KD$))
 1250 ENDPROC
 1255 DEF PROCQUERYSTOP
 1260  LOCAL I, K
@@ -323,27 +349,34 @@
 1630  LOCAL R
 1635  CURSOR OFF
 1640  MR = 6 + NCH: GR = MR
-1645  IF VW <> 2 THEN GR = MR + MROWS + 4
+1645  IF VW <> 2 THEN GR = MR + FNROWS + 4
 1650  PROCROW(0, FNPAD$(" NICE BBS " + VER$, 26) + FNIP$ + " port " + STR$(PORT))
 1655  PROCROW(1, "")
 1660  PROCROW(3, " CH STATE      NAME             ADDRESS          SINCE     IDLE   LAST")
 1665  PROCRULE(4): PROCROW(5 + NCH, "")
 1670  IF VW <> 2 THEN
-1675   IF VW = 3 THEN PROCROW(MR + 1, "   NO  NAME             REGISTERED        STATE    WRONG") ELSE PROCROW(MR + 1, "   NO  DATE             AUTHOR           LINES  SUBJECT")
+1675   IF VW = 0 THEN PROCROW(MR + 1, "   NO  DATE             AUTHOR           LINES  SUBJECT")
+1677   IF VW = 3 THEN PROCROW(MR + 1, "   NO  NAME             REGISTERED        STATE    WRONG")
+1678   IF VW = 4 THEN PROCROW(MR + 1, "   NO  NAME                            MESSAGES  DELETED  FILE")
 1680   PROCRULE(MR + 2): PROCROW(GR - 1, "")
 1685  ENDIF
 1690  PROCROW(GR, " LOG"): PROCRULE(GR + 1)
 1695  PROCRULE(29)
-1700  IF VW = 3 THEN PROCROW(30, " K n Lock/unlock  C n New password  T ch Throw out  N/P Page  U Messages  L Log")
-1702  IF VW <> 3 THEN PROCROW(30, " D n Delete  R n Read  T ch Throw out  N/P Older/newer  U Users  L Log  Q Quit")
+1699  IF VW = 0 OR VW = 2 THEN PROCROW(30, " D Delete  R Read  T Throw out  N/P Page  F Forums  U Users  L Log  Q Quit")
+1700  IF VW = 3 THEN PROCROW(30, " K Lock/unlock  C Password  T Throw out  N/P Page  U Messages  L Log  Q Quit")
+1702  IF VW = 4 THEN PROCROW(30, " S Show  T Throw out  F Messages  U Users  L Log  Q Quit")
 1705  CK$ = "": TS = 0: RS = 1: RM = 1: RL = 1: RB = 1
 1710 ENDPROC
+1712 DEF FNROWS
+1713  IF VW = 4 THEN = FMAX
+1714 = MROWS
 1715 DEF PROCRULE(R): CHAR 0, R, STRING$(80, "-"): ENDPROC
 1720 DEF PROCROW(R, A$): CHAR 0, R, FNPAD$(A$, 80): ENDPROC
 1725 REM Draws what changed. The clock is looked at 5 times a second.
 1730 DEF PROCDRAW
 1735  IF TI - TS > 200000 THEN PROCTICK
 1740  IF RS THEN PROCSESSIONS
+1741  IF RS AND VW = 4 THEN PROCFORUMROWS
 1742  IF RS AND VW = 3 THEN PROCUSERROWS
 1743  RS = 0
 1745  IF RM AND VW = 0 THEN RM = 0: PROCMESSAGES
@@ -384,7 +417,9 @@
 1920   IF WOK(FM) = 0 AND K = 1 THEN S$ = " The messages cannot be read"
 1925   PROCROW(MR + 2 + K, S$): M = M - 1
 1930  NEXT K
-1935  PROCROW(MR, FNPAD$(" MESSAGES", 57) + STR$(MCNT(FM) + MDEL(FM)) + ", deleted " + STR$(MDEL(FM)))
+1932  S$ = " MESSAGES"
+1934  IF FCNT > 1 THEN S$ = S$ + " in " + FNFORUM$(FM)
+1935  PROCROW(MR, FNPAD$(S$, 57) + STR$(MCNT(FM) + MDEL(FM)) + ", deleted " + STR$(MDEL(FM)))
 1940 ENDPROC
 1945 DEF FNMESSAGE$
 1950  IF HNO = 0 THEN = " (this message cannot be read)"
@@ -401,6 +436,7 @@
 1982  IF KM$ = "R" THEN A$ = "Read message: " + KD$ + "_"
 1983  IF KM$ = "C" THEN A$ = "New password for user: " + KD$ + "_"
 1984  IF KM$ = "T" THEN A$ = "Throw out channel: " + KD$ + "_"
+1985  IF KM$ = "S" THEN A$ = "Show forum: " + KD$ + "_"
 1986  PROCROW(31, " " + A$)
 1988 ENDPROC
 1990 DEF PROCLOGROWS

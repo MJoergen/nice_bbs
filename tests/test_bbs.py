@@ -35,6 +35,8 @@ BANNER = b"\xff\xfd\0\r\nNICE BBS V0.4\r\nA bulletin board in BASIC on a MEGA65\
 FULL = b"\r\nThe board is full, with %s. Please try again later.\r\n"
 # A line that sends each line of the caller back as it was understood, for the
 # tests of the terminal, in place of the session
+# The seconds for a LOAD and what is typed after it, which take 6 on a quiet PC
+START = 90
 # One iteration of the password's hash, so that a login takes no time
 FAST = "201 ITER = 1\r"
 PASSWORD = "secret password"
@@ -119,7 +121,7 @@ class Server(unittest.TestCase):
 
     def start(self, keys: str = KEYS, ready: str = "^Port 2323, ") -> Bbs:
         bbs = self.boot(keys)
-        self.assertTrue(bbs.wait(ready), bbs.console)
+        self.assertTrue(bbs.wait(ready, START), bbs.console)
         return bbs
 
     def boot(self, keys: str) -> Bbs:
@@ -1181,13 +1183,15 @@ class TestSysop(Server):
     kind = LinkedBbs
     FILE = "BBS.LOG"
     MESSAGES, LOG = 7, 17               # the rows of the titles
-    KEYS = " D n Delete  R n Read  T ch Throw out  N/P Older/newer  U Users  L Log  Q Quit"
-    USER_KEYS = " K n Lock/unlock  C n New password  T ch Throw out  N/P Page  U Messages  L Log"
+    KEYS = " D Delete  R Read  T Throw out  N/P Page  F Forums  U Users  L Log  Q Quit"
+    USER_KEYS = " K Lock/unlock  C Password  T Throw out  N/P Page  U Messages  L Log  Q Quit"
+    FORUM_KEYS = " S Show  T Throw out  F Messages  U Users  L Log  Q Quit"
+    SECOND = "F02.MSG"
     LINE = r"^ \d\d:\d\d:\d\d  {}  {:15}  {}$"
 
     def open(self, settings: str = "") -> LinkedBbs:
         bbs = cast(LinkedBbs, self.boot(LOAD_SCREEN + ONE + settings + "RUN\r"))
-        self.assertTrue(bbs.wait("^NICE BBS", 30), bbs.console)  # a look at the screen slows the LOAD
+        self.assertTrue(bbs.wait("^NICE BBS", START), bbs.console)  # a look at the screen slows the LOAD
         self.shows(bbs, "^" + self.KEYS, 30)
         return bbs
 
@@ -1496,6 +1500,49 @@ class TestSysop(Server):
         self.shows(bbs, "^ MESSAGES ", at)
         self.no_errors(bbs)
 
+    def test_forums(self) -> None:
+        """The list, and D and R in the second forum, while a caller is there."""
+        bbs = self.open('150 NCH = 2\r324 APPEND#1, FORUM$: PRINT#1, "2|Caf" + CHR$(233): '
+                        'PRINT#1, "8|" + STRING$(30, "x"): DCLOSE#1\r')
+        at = self.MESSAGES + 1
+        self.shows(bbs, "^" + " MESSAGES in 1 The wall".ljust(57) + "0, deleted 0$", at)
+        s = self.call(bbs)
+        s.sendall(b"anna\r\n" + REGISTER + b"p\r\nfirst\r\n.\r\nf 2\r\np\r\nsecond\r\n.\r\np\r\nthird\r\n.\r\n")
+        self.until(s, "Message 2 is posted.\r\n\r\n2 Café> ")
+        self.shows(bbs, "^    1  .* first$", at + 3)
+        self.assertEqual(bbs.screen()[at + 4], "")
+        bbs.type("f")
+        self.shows(bbs, "^" + self.FORUM_KEYS, 30)
+        rows = self.shows(bbs, r"^    8  x{30}         0        0  \w+08\.MSG$", at + 10)
+        self.assertEqual(rows[at], " FORUMS".ljust(57) + "3 of 8")
+        self.assertEqual(rows[at + 1], "   NO  NAME                            MESSAGES  DELETED  FILE")
+        self.assertRegex(rows[at + 3], r"^    1  The wall                               1        0  \w+\.MSG$")
+        self.assertEqual(rows[at + 4], "    2  Café                                   2        0  " + self.SECOND)
+        self.assertEqual(rows[at + 5], "    3")
+        self.assertEqual(rows[at + 12], " LOG")
+        for n in (0, 3, 9, 99):
+            self.asks(bbs, f"s{n}\r", f"There is no forum {n}.")
+        self.asks(bbs, "s2", "Show forum: 2_")
+        bbs.type("\r")
+        self.shows(bbs, "^" + " MESSAGES in 2 Café".ljust(57) + "2, deleted 0$", at)
+        self.shows(bbs, "^    2  .* third$", at + 3)
+        self.asks(bbs, "d1\r", 'Delete message 1, "second", by ANNA (Y/N)? _')
+        self.asks(bbs, "y", "")
+        self.event(bbs, "-", "sysop", "deleted message 2/1")
+        self.shows(bbs, r"^    1  .*\(deleted\)$", at + 4)
+        self.assertEqual(self.ask(s, "r 1", "\r\n2 Café> "), "There is no message 1.\r\n")
+        self.ask(s, "f 1", "\r\n1 The wall> ")
+        self.assertIn("Subject: first\r\n", self.ask(s, "r 1", "\r\n1 The wall> "))
+        self.asks(bbs, "r2\r", "Any key goes back to the messages.")
+        self.assertEqual(bbs.screen()[at + 1], " Subject: third")
+        self.asks(bbs, " ", "")
+        for key, title in (("f", "FORUMS"), ("u", "USERS"), ("f", "FORUMS"), ("l", "LOG"), ("f", "FORUMS"),
+                           ("f", "MESSAGES in 2 Café")):
+            bbs.type(key)
+            self.shows(bbs, f"^ {title}", at)
+        self.shows(bbs, "^" + self.KEYS, 30)
+        self.no_errors(bbs)
+
     def test_lock(self) -> None:
         """A locked user's call ends, and no password lets them in, also
         after a restart, until they are unlocked."""
@@ -1642,7 +1689,7 @@ class TestSysop(Server):
             source = f.read().replace("\n", "\r")
         bbs = LinkedBbs("", keys='IP "10.0.0.9"\r' + source + ONE + "RUN\r")
         self.addCleanup(bbs.close)
-        self.assertTrue(bbs.wait("^RUN$", 60), bbs.console[-500:])
+        self.assertTrue(bbs.wait("^RUN$", START), bbs.console[-500:])
         self.shows(bbs, "^ The messages cannot be read$", self.MESSAGES + 3)
         self.event(bbs, "-", "board", r"BBS\.LOG cannot be written")
         for key in "rd":
@@ -1696,7 +1743,7 @@ class TestStore(unittest.TestCase):
         for k, line in enumerate(lines + ('PRINT "DONE"', "END")):
             keys += f"{20000 + 10 * k} {line}\r"
         with self.boot(keys + "RUN\r", load == LOAD) as bbs:
-            self.assertTrue(bbs.wait("^DONE\nREADY"), bbs.console)
+            self.assertTrue(bbs.wait("^DONE\nREADY", START), bbs.console)
             return bbs.console.split("\nRUN\n", 1)[1]
 
     def test_address(self) -> None:

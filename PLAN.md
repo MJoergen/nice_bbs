@@ -665,7 +665,7 @@ The commands that are new or change:
 **The sysop's** rows of messages show one forum at a time, with its name in their title, and
 `D` and `R` are about that one. The log tells the forum with a message's number, as `read
 message 2/17`, when there is more than one. The bottom row has no room for another key as it
-is, so its texts get shorter. The new key `F` shows the list of forums in place of the
+is, so its texts get shorter: the `n` of `D n` goes, as the key itself asks for the number. The new key `F` shows the list of forums in place of the
 messages, and back, with a row for each of the 8 numbers, and so two rows less of the log:
 
 | Key | What it does |
@@ -682,7 +682,7 @@ messages, and back, with a row for each of the 8 numbers, and so two rows less o
     3  For sale                               0        0  F03.MSG
     4
  (...)
- S n Show  E n Name  T ch Throw out  F Messages  U Users  L Log  Q Quit
+ S Show  E Name  T Throw out  F Messages  U Users  L Log  Q Quit
  Name of forum 4: Music_
 ```
 
@@ -721,7 +721,7 @@ Steps, each with its tests:
        for each forum, and the scan of all. The server still shows forum 1 alone, and the
        tests of V0.1 to V0.4 pass as they are
 2. [x] `F`, the prompt with the forum's name, and posts in different forums
-3. [ ] The sysop's screen: the forum in the title, the list of forums, `S`, and the log
+3. [x] The sysop's screen: the forum in the title, the list of forums, `S`, and the log
 4. [ ] `E`: the editor of a name, and a forum that is added, renamed, or hidden while callers
        are on
 5. [ ] `L n`, and the empty line that goes on with a list

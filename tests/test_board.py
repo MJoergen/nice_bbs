@@ -121,6 +121,7 @@ class TestLogin(test_bbs.TestLogin):
 
 class TestSysop(test_bbs.TestSysop):
     FILE = TEST_LOG
+    SECOND = TEST_PREFIX + "02.MSG"
     test_no_card = None                 # type: ignore[assignment]
     test_throw_out_stuck = None         # type: ignore[assignment]
     boot = TestBbs.boot                 # type: ignore[assignment]
