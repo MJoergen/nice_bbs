@@ -249,13 +249,13 @@
 1795  CHAR 60, 0, A$
 1800 ENDPROC
 1805 DEF PROCSESSIONS
-1810  LOCAL D, I, K, S$
+1810  LOCAL I, K, S$
 1815  FOR I = 1 TO NCH
 1820   S$ = " " + FNPAD$(STR$(I), 3)
 1825   IF UP(I) THEN
-1830    K = K + 1: D = INT((TI - TL(I)) / 1000000)
-1835    S$ = S$ + FNPAD$(MID$("leavingname   menu   writingwriting", 7 * ST(I) + 1, 7), 11) + FNPAD$(NA$(I), 17) + FNPAD$(AD$(I), 17)
-1840    S$ = S$ + FNPAD$(SI$(I), 10) + FNPAD$(STR$(D DIV 60) + ":" + RIGHT$("0" + STR$(D MOD 60), 2), 7) + LEFT$(LA$(I), 13)
+1830    K = K + 1
+1835    S$ = S$ + FNPAD$(FNSTATE$(I), 11) + FNPAD$(NA$(I), 17) + FNPAD$(AD$(I), 17)
+1840    S$ = S$ + FNPAD$(SI$(I), 10) + FNPAD$(FNIDLE$(I), 7) + LEFT$(LA$(I), 13)
 1845   ELSE
 1850    S$ = S$ + "free"
 1855   ENDIF
@@ -479,12 +479,14 @@
 4050  IF LEFT$(C$, 1) = "R" THEN PROCSHOW(N, FNWHOLE(TRIM$(MID$(C$, 2)))): ENDPROC
 4060  IF C$ = "P" THEN PROCCOMPOSE(N): ENDPROC
 4070  IF C$ = "Q" THEN PROCQUIT(N): ENDPROC
+4075  IF C$ = "W" THEN PROCWHO(N): ENDPROC
 4080  PROCSEND(N, "There is no such command. Type ? for help." + NL$)
 4090 ENDPROC
 4100 DEF PROCHELP(N)
 4110  PROCSEND(N, "L     List the latest " + STR$(LISTN) + " messages" + NL$)
 4120  PROCSEND(N, "R n   Read message n" + NL$)
 4130  PROCSEND(N, "P     Post a message" + NL$)
+4135  PROCSEND(N, "W     Who is on" + NL$)
 4140  PROCSEND(N, "?     This help" + NL$)
 4150  PROCSEND(N, "Q     Quit" + NL$)
 4160 ENDPROC
@@ -523,6 +525,21 @@
 4610   K = K + 1: PROCSEND(N, BD$(N, K) + NL$)
 4620  LOOP
 4630 ENDPROC
+4700 REM Who is on, without those who gave no name yet, and without addresses
+4710 DEF PROCWHO(N)
+4720  LOCAL I
+4730  PROCSEND(N, FNPAD$("Name", AMAX) + "  Since     Idle   State" + NL$)
+4740  FOR I = 1 TO NCH
+4750   IF UP(I) THEN IF ST(I) > 1 THEN PROCSEND(N, FNPAD$(NA$(I), AMAX) + "  " + FNPAD$(SI$(I), 10) + FNPAD$(FNIDLE$(I), 7) + FNSTATE$(I) + NL$)
+4760  NEXT I
+4770 ENDPROC
+4800 REM What the caller on channel I does, also for the sysop's screen
+4810 DEF FNSTATE$(I) = TRIM$(MID$("leavingname   menu   writingwriting", 7 * ST(I) + 1, 7))
+4820 REM The minutes and seconds since the last input
+4830 DEF FNIDLE$(I)
+4840  LOCAL D
+4850  D = INT((TI - TL(I)) / 1000000)
+4860 = STR$(D DIV 60) + ":" + RIGHT$("0" + STR$(D MOD 60), 2)
 5000 REM A post. The card is tried first, before the caller writes the text.
 5010 DEF PROCCOMPOSE(N)
 5020  PROCREADY

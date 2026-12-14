@@ -447,7 +447,7 @@ Steps, each with its tests:
 2. [x] The queue of output, with a caller who takes none, and the end of a session that
        sends its queue first
 3. [x] The fourth channel, which says that the board is full
-4. [ ] `W`, and its line in the help
+4. [x] `W`, and its line in the help
 5. [ ] A run on the R6 with three callers, the times of a round of the main loop, and the
        README
 

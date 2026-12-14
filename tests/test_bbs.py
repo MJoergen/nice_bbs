@@ -347,7 +347,7 @@ class TestSession(Server):
         self.assertEqual(self.ask(s, " søren "), "Welcome, SØREN. There are 0 messages. Type ? for help.\r\n")
         self.assertEqual(self.ask(s, "?"),
                          "L     List the latest 20 messages\r\nR n   Read message n\r\n"
-                         "P     Post a message\r\n?     This help\r\nQ     Quit\r\n")
+                         "P     Post a message\r\nW     Who is on\r\n?     This help\r\nQ     Quit\r\n")
         self.assertEqual(self.ask(s, "l"), "There are no messages yet. P posts one.\r\n")
         self.assertEqual(self.ask(s, "p", "Subject: "), "")
         self.assertEqual(self.ask(s, "Blåbærgrød | æøåÆØÅ", " 1: "),
@@ -473,7 +473,7 @@ class TestSession(Server):
     def test_card_back(self) -> None:
         """A failure in a post keeps its text, also of 20 lines, and . tries
         again. Lines put into the program move the wall to where it is not."""
-        bbs = self.start(LOAD + '4075 IF C$ = "X" THEN WALL$ = "NONE/X": ENDPROC\r'
+        bbs = self.start(LOAD + '4077 IF C$ = "X" THEN WALL$ = "NONE/X": ENDPROC\r'
                          '5375 IF C$ = "FAIL" THEN WALL$ = "NONE/X"\r'
                          '5365 IF C$ = "BACK" THEN WALL$ = "' + self.WALL + '": ENDPROC\rRUN\r')
         s = self.login(bbs)
@@ -599,6 +599,29 @@ class TestCallers(Server):
         self.assertEqual(self.ask(b, "r 1"), page)
         self.assertEqual(self.rest(a), (page + "\r\n> There is no message 99.\r\n\r\n> ") * 10)
         self.assertTrue(bbs.wait("hung up$"), bbs.console)
+
+    def test_who(self) -> None:
+        """Those with a name, the asker too, and no addresses."""
+        bbs = self.start()
+        head = "Name              Since     Idle   State\r\n"
+        row = r"{:16}  \d\d:\d\d:\d\d  {}   {}\r\n"
+        a = self.login(bbs, "søren")
+        self.assertRegex(self.ask(a, "w"), f"^{head}{row.format('SØREN', '0:00', 'menu')}$")
+        b = self.login(bbs, "a name of 16 chr")
+        c = self.call(bbs)              # with no name yet
+        self.ask(b, "p", "Subject: ")
+        time.sleep(2)
+        rows = (f"^{head}" + row.format("SØREN", "0:00", "menu")
+                + row.format("A NAME OF 16 CHR", "0:0[2-4]", "writing"))
+        self.assertRegex(self.ask(a, "W"), rows + "$")
+        self.ask(b, "half", " 1: ")
+        self.ask(c, "bo")
+        self.assertRegex(self.ask(c, "w"), head + row.format("SØREN", r"0:0\d", "menu")
+                         + row.format("A NAME OF 16 CHR", r"0:0\d", "writing") + row.format("BO", "0:00", "menu") + "$")
+        b.close()
+        self.assertTrue(bbs.wait("hung up$"), bbs.console)
+        self.assertNotIn("A NAME", self.ask(a, "w"))
+        self.assertNotRegex(bbs.console, r" in \d+$")
 
     def test_posts_at_once(self) -> None:
         """Their lines come in turn, and the first to end its post has the
@@ -833,11 +856,11 @@ class TestSysop(Server):
 
     def test_error(self) -> None:
         """An error is a line of the log, and the screen does not scroll."""
-        bbs = self.open('4075 IF C$ = "X" THEN DOPEN#1, "NONE/X": ENDPROC\r')
+        bbs = self.open('4077 IF C$ = "X" THEN DOPEN#1, "NONE/X": ENDPROC\r')
         s = self.login(bbs)
         for _ in range(20):
             self.ask(s, "x")
-        rows = self.shows(bbs, r"  -  board            File error \d+.* in 4075$")
+        rows = self.shows(bbs, r"  -  board            File error \d+.* in 4077$")
         self.assertTrue(rows[0].startswith(" NICE BBS"))
         self.assertEqual(rows[30], self.KEYS)
 
@@ -1043,7 +1066,7 @@ class TestSysop(Server):
     def test_log_file_fails(self) -> None:
         """The log says so once, and what it could not write is written later."""
         bbs = self.open('206 LOGF$ = "NONE/X"\r'
-                        '4075 IF C$ = "BACK" THEN LOGF$ = "' + self.FILE + '": WT = 0: ENDPROC\r')
+                        '4077 IF C$ = "BACK" THEN LOGF$ = "' + self.FILE + '": WT = 0: ENDPROC\r')
         s = self.login(bbs)
         self.event(bbs, "-", "board", "NONE/X cannot be written")
         time.sleep(2)
