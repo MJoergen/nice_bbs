@@ -29,8 +29,8 @@ The issue was written before BASIC had TCP. Since then:
 
 | NiceMon | What the BBS uses |
 |---|---|
-| V3.3.1 | Everything in V0.1 to V0.5. `RUN "BBS/BBS"` enters the folder `NICE/BBS`, so the program finds its data files beside it. |
-| V3.4 | [#211](https://github.com/MJoergen/NiceMonMEGA65/issues/211): a random word at `0xFFFFFF52`, for the passwords' salts, and TCP sequence numbers that cannot be guessed. Needed before the Internet. |
+| V3.3.1 | What V0.1 to V0.5 need. `RUN "BBS/BBS"` enters the folder `NICE/BBS`, so the program finds its data files beside it. |
+| V3.4 | [#211](https://github.com/MJoergen/NiceMonMEGA65/issues/211): a random word at `0xFFFFFF52`, for the passwords' salts, and TCP sequence numbers that cannot be guessed. Needed before the Internet. `COMPILE`, which makes the hash of V0.4 about 12 times as fast. |
 | V3.5 | Not planned yet, so nothing depends on it. |
 
 What depends on the version sits in one procedure each, such as `PROCSALT`,
@@ -84,11 +84,13 @@ or its own:
 | 10-990 | The settings (port, limits), `DIM`, the start, and the main loop |
 | 1000-1990 | The sysop's keys and screen |
 | 2000-2990 | Connections: listen, accept, close, timeouts |
-| 3000-5990 | The states of a session: name, menu, list, read, compose |
+| 3000-5990 | The states of a session: name, menu, list, read, compose, and from V0.4 register and password |
 | 6000-6990 | The terminal: the telnet filter, the line editor, `PROCSEND` |
 | 7000-7990 | The store: the only code that touches the card |
 | 8000-8990 | The log, and its file |
 | 9000-9990 | The error handler |
+| 10000-10990 | From V0.4: the users' store, which touches the card too |
+| 11000-11990 | From V0.4: the hash |
 
 ### The life of a channel
 
@@ -456,11 +458,119 @@ three sessions.
 
 ### V0.4: accounts
 
-`USERS.TXT`, with 100 users at most: register, log in, no echo of the password
-(`IAC WILL ECHO`), a salted hash, and a limit on the tries. It starts with an
-experiment: SHA-256 written in BASIC, timed on the R6. The issue assumes that
-there is no cryptographic hash, but if this is fast enough, split over rounds
-of the loop if it must be, it is the hash. The sysop can now also lock a user.
+A name belongs to the one who registered it, with a password that the card keeps only as
+a salted hash. Every caller logs in, and the sysop can lock a user.
+
+Tried on the PC (2026-12-14):
+
+- **SHA-256 in BASIC works.** A block of 64 bytes takes 12.6 ms in niceemu as lines of
+  BASIC, and 1.0 ms with `COMPILE`, which V3.4 has and V3.3.1 has not. The R6 is yet to be
+  timed.
+- **GNU `telnet` hides the password** after `IAC WILL ECHO`. It still sends whole lines and
+  takes backspace, and after `IAC WONT ECHO` it shows what is typed again.
+
+The rules:
+
+- **The hash** is PBKDF2 with HMAC-SHA-256, so a test can compare it with Python's `hashlib`.
+  The input is the bytes in ISO 8859-1. Each iteration is two blocks of SHA-256. The number
+  of iterations is the setting `ITER`, and each user's record has its own, so it can be
+  raised later. Step 1 picks it, for a login that takes 1 to 2 seconds on the R6.
+- **`COMPILE`** is used where BASIC has it. Without it the same lines run, only slower, so
+  V3.3.1 still does. A compiled function can have no `LOCAL`, so its variables have names
+  that nothing else uses.
+- **The hash is made in slices** of about 10 ms, one in each visit to the channel, so the
+  others are served meanwhile. The session takes no input until it is done, and a caller
+  who hangs up ends it.
+- **The salt** is 16 bytes of the random word at `0xFFFFFF52`. Where that reads 0, as on
+  V3.3.1, `PROCSALT` falls back to `RND`.
+- **Log in**: the name, then the password. After a wrong one the next question comes 3
+  seconds later, and the third one in a call ends it. The next login that works tells how
+  many were wrong since the last one, counted since the server's start. No account is locked
+  by wrong passwords, as anyone could then lock out another.
+- **Register**: a name that is not known gets a question, so that a typing error makes no
+  account, and then the password twice. A password has 8 to 64 characters, and capitals
+  count. A longer line is refused, not cut.
+- **`C`** changes the password: the old one, and the new one twice. `/A` in place of a
+  password drops a registration or a change, and so no password is `/A`.
+- **The same user twice**: a login with the right password ends the older call, which is
+  most likely a connection that was lost. This replaces V0.3's rule for names.
+- **No guests**: without an account one can only register. Anyone may do that, so a guest
+  would gain nothing.
+- **No password is shown or logged**, also not its length, and the arrays do not keep it
+  once the hash is made. But telnet sends it in the clear, so the server says at the
+  registration not to use one from elsewhere. `nc` takes no options, and shows it as typed.
+- **Old messages** keep their authors' names. Whoever registers such a name first is taken
+  for the author, so on a wall that is in use the known callers should register first.
+
+**`USERS.TXT`**, on the card beside the wall, has a line for each record. The last one of a
+name counts, and a change is a new record, as for the messages. After the name come the
+date of the registration, the state, the iterations, the salt, and the hash, both in hex:
+
+    @1|ANNA|2026-12-20 14:02:11|U|500|<32 digits>|<64 digits>
+
+- **The state** is `U` for a user, or `L` for a locked one.
+- **A record counts only if it is whole**, with every digit of its hash. A damaged line is
+  skipped, and the log tells so. A file that does not end in a LF gets one before the next
+  record.
+- **A file that cannot be read is not an empty one.** Then no one can log in or register, and
+  callers are told so, as otherwise a missing card would let anyone take a name. Only where
+  the folder can be read and has no such file does the board start with no users.
+- **100 users** are read into arrays at the start, `UMAX`. After that, no one can register.
+
+**The sysop** gets the key `U`, which shows the users in place of the messages, `N` and `P`
+for the next and previous ones, and two keys that gather a number from the list:
+
+| Key | What it does |
+|---|---|
+| `K n` | Locks user `n`, and throws them out if they are on, or unlocks them |
+| `C n` | After a `Y`, gives user `n` a new random password, for one who forgot theirs. The bottom row shows it until the next key, and the log does not |
+
+A draft of a session, where `(hidden)` is what the caller types and telnet does not show:
+
+```
+Your name: anna
+There is no user ANNA. Register this name (Y/N)? y
+Choose a password of 8 to 64 characters. It is sent in the clear, so use one
+that you have nowhere else. /A drops the registration.
+Password: (hidden)
+Again: (hidden)
+Welcome, ANNA. There are 17 messages. Type ? for help.
+
+Your name: bo
+Password: (hidden)
+That is not the password.
+Password: (hidden)
+Welcome, BO. There are 17 messages. Type ? for help.
+There was 1 wrong password since your last call.
+```
+
+And of the sysop's list of users:
+
+```
+ USERS                                                   3 of 100, locked 1
+   NO  NAME             REGISTERED        STATE    WRONG
+--------------------------------------------------------------------------------
+    1  ANNA             2026-12-20 14:02  on           0
+    2  BO               2026-12-20 14:10               1
+    3  CARL             2026-12-21 09:30  locked       0
+```
+
+Steps, each with its tests:
+
+1. [ ] The hash: SHA-256, HMAC, and PBKDF2, against known values and Python's `hashlib`, with
+       and without `COMPILE`, in slices, and its times on the R6, which give `ITER`. If it is
+       too slow without `COMPILE`, V0.4 needs V3.4
+2. [ ] The users' store: the scan, a search by name, a new record, and the salt
+3. [ ] Register and log in, with no echo, the hash in slices, the wrong passwords, and a user
+       who is on already
+4. [ ] `C`, the change of a password
+5. [ ] The sysop's list of users, `K`, and `C`
+6. [ ] A run on the R6 with `telnet`, the longest round of the main loop during a login, and
+       the README, also on how to move from V0.3
+
+Not in it: limits for each address and for the registrations of a day, which come with the
+Internet in V0.6, a sysop who calls over the network, and deleting a user, whose name could
+then be taken by another.
 
 ### V0.5: forums
 
@@ -563,6 +673,29 @@ The cases of V0.3:
 - The sysop's screen with three callers, its `Q`, which counts them, and the tests of
   V0.1 and V0.2 with `NCH = 1`
 
+The cases of V0.4, where a low `ITER` keeps the tests fast:
+
+- The known values of SHA-256 and HMAC, and PBKDF2 of random passwords with `hashlib`, also
+  with Danish letters, and of 8 and 64 characters
+- The same hash compiled, as lines, and in slices with two other callers' between them
+- Two users with the same password, whose salts and hashes differ, and a salt where the
+  random word reads 0
+- Register, log in again, also after a restart, and with capitals changed in the password
+- A question answered `N`, two passwords that differ, one of 7 and one of 65 characters, `/A`
+- Three wrong passwords, the wait between them, and the count at the next login
+- The bytes of `WILL` and `WONT ECHO`, and GNU `telnet` itself in a terminal, whose screen does
+  not have the password
+- The card, the log, and the sysop's screen searched for the password, which none has
+- A caller served while another's hash is made, and one who hangs up in the middle of it
+- A second login of the same user, which ends the first, also in the middle of a post
+- `C` with the right and a wrong old password, after which only the right one works
+- `USERS.TXT` missing, with a damaged line, with no LF at its end, and with no card: in the
+  last case no one can register
+- The 101st user
+- `K` on a user who is on, the login of a locked one, and `K` again; the sysop's `C`, whose
+  password works, and the old one does not
+- Two who register the same name at the same time: the second is told that it is taken
+
 ## Risks and open questions
 
 - **The card holds the network up.** No connection moves during a statement of
@@ -597,6 +730,9 @@ The cases of V0.3:
 
   So a page is made in one go, as a wait of a tenth of a second is hardly seen.
 - **Messages in a forum** (V0.5): how many, which follows from those times.
-- **Guests** (V0.4): whether one may read without an account.
+- **A copy of `USERS.TXT` gives weak passwords away** (V0.4). Whoever has one can try far more passwords a second on a PC than the R6 can, so a short password can
+  be found. The README must say so.
+- **COMPILE is not released** (V0.4). Its rules may change before V3.4, so the tests run the
+  hash both ways.
 - **The time of UTF-8** (V0.1): `PROCSEND` visits each character in BASIC. A page
   of 20 lines of 78 takes 56 ms on the R6, and 93 ms when all are Danish letters.
