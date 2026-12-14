@@ -448,7 +448,7 @@ Steps, each with its tests:
        sends its queue first
 3. [x] The fourth channel, which says that the board is full
 4. [x] `W`, and its line in the help
-5. [ ] A run on the R6 with three callers, the times of a round of the main loop, and the
+5. [x] A run on the R6 with three callers, the times of a round of the main loop, and the
        README
 
 Not in it: accounts, chat, and limits for each address, so one PC can still take all
