@@ -86,6 +86,7 @@ class TestSession(test_bbs.TestSession):
 
 
 class TestCallers(test_bbs.TestCallers):
+    test_full_and_gone = None           # type: ignore[assignment]
     boot = TestBbs.boot                 # type: ignore[assignment]
 
     def setUp(self) -> None:

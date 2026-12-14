@@ -28,6 +28,7 @@ CARD = ""
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "bbs.bas")
 # It starts with DO BINARY, for the letters that GNU telnet would drop
 BANNER = b"\xff\xfd\0\r\nNICE BBS V0.3\r\nA bulletin board in BASIC on a MEGA65\r\n\r\nYour name: "
+FULL = b"\r\nThe board is full, with %s. Please try again later.\r\n"
 # A line that sends each line of the caller back as it was understood, for the
 # tests of the terminal, in place of the session
 ONE = "150 NCH = 1\r"                   # one caller at a time, so always channel 1
@@ -64,6 +65,13 @@ class Gone(Script):
 
     def on_segment(self, c: Conn, s: Segment) -> bool:
         return c.received != BANNER
+
+
+class GoneWhenFull(Script):
+    """A peer that is gone once it was told that the board is full."""
+
+    def on_segment(self, c: Conn, s: Segment) -> bool:
+        return b"The board is full" not in c.received
 
 
 class Stuck(Script):
@@ -124,7 +132,8 @@ class Server(unittest.TestCase):
                 time.sleep(0.01)
 
     def call(self, bbs: Bbs) -> socket.socket:
-        """A caller who got the banner; the channel may take a moment to listen."""
+        """A caller who got the banner. The channel may take a moment to
+        listen, and the board is full until then."""
         end = time.monotonic() + 10
         while True:
             s = self.connect(bbs)
@@ -132,7 +141,7 @@ class Server(unittest.TestCase):
                 banner = get(s, len(BANNER))
             except ConnectionResetError:
                 banner = b""
-            if banner or time.monotonic() > end:
+            if banner and not banner.startswith(FULL[:20]) or time.monotonic() > end:
                 self.assertEqual(banner, BANNER, bbs.console)
                 return s
             s.close()
@@ -306,15 +315,10 @@ class TestBbs(Server):
         self.call(bbs)
 
     def test_second_caller(self) -> None:
-        """With NCH = 1 another caller gets no banner, and does no harm."""
+        """With NCH = 1 another caller is told so, and does no harm."""
         bbs = self.start()
         s = self.call(bbs)
-        try:                            # the board does not answer, and the bridge does
-            with socket.create_connection((bbs.host, bbs.port), timeout=1) as other:
-                data = other.recv(1)
-        except (ConnectionResetError, socket.timeout):
-            data = b""
-        self.assertEqual(data, b"")
+        self.assertEqual(self.rest(self.connect(bbs)).encode(), FULL % b"1 caller")
         self.check(s, b"still here\r\n", b"still here\r\n")
 
     def test_ctrl_c_stops(self) -> None:
@@ -539,6 +543,50 @@ class TestCallers(Server):
             self.assertIn("text 2", self.ask(s, "r 2"))
         self.assertNotRegex(bbs.console, r" in \d+$")
 
+    def test_full(self) -> None:
+        """A fourth caller is told so, also one who types at once, and gets
+        in after another has left."""
+        bbs = self.start()
+        callers = self.callers(bbs)
+        for k in range(1, 6):
+            s = self.connect(bbs)
+            s.sendall(b"dora\r\nl\r\n" * (k % 2))
+            self.assertEqual(self.rest(s).encode(), FULL % b"3 callers")
+            s.close()
+            self.assertTrue(bbs.wait(r"  4  \S+ +turned away, the board is full$", count=k), bbs.console)
+            time.sleep(0.1)             # until the channel listens again
+        callers[1].sendall(b"q\r\n")
+        self.rest(callers[1])
+        callers[1].close()
+        self.assertIn("Welcome, DORA. ", self.ask(self.call(bbs), "dora"))
+        self.assertEqual(self.rest(self.connect(bbs)).encode(), FULL % b"3 callers")
+        for s in (callers[0], callers[2]):
+            self.assertEqual(self.ask(s, "r 1"), "There is no message 1.\r\n")
+        self.assertNotRegex(bbs.console, r" in \d+$")
+
+    def test_full_and_gone(self) -> None:
+        """One who vanishes then holds the fourth channel up to TCLOSE."""
+        bbs = self.start(LOAD + "130 TCLOSE = 1E6\rRUN\r")
+        self.callers(bbs)
+        bbs.connect(GoneWhenFull())
+        self.assertTrue(bbs.wait(r"  4  \S+ +gone, reset$"), bbs.console)
+        time.sleep(0.1)
+        self.assertEqual(self.rest(self.connect(bbs)).encode(), FULL % b"3 callers")
+
+    def test_not_full(self) -> None:
+        """50 callers one after another on the last channel: there is room
+        for each, as the fourth channel stops before the last one listens."""
+        bbs = self.start()
+        self.login(bbs)
+        self.login(bbs, "bo")
+        for k in range(1, 51):
+            s = self.connect(bbs)
+            self.assertEqual(get(s, len(BANNER)), BANNER, bbs.console)
+            s.close()
+            self.assertTrue(bbs.wait("hung up$", count=k), bbs.console)
+            time.sleep(0.05)            # until the channel listens again
+        self.assertNotIn("turned away", bbs.console)
+
     def test_pages_then_hang_up(self) -> None:
         """Many commands in one segment, the FIN behind them: every answer,
         in order, while another caller is served."""
@@ -616,6 +664,7 @@ class TestQueue(Server):
         self.rest(s)
         s.close()
         self.assertTrue(bbs.wait("quit$"), bbs.console)
+        time.sleep(0.5)                 # until the channel listens again
         return bbs
 
     def stuck(self, bbs: Bbs, lines: bytes) -> "tuple[Stuck, Conn]":

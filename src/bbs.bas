@@ -29,7 +29,9 @@
  210 REM TC: when the close began. TL: when the last input came.
  212 REM SI$: when the caller came, or gave a name. LA$: the last command.
  214 REM TE: when the session ended, whose queue is still sent.
- 220 DIM UP(NCH), AD$(NCH), TC(NCH), TL(NCH)
+ 216 REM NF: the channel that tells a caller that the board is full
+ 218 NF = NCH + 1
+ 220 DIM UP(NCH), AD$(NF), TC(NF), TL(NCH)
  221 DIM SI$(NCH), LA$(NCH)
  222 DIM TE(NCH)
  230 REM The input. IB$: bytes not looked at yet. LN$: the line so far.
@@ -74,6 +76,7 @@
  430  IF K$ <> "" THEN PROCKEY(K$)
  435  IF DONE THEN EXIT
  440  FOR N = 1 TO NCH: PROCCHAN(N): NEXT N
+ 441  PROCFULL
  442  IF SCRN THEN PROCDRAW
  444  PROCSAVELOG(WT)
  450 LOOP
@@ -333,8 +336,10 @@
 2194  IF ST(N) > 0 THEN PROCLOG(N, "lost, error " + STR$(-S))
 2196  PROCCLOSE(N)
 2198 ENDPROC
-2200 DEF PROCLISTEN(N)
+2200 REM Before a channel with room listens, NF stops, as either may get a caller
+2205 DEF PROCLISTEN(N)
 2210  UP(N) = 0
+2212  IF TCPSTATE(NF) = 5 THEN TCP CLOSE#NF: TC(NF) = TI
 2220  TCP LISTEN#N, PORT
 2230 ENDPROC
 2300 DEF PROCOPEN(N)
@@ -371,6 +376,33 @@
 2730  PROCLOG(N, "thrown out by the sysop")
 2740  PROCEND(N)
 2750 ENDPROC
+2760 REM The channel NF. It listens while no other does, and has no session.
+2770 DEF PROCFULL
+2780  LOCAL A$, K, S
+2790  S = TCPSTATE(NF)
+2800  IF S = 5 OR S = 1 THEN ENDPROC
+2810  IF S = 4 THEN PROCCLOSING(NF): ENDPROC
+2820  IF S = 0 THEN
+2830   IF FNROOM = 0 THEN TCP LISTEN#NF, PORT
+2840  ENDPROC
+2850 ENDIF
+2860 IF S > 0 THEN
+2870  AD$(NF) = TCPIP$(NF)
+2880  A$ = STR$(NCH) + " callers"
+2890  IF NCH = 1 THEN A$ = "1 caller"
+2900  TCP SEND#NF, NL$ + "The board is full, with " + A$ + ". Please try again later." + NL$, K
+2910  PROCLOG(NF, "turned away, the board is full")
+2920 ENDIF
+2930 TC(NF) = TI
+2940 TCP CLOSE#NF
+2950 ENDPROC
+2960 REM Whether a channel for a session listens
+2970 DEF FNROOM
+2975  LOCAL I
+2980  FOR I = 1 TO NCH
+2982   IF TCPSTATE(I) = 5 THEN = 1
+2984  NEXT I
+2986 = 0
 3000 REM The session. A routine that ends it calls PROCEND, and the connections'
 3005 REM layer closes it. GNU telnet drops a byte of a typed letter until it
 3008 REM has DO BINARY.
