@@ -65,8 +65,9 @@
 10870 DIM BN(NCH), BD$(NCH, BMAX), HF$(5)
 
 10900 REM ## The users: the name, the date of the registration, U or L for a locked
-10910 REM one, the hash's iterations, salt, and hash, and the wrong passwords
-10920 DIM UN$(UMAX), UD$(UMAX), UF$(UMAX), UI(UMAX), US$(UMAX), UH$(UMAX), WR(UMAX): UCNT = 0
+10910 REM one, the hash's iterations, salt, and hash, and the wrong passwords. The
+10920 REM salt and hash are words, as a string takes a word for each character.
+10930 DIM UN$(UMAX), UD$(UMAX), UF$(UMAX), UI(UMAX), US%(UMAX, 3), UH%(UMAX, 7), WR(UMAX): UCNT = 0
 
 11000 REM ## The sessions. ST: what a line is, 1 the name, 2 a command, 3 a subject,
 11010 REM 4 a line of a body, 0 nothing, as the session is over, and at a login 5
@@ -171,7 +172,7 @@
 12730  PROCUREADY
 12740  IF FNNOUSER(K) THEN ENDPROC
 12750  IF UF$(K) = "L" THEN A$ = "U" ELSE A$ = "L"
-12760  PROCPUTUSER(UN$(K), UD$(K), A$, UI(K), US$(K), UH$(K))
+12760  PROCPUTUSER(UN$(K), UD$(K), A$, UI(K), FNUSALT$(K), FNUHASH$(K))
 12770  IF FAIL THEN PROCUSERSFAIL: ENDPROC
 12780  IF A$ = "L" THEN A$ = "locked" ELSE A$ = "unlocked"
 12790  KT$ = UN$(K) + " is " + A$ + ".": RS = 1
@@ -789,7 +790,7 @@
 22080  IF FAIL = 0 THEN K = FNUSER(NA$(N))
 22090  IF K = 0 THEN PROCNOUSERS(N): PROCNONAME(N): ENDPROC
 22100  IF LEN(A$) > 64 THEN PROCWRONG(N, K): ENDPROC
-22110  PROCHASH(N, A$, US$(K), UI(K))
+22110  PROCHASH(N, A$, FNUSALT$(K), UI(K))
 22120  HJ(N) = 1: ST(N) = 9
 22130 ENDPROC
 
@@ -832,7 +833,7 @@
 22730  PROCUREADY
 22740  IF FAIL = 0 THEN K = FNUSER(NA$(N))
 22750  IF K = 0 THEN PROCNOUSERS(N): PROCNONAME(N): ENDPROC
-22760  IF H$ <> UH$(K) THEN PROCWRONG(N, K): ENDPROC
+22760  IF H$ <> FNUHASH$(K) THEN PROCWRONG(N, K): ENDPROC
 22770  IF UR(N) > 0 THEN TR(N) = 0: PROCADVICE(N, "keeps the old one.") ELSE PROCENTER(N, K)
 22780 ENDPROC
 
@@ -1469,71 +1470,83 @@
 32490  IF UNO = 0 AND UCNT >= UMAX THEN UNO = -1: ENDPROC
 32500  IF UNO = 0 THEN UCNT = UCNT + 1: UNO = UCNT
 32510  UN$(UNO) = HF$(1): UD$(UNO) = HF$(2): UF$(UNO) = HF$(3)
-32520  UI(UNO) = I: US$(UNO) = HF$(5): UH$(UNO) = HF$(0)
-32530 ENDPROC
+32520  UI(UNO) = I
+32530  FOR I = 0 TO 3: US%(UNO, I) = FNWORD(MID$(HF$(5), 8 * I + 1, 8)): NEXT I
+32540  FOR I = 0 TO 7: UH%(UNO, I) = FNWORD(MID$(HF$(0), 8 * I + 1, 8)): NEXT I
+32550 ENDPROC
 
-32600 REM ## Whether A$ is K hex digits, in capitals
-32610 DEF FNHEX(A$, K)
-32620  LOCAL I
-32630  IF LEN(A$) <> K THEN = 0
-32640  FOR I = 1 TO K STEP 8
-32650   IF HEX$(FNWORD(MID$(A$, I, 8))) <> MID$(A$, I, 8) THEN = 0
-32660  NEXT I
-32670 = 1
+32600 REM ## The salt and the hash of user K in hex, as their record has them
+32610 DEF FNUSALT$(K)
+32620  LOCAL A$, I
+32630  FOR I = 0 TO 3: A$ = A$ + HEX$(US%(K, I)): NEXT I
+32640 = A$
+32650 DEF FNUHASH$(K)
+32660  LOCAL A$, I
+32670  FOR I = 0 TO 7: A$ = A$ + HEX$(UH%(K, I)): NEXT I
+32680 = A$
 
-32700 REM ## The number of the user A$, or 0. A FOR would run once with no users.
-32710 DEF FNUSER(A$)
+32700 REM ## Whether A$ is K hex digits, in capitals
+32710 DEF FNHEX(A$, K)
 32720  LOCAL I
-32730  DO WHILE I < UCNT
-32740   I = I + 1
-32750   IF UN$(I) = A$ THEN = I
-32760  LOOP
-32770 = 0
+32730  IF LEN(A$) <> K THEN = 0
+32740  FOR I = 1 TO K STEP 8
+32750   IF HEX$(FNWORD(MID$(A$, I, 8))) <> MID$(A$, I, 8) THEN = 0
+32760  NEXT I
+32770 = 1
 
-32800 REM ## Reads the users again after a failure
-32810 DEF PROCUREADY
-32820  FAIL = 0
-32830  IF UOK = 0 THEN PROCUSERS
-32840 ENDPROC
+32800 REM ## The number of the user A$, or 0. A FOR would run once with no users.
+32810 DEF FNUSER(A$)
+32820  LOCAL I
+32830  DO WHILE I < UCNT
+32840   I = I + 1
+32850   IF UN$(I) = A$ THEN = I
+32860  LOOP
+32870 = 0
 
-32900 REM ## Writes a record, for a new user A$ or a change. UNO is the user, or 0
-32910 REM with FAIL. I, S$, and H$ are the hash's iterations and salt, and the hash.
-32920 DEF PROCPUTUSER(A$, D$, F$, I, S$, H$)
-32930  PROCUREADY
-32940  UNO = 0
-32950  IF FAIL THEN ENDPROC
-32960  IF FNUSER(A$) = 0 AND UCNT >= UMAX THEN FAIL = 1: PROCNOTE(USER$ + " is full"): ENDPROC
-32970  APPEND#1, USER$
-32980  IF FAIL THEN UOK = 0: ENDPROC
-32990  IF UTORN THEN PRINT#1
-33000  UTORN = 0: A$ = "@1|" + A$ + "|" + D$ + "|" + F$ + "|" + STR$(I) + "|" + S$ + "|" + H$
-33010  PRINT#1, A$
-33020  DCLOSE#1
-33030  REM A part of it may be in the file, so the next use reads the file again
-33040  IF FAIL THEN UOK = 0: ENDPROC
-33050  PROCUSER(A$)
-33060 ENDPROC
+32900 REM ## Reads the users again after a failure
+32910 DEF PROCUREADY
+32920  FAIL = 0
+32930  IF UOK = 0 THEN PROCUSERS
+32940 ENDPROC
 
-33100 REM ## A word of the board's random numbers, or of RND where that reads 0
-33110 DEF FNRANDOM
-33120  LOCAL X
-33130  X = PEEK(0xFFFFFF52)
-33140  IF X = 0 THEN = INT(RND(1) * 2 ^ 32) - 2 ^ 31
-33150 = X
+33000 REM ## Writes a record, for a new user A$ or a change. UNO is the user, or 0
+33010 REM with FAIL. I, S$, and H$ are the hash's iterations and salt, and the hash.
+33020 DEF PROCPUTUSER(A$, D$, F$, I, S$, H$)
+33030  PROCUREADY
+33040  UNO = 0
+33050  IF FAIL THEN ENDPROC
+33060  IF FNUSER(A$) = 0 AND UCNT >= UMAX THEN FAIL = 1: PROCNOTE(USER$ + " is full"): ENDPROC
+33070  APPEND#1, USER$
+33080  IF FAIL THEN UOK = 0: ENDPROC
+33090  IF UTORN THEN PRINT#1
+33100  UTORN = 0: A$ = "@1|" + A$ + "|" + D$ + "|" + F$ + "|" + STR$(I) + "|" + S$ + "|" + H$
+33110  PRINT#1, A$
+33120  DCLOSE#1
+33130  REM A part of it may be in the file, so the next use reads the file again
+33140  IF FAIL THEN UOK = 0: ENDPROC
+33150  PROCUSER(A$)
+33160 ENDPROC
 
-33200 REM ##
-33210 DEF FNSALT$
-33220  LOCAL A$, K
-33230  K = RND(0)
-33240  FOR K = 1 TO 4: A$ = A$ + HEX$(FNRANDOM): NEXT K
-33250 = A$
+33200 REM ## A word of the board's random numbers, or of RND where that reads 0
+33210 DEF FNRANDOM
+33220  LOCAL X
+33230  X = PEEK(0xFFFFFF52)
+33240  IF X = 0 THEN = INT(RND(1) * 2 ^ 32) - 2 ^ 31
+33250 = X
 
-33300 REM ## 10 letters and digits, without those that look alike
-33310 DEF FNPASSWORD$
+33300 REM ##
+33310 DEF FNSALT$
 33320  LOCAL A$, K
 33330  K = RND(0)
-33340  FOR K = 1 TO 10: A$ = A$ + MID$("abcdefghjkmnpqrstuvwxyz23456789", (FNRANDOM AND 0x7FFFFFFF) MOD 31 + 1, 1): NEXT K
+33340  FOR K = 1 TO 4: A$ = A$ + HEX$(FNRANDOM): NEXT K
 33350 = A$
+
+33400 REM ## 10 letters and digits, without those that look alike
+33410 DEF FNPASSWORD$
+33420  LOCAL A$, K
+33430  K = RND(0)
+33440  FOR K = 1 TO 10: A$ = A$ + MID$("abcdefghjkmnpqrstuvwxyz23456789", (FNRANDOM AND 0x7FFFFFFF) MOD 31 + 1, 1): NEXT K
+33450 = A$
 
 34000 REM ### The error handler. It never touches the card, as an error in it
 34010 REM stops the program. A failure of the card or the network has a DS$.

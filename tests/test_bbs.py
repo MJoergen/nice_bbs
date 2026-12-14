@@ -1992,8 +1992,7 @@ class TestForums(unittest.TestCase):
         """What is left with all users, forums, and log lines, and with three
         callers who have just written the longest post and get one in Danish."""
         self.put_file(self.LIST, "".join(f"{n}|{'x' * 30}\n" for n in range(1, 9)).encode())
-        out = self.run_lines('FOR K = 1 TO UMAX: UN$(K) = STRING$(16, "a"): UD$(K) = STRING$(19, "a")',
-                             'US$(K) = STRING$(32, "a"): UH$(K) = STRING$(64, "a"): NEXT K',
+        out = self.run_lines('FOR K = 1 TO UMAX: UN$(K) = STRING$(16, "a"): UD$(K) = STRING$(19, "a"): NEXT K',
                              'FOR N = 0 TO NCH: FOR K = 1 TO BMAX: BD$(N, K) = STRING$(78, "a"): NEXT K: NEXT N',
                              'FOR K = 0 TO LGN: LG$(K) = STRING$(80, "a"): NEXT K',
                              "FOR N = 1 TO NCH: FOR K = 1 TO BMAX + 3",
@@ -2016,7 +2015,7 @@ class TestUsers(unittest.TestCase):
     SALT, HASH = "A" * 32, "9" * 64
     SHOW = ('PRINT "users "; UCNT; " "; UOK',
             'IF UCNT > 0 THEN FOR K = 1 TO UCNT: PRINT "#"; UN$(K); "/"; UD$(K); "/"; UF$(K); "/"; UI(K); "/"; '
-            'US$(K); "/"; UH$(K): NEXT K')
+            'FNUSALT$(K); "/"; FNUHASH$(K): NEXT K')
 
     def put_users(self, data: bytes) -> None:
         self.put(data, "NICE/BBS/USERS.TXT")
@@ -2050,7 +2049,7 @@ class TestUsers(unittest.TestCase):
     def test_danish(self) -> None:
         self.put_users(self.record("SØREN Å"))
         out = self.run_lines('A$ = "S" + CHR$(216) + "REN " + CHR$(197)', "PRINT FNUSER(A$); UCNT",
-                             'PROCPUTUSER(A$, "", "U", 1, US$(1), UH$(1)): PRINT UNO; UCNT')
+                             'PROCPUTUSER(A$, "", "U", 1, FNUSALT$(1), FNUHASH$(1)): PRINT UNO; UCNT')
         self.assertIn("\n11\n11\n", out)
         self.assertEqual(self.users().count(b"|S\xd8REN \xc5|"), 2)
 

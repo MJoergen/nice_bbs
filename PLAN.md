@@ -598,7 +598,8 @@ has one forum, the wall, and looks as in V0.4 but for the new commands.
 
 Tried in niceemu (2026-12-14): V0.4 leaves 53300 words free at its start, without the
 sysop's screen, and a string takes a word for each character. With an index of 8 forums with
-1000 messages each, 8300 words are left when all texts are there: 100 users, 100 lines of the
+1000 messages each, and the users' salts and hashes in whole numbers and not in strings,
+15400 words are left after step 3 when all texts are there: 100 users, 100 lines of the
 log, and three callers with the longest post written and a page in Danish in the queue. A
 count over 1000 entries of the index takes 23 ms.
 
@@ -625,7 +626,7 @@ The rules:
 - **1000 messages a forum**, `NMAX`, in place of 5000 for the wall, as the index is now
   `MP%(FMAX, NMAX)`, 8000 words. A message above that number is not shown, and the log calls
   it damage. A board with few forums may have a lower `FMAX` and a higher `NMAX`, such as 1
-  and 5000. If that is not enough, the users' hashes as numbers would save 8000 words.
+  and 5000.
 - **The start** scans all forums, at about 1.1 ms a message on the R6, so 8 forums of 1000
   messages take about 9 s. The server takes no callers before its end.
 - **A session is in one forum**, the first of the list after a login, and all commands are
@@ -930,8 +931,8 @@ The cases of V0.5:
   The rows of V0.4 are of dev-V3.4 at 40bcc56, where the others came out the same.
 
   So a page is made in one go, as a wait of a tenth of a second is hardly seen.
-- **The memory** (V0.5) is nearly used up: 8300 words are left at the worst, before the marks
-  of step 7, which take 900. `test_memory` watches it.
+- **The memory** (V0.5) is short: 15400 words are left at the worst after step 3, for the code
+  of steps 4 to 7 and the marks of step 7, which take 900. `test_memory` watches it.
 - **A copy of `USERS.TXT` gives weak passwords away** (V0.4). Whoever has one can try far more passwords a second on a PC than the R6 can, so a short password can
   be found. The README must say so.
 - **The time of the hash** (V0.4) on the R6 (2026-12-14, NiceMon's dev-V3.4 at 40732bb), in ms.
