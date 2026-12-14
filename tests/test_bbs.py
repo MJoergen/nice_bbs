@@ -1191,7 +1191,7 @@ class TestSysop(Server):
     MESSAGES, LOG = 7, 17               # the rows of the titles
     KEYS = " D Delete  R Read  T Throw out  N/P Page  F Forums  U Users  L Log  Q Quit"
     USER_KEYS = " K Lock/unlock  C Password  T Throw out  N/P Page  U Messages  L Log  Q Quit"
-    FORUM_KEYS = " S Show  T Throw out  F Messages  U Users  L Log  Q Quit"
+    FORUM_KEYS = " S Show  E Name  T Throw out  F Messages  U Users  L Log  Q Quit"
     SECOND = "F02.MSG"
     LINE = r"^ \d\d:\d\d:\d\d  {}  {:15}  {}$"
 
@@ -1548,6 +1548,114 @@ class TestSysop(Server):
             self.shows(bbs, f"^ {title}", at)
         self.shows(bbs, "^" + self.KEYS, 30)
         self.no_errors(bbs)
+
+    def forum_file(self) -> str:
+        return subprocess.run(["mtype", "-i", self.card, "::NICE/BBS/FORUMS.TXT"],
+                              check=True, capture_output=True).stdout.decode("latin-1")
+
+    def test_edit_forums(self) -> None:
+        """A forum is made, renamed, hidden, and comes back, while a caller is on."""
+        bbs = self.open("@SET NCH = 2\r")
+        at = self.MESSAGES + 1
+        s = self.login(bbs)
+        bbs.type("f")
+        self.shows(bbs, "^" + self.FORUM_KEYS, 30)
+        for n in ("0", "9", "12"):
+            self.asks(bbs, f"e{n}\r", "A forum has a number from 1 to 8.")
+        self.asks(bbs, "e2", "Name of forum number: 2_")
+        self.asks(bbs, "\r", "Name of forum 2: _")
+        self.asks(bbs, " Quiz \xe6\xd8\xe5 xy\x7f\x08", "Name of forum 2:  Quiz æØå _")
+        self.assertEqual(self.ask(s, "f 2"), "There is no forum 2.\r\n")  # served meanwhile
+        self.asks(bbs, "\x1b[D\x1b[A\t!\x9b", "Name of forum 2:  Quiz æØå !_")
+        self.asks(bbs, "\r", "Forum 2 is now Quiz æØå !.")
+        self.event(bbs, "-", "sysop", "forum 2 is now Quiz æØå !")
+        self.shows(bbs, "^    2  Quiz æØå !  ", at + 4)
+        one, two = "\r\n1 The wall> ", "\r\n2 Quiz æØå !> "
+        self.ask(s, "f 2", two)
+        self.ask(s, "p", "Subject: ")
+        self.ask(s, "kept", " 1: ")
+        self.ask(s, ".", two)
+        self.asks(bbs, "e2\r", "Name of forum 2: Quiz æØå !_")
+        self.asks(bbs, "\x7f" * 11, "Name of forum 2: _")
+        self.asks(bbs, "y" * 32, f"Name of forum 2: {'y' * 30}_")
+        self.asks(bbs, "\x1b", "")       # dropped
+        self.asks(bbs, "e2\r", "Name of forum 2: Quiz æØå !_")
+        self.asks(bbs, "\r", "")         # not changed
+        self.asks(bbs, "e2\r" + "\x7f" * 11 + "Two\r", "Forum 2 is now Two.")
+        self.assertIn("kept", self.ask(s, "l", "\r\n2 Two> "))
+        self.asks(bbs, "s2\r", "")
+        self.shows(bbs, "^ MESSAGES in 2 Two", at)
+        bbs.type("f")
+        self.asks(bbs, "e2\r\x7f\x7f\x7f\r", "Hide forum 2 Two (Y/N)? _")
+        self.asks(bbs, "n", "")
+        self.asks(bbs, "e2\r\x7f\x7f\x7f\ry", "Forum 2 is hidden.")
+        self.shows(bbs, "^    2$", at + 4)
+        self.assertEqual(self.ask(s, "r 1"), "The sysop has hidden this forum. You are in The wall now.\r\n")
+        self.assertEqual(self.ask(s, "r 1"), "There is no message 1.\r\n")
+        self.asks(bbs, "e1\r" + "\x7f" * 8 + "\r", "The last forum cannot be hidden.")
+        bbs.type("f")                   # the sysop's forum was the hidden one
+        self.shows(bbs, "^ MESSAGES +0, deleted 0$", at)
+        bbs.type("f")
+        self.asks(bbs, "e2\rThree\r", "Forum 2 is now Three.")
+        self.shows(bbs, "^    2  Three +1        0  ", at + 4)
+        self.assertEqual(self.ask(s, "f 2", "\r\n2 Three> "), "Three: There is 1 message.\r\n")
+        self.ask(s, "f 1", one)
+        self.no_errors(bbs)
+        s.sendall(b"q\r\n")
+        self.rest(s)
+        s.close()
+        self.shows(bbs, "free$", 5)
+        self.stop(bbs)
+        bbs.console = ""
+        bbs.type("RUN\r")
+        self.shows(bbs, "^" + self.KEYS, 30)
+        s = self.call(bbs)
+        s.sendall(b"anna\r\n" + PASSWORD.encode() + b"\r\nf 2\r\n")
+        self.until(s, "Three: There is 1 message.\r\n\r\n2 Three> ")
+        s.sendall(b"q\r\n")
+        self.rest(s)
+        s.close()
+        self.shows(bbs, "free$", 5)
+        self.stop(bbs)
+        self.assertEqual(self.forum_file(), "2|Quiz æØå !\n2|Two\n2|\n2|Three\n")
+
+    def test_hide_while_writing(self) -> None:
+        """A post that was begun is saved, and a caller at the password gets
+        into a forum that is there."""
+        bbs = self.open('@SET NCH = 2\r@START APPEND#1, FORUM$: PRINT#1, "2|Two": DCLOSE#1\r')
+        s, other = self.call(bbs), self.call(bbs)
+        s.sendall(b"anna\r\n" + REGISTER + b"p\r\nin one\r\n")
+        self.until(s, " 1: ")
+        self.ask(other, "bo", "(Y/N)? ")
+        bbs.type("f")
+        self.asks(bbs, "e1\r" + "\x7f" * 8 + "\ry", "Forum 1 is hidden.")
+        self.ask(s, "a line", " 2: ")
+        moved = "The sysop has hidden this forum. You are in Two now.\r\n"
+        self.assertEqual(self.ask(s, "."), "Message 1 is posted.\r\n" + moved)
+        self.assertEqual(self.ask(s, "l"), "There are no messages yet. P posts one.\r\n")
+        other.sendall(REGISTER)
+        self.assertNotIn("hidden", self.until(other, "\r\n> "))
+        self.ask(other, "p", "Subject: ")
+        self.ask(other, "in two", " 1: ")
+        self.ask(other, ".")
+        self.asks(bbs, "e1\rAgain\r", "Forum 1 is now Again.")
+        self.ask(s, "f 1", "\r\n1 Again> ")
+        self.assertIn("  in one\r\n", self.ask(s, "l", "\r\n1 Again> "))
+        self.assertIn("Subject: in two\r\n", self.ask(other, "r 1", "\r\n2 Two> "))
+        self.no_errors(bbs)
+
+    def test_edit_forums_fails(self) -> None:
+        """Nothing changes then, and it works again with the card."""
+        bbs = self.open('@START A$ = FORUM$: FORUM$ = "NONE/X"\r'
+                        '@COMMAND IF C$ = "BACK" THEN FORUM$ = A$: ENDPROC\r')
+        s = self.login(bbs)
+        bbs.type("f")
+        self.asks(bbs, "e2\rTwo\r", "The card failed. The forums cannot be changed now.")
+        self.shows(bbs, "^    2$", self.MESSAGES + 4)
+        self.assertEqual(self.ask(s, "f 2"), "There is no forum 2.\r\n")
+        self.ask(s, "back")
+        self.asks(bbs, "e2\rTwo\r", "Forum 2 is now Two.")
+        self.ask(s, "f 2", "\r\n2 Two> ")
 
     def test_lock(self) -> None:
         """A locked user's call ends, and no password lets them in, also
@@ -1978,6 +2086,20 @@ class TestForums(unittest.TestCase):
         out = self.run_lines('P$ = FPRE$: FPRE$ = "NONE/"', "FM = 2: PROCHEAD(1): " + state,
                              "FM = 1: PROCHEAD(1): " + state, "FPRE$ = P$: FM = 2: PROCHEAD(1): " + state)
         self.assertRegex(out, r"state 2 1 0 1 0 .*\n(.*\n)*state 1 0 1 1 0 one\nstate 2 0 1 1 1 two\n")
+
+    def test_add(self) -> None:
+        """Behind a list with no LF at its end, and after a list that could
+        not be read, which is read again first."""
+        self.put_file(self.LIST, b"2|Two")
+        put = 'PROCPUTFORUM(3, "Three"): PRINT "put "; FAIL'
+        out = self.run_lines(put, *self.SHOW)
+        self.assertIn("\nput 0\n\n*1/The wall/0/0/1\n*2/Two/0/0/1\n*3/Three/0/0/1\nDONE", out)
+        self.assertEqual(self.get_file(self.LIST), b"2|Two\n3|Three\n")
+        out = self.run_lines(put, "BAD$ = \"\"", put, *self.SHOW,
+                             settings='@SET BAD$ = "NONE"\r@LIST F$ = DIR$(BAD$, FORUM$)\r')
+        self.assertIn("\nput 1\n", out)
+        self.assertIn("\nput 0\n\n*1/The wall/0/0/1\n*2/Two/0/0/1\n*3/Three/0/0/1\nDONE", out)
+        self.assertEqual(self.get_file(self.LIST), b"2|Two\n3|Three\n3|Three\n")
 
     def test_list_fails(self) -> None:
         """Then there is only the wall, and the sysop is told."""

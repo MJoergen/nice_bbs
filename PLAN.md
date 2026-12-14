@@ -731,7 +731,7 @@ Steps, each with its tests:
        tests of V0.1 to V0.4 pass as they are
 2. [x] `F`, the prompt with the forum's name, and posts in different forums
 3. [x] The sysop's screen: the forum in the title, the list of forums, `S`, and the log
-4. [ ] `E`: the editor of a name, and a forum that is added, renamed, or hidden while callers
+4. [x] `E`: the editor of a name, and a forum that is added, renamed, or hidden while callers
        are on
 5. [ ] `L n`, and the empty line that goes on with a list
 6. [ ] Replies: the header of version 2, `A`, and the line that tells what is answered

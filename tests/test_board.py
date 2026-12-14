@@ -129,6 +129,11 @@ class TestSysop(test_bbs.TestSysop):
     def setUp(self) -> None:
         delete_files()
 
+    def forum_file(self) -> str:
+        """As log_file."""
+        self.doCleanups()
+        return get_file(TEST_LIST).decode("latin-1")
+
     def log_file(self) -> str:
         """After the server's stop. The link to the board is closed for it."""
         self.doCleanups()
