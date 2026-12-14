@@ -132,9 +132,10 @@ or its own:
 ### Output
 
 All of it goes through `PROCSEND`. In V0.1 that is the `TCP SEND` that waits,
-as there is no other caller to hold up. V0.3 changes only its inside, to a
-queue for each session and `TCP SEND` with `K`. A session with output in its
-queue gets no new input handled, so a queue never holds more than one page.
+as there is no other caller to hold up. V0.3 changes its inside, to a queue for
+each session and `TCP SEND` with `K`, and no text that calls it. A session with
+output in its queue gets no new input handled, so a queue never holds more than
+one page. V0.3 below has the rules.
 
 `PROCSEND` also encodes to UTF-8: a code `C` from 160 is sent as
 `CHR$(192 + INT(C / 64)) + CHR$(128 + C MOD 64)`. A line of 78 characters is at
@@ -388,9 +389,68 @@ which needs accounts.
 
 ### V0.3: several callers
 
-Three sessions at once, the queue of output, and `W`, who is on. The fourth
-channel listens only while the three are taken, as any listening channel may get
-the next caller, and it says that the board is full.
+Three sessions at once, the queue of output, and `W`, who is on. A fourth caller is
+told that the board is full.
+
+With `NCH = 3` alone, V0.2 serves three callers in niceemu (tried 2026-12-14), but one
+who takes no output holds all of them, and the sysop, for up to 10 seconds.
+
+- **The queue** of a session is a row of strings, sent in order with
+  `TCP SEND#N, A$, K`. `K` is less than the length when the channel's ring of 512 bytes
+  is full, and the rest stays in the queue. `PROCSEND` only adds to the queue, and joins
+  short texts up to 255 bytes. Each visit to a channel first sends what fits.
+- **Input waits for the queue**: while it has output, the visit does not read `TCP$`. The
+  ring of the input then fills, and TCP holds the caller back. So a queue gets the
+  output of one visit at most: a page, and telnet's answers to 255 bytes of input.
+- **The end of a session** sends the queue first. `Q`, the idle limit, and the sysop's `T`
+  add their last words, and the session then takes no more input. `TCP CLOSE#N` comes when
+  the queue is empty, or after `TCLOSE` with the rest dropped. After another `TCLOSE` the
+  channel is reset, as now.
+- **A caller who hung up**, `TCPSTATE` 3, may still read. The lines that are left are
+  handled one in each visit, each after the output of the last, and then comes the close.
+  A connection that is lost, a negative state, drops its queue at once.
+- **The idle limit** counts input only, so it also ends a caller who takes no output.
+- **The full board**: channel `NCH + 1` listens only while no session's channel does, as
+  any listening channel may get the next caller. It is closed *before* a session's channel
+  listens again, so no caller is told `full` while there is room. It has no session, and
+  takes no input: it sends one line, closes, and adds a line to the log. While it does so,
+  one more caller is refused.
+- **The same name twice** is allowed until V0.4, as without a password it could as well be
+  a caller whose old connection has not ended yet.
+- **Two posts at once** are no conflict, as each body is in its channel's row of `BD$`, and
+  a message gets its number when it is written.
+- **`W`** lists the callers who have given a name, the asker too. It shows no
+  addresses, which are for the sysop only.
+- **`NCH`** may be 1 to 3, as the monitor has 4 connections. The sysop's screen needs no
+  change: two more sessions take two rows from the log.
+
+A draft of `W`, whose states are those of the sysop's screen, and of a full board:
+
+```
+> w
+Name              Since     Idle   State
+ANNA              14:02:11  3:05   writing
+SØREN             14:29:41  0:00   menu
+
+$ telnet 192.168.1.64 2323
+(...)
+The board is full, with 3 callers. Please try again later.
+Connection closed by foreign host.
+```
+
+Steps, each with its tests:
+
+1. [ ] `NCH = 3`: tests with several callers at once, at the prompts and on the sysop's
+       screen
+2. [ ] The queue of output, with a caller who takes none, and the end of a session that
+       sends its queue first
+3. [ ] The fourth channel, which says that the board is full
+4. [ ] `W`, and its line in the help
+5. [ ] A run on the R6 with three callers, the times of a round of the main loop, and the
+       README
+
+Not in it: accounts, chat, and limits for each address, so one PC can still take all
+three sessions.
 
 ### V0.4: accounts
 
@@ -481,6 +541,26 @@ The cases of V0.2:
 - `D`, `R`, and `T` with a number that is not there, and `N` answered to the question
 - The log file after a stop, and with no card
 
+The cases of V0.3:
+
+- Three callers who list, read, and post in turn, and two who write a post at the same
+  time: each gets only its own output, and each message its own number and text
+- A letter in UTF-8 and an option of telnet split over two segments, with another caller's
+  input between them
+- A caller whose window is 0 in the middle of a page, a `Script`: the others and the
+  sysop's keys are served meanwhile, and the page is complete once the window opens
+- That caller with the window never opened: the idle limit, `T`, and then the next caller
+  on that channel, who gets nothing of the old queue
+- Many commands in one segment, also with a FIN behind them: every answer, in order
+- 255 bytes of `DO TIMING-MARK`: every answer, and no error
+- `Q` behind a long page: the page and the goodbye arrive before the close
+- A fourth caller, who is told that the board is full, and gets in after one has left;
+  and 50 callers one after another with two others on, none of whom is told so
+- `T 2` and the idle limit, which end one caller and leave the others on
+- `W` with one, two, and three callers, one of them with no name yet
+- The sysop's screen with three callers, its `Q`, which counts them, and the tests of
+  V0.1 and V0.2 with `NCH = 1`
+
 ## Risks and open questions
 
 - **The card holds the network up.** No connection moves during a statement of
@@ -500,6 +580,9 @@ The cases of V0.2:
   and in two runs 6 and 19 ms at 1 MB, and 16 and 18 ms at 10 MB.
 - **The sysop's screen** (V0.2) holds the loop up for 35 ms on the R6 when all of it is
   drawn, 0.7 ms for the sessions each second, and 0.04 ms when there is nothing to draw.
+- **A round of the main loop** (V0.3) visits three callers, and a page that one of them
+  asks for holds up the others while BASIC encodes it: 56 to 93 ms, as below. Step 5
+  measures it. If a round takes too long, a page is made in parts.
 - **Messages in a forum** (V0.5): how many, which follows from those times.
 - **Guests** (V0.4): whether one may read without an account.
 - **The time of UTF-8** (V0.1): `PROCSEND` visits each character in BASIC. A page
