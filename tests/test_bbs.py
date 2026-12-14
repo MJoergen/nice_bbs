@@ -66,6 +66,30 @@ class Gone(Script):
         return c.received != BANNER
 
 
+class Stuck(Script):
+    """A peer that sends lines at once, and whose window is 0 from when it
+    got the text mark until open."""
+
+    window = 1024
+
+    def __init__(self, lines: bytes, mark: bytes) -> None:
+        self.lines, self.mark = lines, mark
+
+    def on_open(self, c: Conn) -> None:
+        c.send(self.lines)
+
+    def on_data(self, c: Conn, data: bytes) -> None:
+        if self.mark and self.mark in c.received:
+            c.window = 0
+            c.ack_now()
+
+    def open(self, bbs: Bbs, c: Conn) -> None:
+        with bbs.peer.lock:
+            self.mark = b""
+            c.window = 8192
+            c.ack_now()
+
+
 class Server(unittest.TestCase):
     """Starts the BBS, and calls it."""
 
@@ -250,6 +274,12 @@ class TestBbs(Server):
             self.check(s, b"call %d\r\n" % k, b"call %d\r\n" % k)
             s.close()
             self.assertTrue(bbs.wait("hung up$", count=k), bbs.console)
+
+    def test_many_answers(self) -> None:
+        """Each TIMING-MARK of a full read has its answer."""
+        s = self.call(self.start())
+        s.sendall(b"\xff\xfd\x06" * 400 + b"x\r\n")
+        self.assertEqual(get(s, 1203), b"\xff\xfc\x06" * 400 + b"x\r\n")
 
     def test_half_close(self) -> None:
         """What came before the caller's FIN is answered, and then the BBS closes."""
@@ -509,6 +539,19 @@ class TestCallers(Server):
             self.assertIn("text 2", self.ask(s, "r 2"))
         self.assertNotRegex(bbs.console, r" in \d+$")
 
+    def test_pages_then_hang_up(self) -> None:
+        """Many commands in one segment, the FIN behind them: every answer,
+        in order, while another caller is served."""
+        bbs = self.start()
+        a, b = self.login(bbs), self.login(bbs, "bo")
+        self.post(a, "long", *["x" * 78] * 10)
+        page = self.ask(b, "r 1")
+        a.sendall(b"r 1\r\nr 99\r\n" * 10)
+        a.shutdown(socket.SHUT_WR)
+        self.assertEqual(self.ask(b, "r 1"), page)
+        self.assertEqual(self.rest(a), (page + "\r\n> There is no message 99.\r\n\r\n> ") * 10)
+        self.assertTrue(bbs.wait("hung up$"), bbs.console)
+
     def test_posts_at_once(self) -> None:
         """Their lines come in turn, and the first to end its post has the
         lower number."""
@@ -556,6 +599,85 @@ class TestCallers(Server):
         for s in (callers[0], callers[2]):
             self.ask(s, "")
         self.assertEqual(len(re.findall("logged off$", bbs.console, re.M)), 1, bbs.console)
+
+
+class TestQueue(Server):
+    """The queue of the output, with a caller who takes none for a while."""
+
+    BODY = [f"{k:2} ".ljust(78, "x") for k in range(1, 20)]
+    PAGE = "Subject: long\r\n\r\n" + "".join(line + "\r\n" for line in BODY)
+
+    def posted(self, settings: str = "") -> Bbs:
+        """With a long message 1 of ANNA, who has left again."""
+        bbs = self.start(LOAD + settings + "RUN\r")
+        s = self.login(bbs)
+        self.post(s, "long", *self.BODY)
+        s.sendall(b"q\r\n")
+        self.rest(s)
+        s.close()
+        self.assertTrue(bbs.wait("quit$"), bbs.console)
+        return bbs
+
+    def stuck(self, bbs: Bbs, lines: bytes) -> "tuple[Stuck, Conn]":
+        script = Stuck(lines, b"Subject: long")
+        c = bbs.connect(script)
+        self.assertTrue(bbs.wait("read message 1$"), bbs.console)
+        time.sleep(0.5)                 # the ring and the window are full
+        self.assertEqual(c.window, 0)
+        return script, c
+
+    def got(self, c: Conn, pattern: str) -> str:
+        """What the caller has, once it matches."""
+        end = time.monotonic() + 10
+        while not re.search(pattern, c.received.decode("latin-1")):
+            self.assertLess(time.monotonic(), end, c.received)
+            time.sleep(0.02)
+        return c.received.decode("latin-1")
+
+    def test_stuck(self) -> None:
+        """The others are served meanwhile, and later the page is whole."""
+        bbs = self.posted()
+        script, c = self.stuck(bbs, b"bo\r\nr 1\r\nr 99\r\n")
+        s = self.login(bbs, "carl")
+        start = time.monotonic()
+        for _ in range(5):
+            self.assertIn(self.PAGE, self.ask(s, "r 1"))
+        self.assertLess(time.monotonic() - start, 5)
+        self.assertNotIn(self.BODY[-1], c.received.decode("latin-1"))
+        script.open(bbs, c)
+        self.assertIn(self.PAGE + "\r\n> There is no message 99.\r\n", self.got(c, "99\\.\r\n\r\n> $"))
+
+    def test_stuck_for_good(self) -> None:
+        """The idle limit ends it, and the next caller gets none of its queue."""
+        bbs = self.posted(ONE + "130 TCLOSE = 1E6\r198 IDLE = 0.04\r")
+        _, c = self.stuck(bbs, b"bo\r\nr 1\r\n")
+        self.assertTrue(bbs.wait("logged off$"), bbs.console)
+        self.assertTrue(bbs.wait("gone, reset$"), bbs.console)
+        self.assertNotIn("Goodbye", c.received.decode("latin-1"))
+        s = self.login(bbs)
+        self.assertEqual(self.ask(s, "r 99"), "There is no message 99.\r\n")
+
+    def test_last_words(self) -> None:
+        """They come after the page, when the caller takes it in time."""
+        bbs = self.posted("130 TCLOSE = 1E7\r")
+        script, c = self.stuck(bbs, b"bo\r\nr 1\r\nq\r\n")
+        script.open(bbs, c)
+        text = self.got(c, "Goodbye, BO\\.\r\n$")
+        self.assertIn(self.PAGE + "\r\n> Goodbye", text)
+        end = time.monotonic() + 3
+        while not c.got_fin and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertTrue(c.got_fin)
+
+    def test_lost(self) -> None:
+        """A reset in the middle of a page, and what the caller sent last."""
+        bbs = self.posted(ONE)
+        _, c = self.stuck(bbs, b"bo\r\nr 1\r\np\r\nlast\r\ntext\r\n.\r\n")
+        with bbs.peer.lock:
+            c.rst()
+        self.assertTrue(bbs.wait("posted message 2$"), bbs.console)
+        self.assertTrue(bbs.wait("lost, error 54$"), bbs.console)
+        self.assertEqual(self.ask(self.login(bbs), "r 99"), "There is no message 99.\r\n")
 
 
 class TestSysop(Server):
@@ -756,6 +878,26 @@ class TestSysop(Server):
         self.assertEqual(self.post(a, "still here"), "Message 1 is posted.\r\n")
         self.asks(bbs, "q", "Callers are on: 2. Stop the server (Y/N)? _")
         self.asks(bbs, "n", "")
+        self.no_errors(bbs)
+
+    def test_throw_out_stuck(self) -> None:
+        """A caller who takes no output is leaving up to TCLOSE."""
+        bbs = self.open("130 TCLOSE = 3E6\r")
+        s = self.login(bbs)
+        self.post(s, "long", *["x" * 78] * 19)
+        s.sendall(b"q\r\n")
+        self.rest(s)
+        s.close()
+        self.shows(bbs, "^ 1  free$", 5)
+        time.sleep(0.5)
+        bbs.connect(Stuck(b"bo\r\nr 1\r\n", b"Subject: long"))
+        self.event(bbs, "1", bbs.caller, "read message 1")
+        bbs.type("t1\r")
+        self.shows(bbs, "^ 1  leaving    BO ", 5)
+        self.asks(bbs, "t1\r", "The caller on channel 1 is leaving already.")
+        self.shows(bbs, "^ 1  free$", 5)
+        self.event(bbs, "1", bbs.caller, "gone, reset")
+        self.login(bbs, "carl")
         self.no_errors(bbs)
 
     def test_delete(self) -> None:

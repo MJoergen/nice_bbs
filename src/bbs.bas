@@ -28,12 +28,18 @@
  200 REM UP: 1 while the channel has a caller. AD$: the caller's address.
  210 REM TC: when the close began. TL: when the last input came.
  212 REM SI$: when the caller came, or gave a name. LA$: the last command.
+ 214 REM TE: when the session ended, whose queue is still sent.
  220 DIM UP(NCH), AD$(NCH), TC(NCH), TL(NCH)
  221 DIM SI$(NCH), LA$(NCH)
+ 222 DIM TE(NCH)
  230 REM The input. IB$: bytes not looked at yet. LN$: the line so far.
  240 REM CR: 1 after a CR. TN: the state of the telnet filter. UL, UB: the
  250 REM bytes of a letter in UTF-8 still to come, and what its last one adds.
  260 DIM IB$(NCH), LN$(NCH), CR(NCH), TN(NCH), UL(NCH), UB(NCH)
+ 261 REM The output: row N of OQ$ is the queue, sent up to OH, filled up to OT.
+ 262 REM It holds one visit's: a page, telnet's answers, and the last words.
+ 263 OMAX = LISTN + BMAX + 10
+ 264 DIM OQ$(NCH, OMAX), OH(NCH), OT(NCH)
  270 REM The wall. MP%: the offset of each message in the file plus 1, or 0,
  272 REM and negative for a deleted one.
  275 REM BN, BD$: the lines of a body, which channel N writes or reads, and in
@@ -154,6 +160,7 @@
 1370 DEF PROCTHROW(N)
 1375  IF N < 1 OR N > NCH THEN KT$ = "There is no channel " + STR$(N) + ".": ENDPROC
 1380  IF UP(N) = 0 THEN KT$ = "There is no caller on channel " + STR$(N) + ".": ENDPROC
+1382  IF ST(N) = 0 THEN KT$ = "The caller on channel " + STR$(N) + " is leaving already.": ENDPROC
 1385  PROCTHROWOUT(N)
 1390 ENDPROC
 1395 REM The messages' rows start at message PG, or at the latest when PG is 0,
@@ -244,7 +251,7 @@
 1820   S$ = " " + FNPAD$(STR$(I), 3)
 1825   IF UP(I) THEN
 1830    K = K + 1: D = INT((TI - TL(I)) / 1000000)
-1835    S$ = S$ + FNPAD$(MID$("name   menu   writingwriting", 7 * ST(I) - 6, 7), 11) + FNPAD$(NA$(I), 17) + FNPAD$(AD$(I), 17)
+1835    S$ = S$ + FNPAD$(MID$("leavingname   menu   writingwriting", 7 * ST(I) + 1, 7), 11) + FNPAD$(NA$(I), 17) + FNPAD$(AD$(I), 17)
 1840    S$ = S$ + FNPAD$(SI$(I), 10) + FNPAD$(STR$(D DIV 60) + ":" + RIGHT$("0" + STR$(D MOD 60), 2), 7) + LEFT$(LA$(I), 13)
 1845   ELSE
 1850    S$ = S$ + "free"
@@ -301,15 +308,31 @@
 2090  IF S > 0 AND UP(N) = 0 THEN PROCOPEN(N)
 2100  REM A handshake or a close that failed had no caller
 2110  IF UP(N) = 0 THEN PROCCLOSE(N): ENDPROC
-2120  PROCINPUT(N)
-2122  IF ST(N) = 0 THEN PROCCLOSE(N): ENDPROC
-2130  IF S = 2 THEN PROCIDLE(N): ENDPROC
-2140  REM The peer closed, and no more bytes come: the rest, then the close
-2150  DO WHILE GOT AND ST(N) > 0: PROCINPUT(N): LOOP
-2155  IF ST(N) = 0 THEN PROCCLOSE(N): ENDPROC
-2160  IF S = 3 THEN PROCLOG(N, "hung up") ELSE PROCLOG(N, "lost, error " + STR$(-S))
-2170  PROCCLOSE(N)
+2115  IF S < 0 THEN PROCLOST(N, S): ENDPROC
+2120  PROCFLUSH(N)
+2122  REM A caller who does not take the last words loses them
+2125  IF ST(N) = 0 THEN
+2130   IF OT(N) = 0 OR TI - TE(N) > TCLOSE THEN PROCCLOSE(N)
+2135  ENDPROC
+2140 ENDIF
+2145 REM Input waits until the output is sent, so the queue stays short
+2150 GOT = 0
+2155 IF OT(N) = 0 THEN PROCINPUT(N)
+2160 IF ST(N) = 0 OR GOT THEN ENDPROC
+2165 REM The peer closed, and no more bytes come, but it may still read
+2170 IF S = 3 AND OT(N) = 0 THEN PROCLOG(N, "hung up"): PROCCLOSE(N): ENDPROC
+2175 PROCIDLE(N)
 2180 ENDPROC
+2182 REM The connection is lost: the lines that came still count, as a post may
+2183 REM end in one, and nobody gets the answers
+2184 DEF PROCLOST(N, S)
+2186  DO
+2188   OH(N) = 0: OT(N) = 0: GOT = 0
+2190   IF ST(N) > 0 THEN PROCINPUT(N)
+2192  LOOP WHILE GOT
+2194  IF ST(N) > 0 THEN PROCLOG(N, "lost, error " + STR$(-S))
+2196  PROCCLOSE(N)
+2198 ENDPROC
 2200 DEF PROCLISTEN(N)
 2210  UP(N) = 0
 2220  TCP LISTEN#N, PORT
@@ -322,9 +345,13 @@
 2340  PROCBANNER(N)
 2350 ENDPROC
 2400 DEF PROCCLOSE(N)
-2410  UP(N) = 0: TC(N) = TI: RS = 1
+2410  UP(N) = 0: TC(N) = TI: RS = 1: OH(N) = 0: OT(N) = 0
 2420  TCP CLOSE#N
 2430 ENDPROC
+2440 REM The session is over, and the channel closes when the queue is sent
+2450 DEF PROCEND(N)
+2460  ST(N) = 0: TE(N) = TI: RS = 1
+2470 ENDPROC
 2500 REM A peer that vanished would hold the channel for 2 minutes
 2510 DEF PROCCLOSING(N)
 2520  IF TI - TC(N) < TCLOSE THEN ENDPROC
@@ -333,19 +360,18 @@
 2550 ENDPROC
 2600 REM An idle caller holds a channel that another one may want
 2610 DEF PROCIDLE(N)
-2620  IF GOT THEN TL(N) = TI: ENDPROC
-2630  IF TI - TL(N) < IDLE * 60000000 THEN ENDPROC
+2620  IF TI - TL(N) < IDLE * 60000000 THEN ENDPROC
 2640  PROCSEND(N, NL$ + "You were idle for too long. Goodbye." + NL$)
 2650  PROCLOG(N, "idle for " + STR$(IDLE) + " minutes, logged off")
-2660  PROCCLOSE(N)
+2660  PROCEND(N)
 2670 ENDPROC
 2700 REM For the sysop
 2710 DEF PROCTHROWOUT(N)
 2720  PROCSEND(N, NL$ + "The sysop has ended your call. Goodbye." + NL$)
 2730  PROCLOG(N, "thrown out by the sysop")
-2740  PROCCLOSE(N)
+2740  PROCEND(N)
 2750 ENDPROC
-3000 REM The session. A routine that ends it sets ST to 0, and the connections'
+3000 REM The session. A routine that ends it calls PROCEND, and the connections'
 3005 REM layer closes it. GNU telnet drops a byte of a typed letter until it
 3008 REM has DO BINARY.
 3010 DEF PROCBANNER(N)
@@ -359,6 +385,7 @@
 3110 DEF PROCINPUT(N)
 3120  LOCAL A$
 3130  PROCREAD(N)
+3135  IF GOT THEN TL(N) = TI
 3140  IF WHOLE = 0 THEN ENDPROC
 3150  A$ = LN$(N): LN$(N) = ""
 3160  PROCLINE(N, A$)
@@ -432,7 +459,7 @@
 4200 DEF PROCQUIT(N)
 4210  PROCSEND(N, "Goodbye, " + NA$(N) + "." + NL$)
 4220  PROCLOG(N, "quit")
-4230  ST(N) = 0
+4230  PROCEND(N)
 4240 ENDPROC
 4300 REM The latest messages, the last first, in rows of up to 79 characters
 4310 DEF PROCLIST(N)
@@ -568,6 +595,24 @@
 6810 IF C < 32 OR C > 127 AND C < 160 THEN ENDPROC
 6820 IF LEN(LN$(N)) < LMAX THEN LN$(N) = LN$(N) + CHR$(C)
 6830 ENDPROC
+6840 REM Adds the bytes of B$ to the queue, joined to its last string if they fit
+6845 DEF PROCRAW(N, B$)
+6850  IF OT(N) > OH(N) THEN
+6855   IF LEN(OQ$(N, OT(N))) + LEN(B$) < 256 THEN OQ$(N, OT(N)) = OQ$(N, OT(N)) + B$: ENDPROC
+6860  ENDIF
+6865  OT(N) = OT(N) + 1: OQ$(N, OT(N)) = B$
+6870 ENDPROC
+6872 REM Sends what the channel takes now. The queue is empty when OT is 0.
+6874 DEF PROCFLUSH(N)
+6876  LOCAL A$, K
+6878  DO WHILE OH(N) < OT(N)
+6880   A$ = OQ$(N, OH(N) + 1)
+6882   TCP SEND#N, A$, K
+6884   IF K < LEN(A$) THEN OQ$(N, OH(N) + 1) = MID$(A$, K + 1): ENDPROC
+6886   OH(N) = OH(N) + 1
+6888  LOOP
+6890  OH(N) = 0: OT(N) = 0
+6892 ENDPROC
 6900 REM Sends A$ in UTF-8, in parts that fit in a string with 2 bytes a letter
 6910 DEF PROCSEND(N, A$)
 6920  LOCAL B$, C, I, P
@@ -580,10 +625,6 @@
 6985  NEXT I
 6988  PROCRAW(N, B$ + MID$(A$, P))
 6990 ENDPROC
-6992 REM Sends the bytes of B$ as they are
-6994 DEF PROCRAW(N, B$)
-6996  TCP SEND#N, B$
-6998 ENDPROC
 7000 REM The store. FAIL is 1 after a procedure that the card did not let end.
 7005 REM Reads the headers of the wall into MP%. MTOP: the highest number,
 7006 REM MDEL: the deleted ones

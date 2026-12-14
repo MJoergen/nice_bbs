@@ -95,6 +95,7 @@ class TestCallers(test_bbs.TestCallers):
 class TestSysop(test_bbs.TestSysop):
     FILE = TEST_LOG
     test_no_card = None                 # type: ignore[assignment]
+    test_throw_out_stuck = None         # type: ignore[assignment]
     boot = TestBbs.boot                 # type: ignore[assignment]
 
     def setUp(self) -> None:

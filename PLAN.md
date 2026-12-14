@@ -96,8 +96,9 @@ or its own:
 |---|---|
 | 0 | `TCP LISTEN#N` |
 | 5, or 1 | Nothing: no caller yet, or one whose handshake is not done |
-| 2 | The first time, a new session and the banner; then its input |
-| 3, or negative | Takes the input that is left, and `TCP CLOSE#N` |
+| 2 | The first time, a new session and the banner; then its queue of output, and its input when that is empty |
+| 3 | The same, and `TCP CLOSE#N` when no input and no output is left |
+| Negative | Takes the input that is left, and `TCP CLOSE#N` |
 | 4 | Waits. A peer that vanished can hold this state for 2 minutes, so after a few seconds `TCP CLOSE#N, 1` |
 
 ### Input
@@ -131,11 +132,10 @@ or its own:
 
 ### Output
 
-All of it goes through `PROCSEND`. In V0.1 that is the `TCP SEND` that waits,
-as there is no other caller to hold up. V0.3 changes its inside, to a queue for
-each session and `TCP SEND` with `K`, and no text that calls it. A session with
-output in its queue gets no new input handled, so a queue never holds more than
-one page. V0.3 below has the rules.
+All of it goes through `PROCSEND`, which adds to a queue of the session.
+`PROCFLUSH` sends from it with `TCP SEND` and `K`, which never waits. A session
+with output in its queue gets no new input handled, so a queue never holds much
+more than one page. V0.3 below has the rules.
 
 `PROCSEND` also encodes to UTF-8: a code `C` from 160 is sent as
 `CHR$(192 + INT(C / 64)) + CHR$(128 + C MOD 64)`. A line of 78 characters is at
@@ -408,7 +408,9 @@ who takes no output holds all of them, and the sysop, for up to 10 seconds.
   channel is reset, as now.
 - **A caller who hung up**, `TCPSTATE` 3, may still read. The lines that are left are
   handled one in each visit, each after the output of the last, and then comes the close.
-  A connection that is lost, a negative state, drops its queue at once.
+  A connection that is lost, a negative state, drops its queue at once, but its last
+  lines are still handled, as one of them may end a post.
+- **The sysop's screen** shows `leaving` for a session that is over and still has a queue.
 - **The idle limit** counts input only, so it also ends a caller who takes no output.
 - **The full board**: channel `NCH + 1` listens only while no session's channel does, as
   any listening channel may get the next caller. It is closed *before* a session's channel
@@ -442,7 +444,7 @@ Steps, each with its tests:
 
 1. [x] `NCH = 3`: tests with several callers at once, at the prompts and on the sysop's
        screen
-2. [ ] The queue of output, with a caller who takes none, and the end of a session that
+2. [x] The queue of output, with a caller who takes none, and the end of a session that
        sends its queue first
 3. [ ] The fourth channel, which says that the board is full
 4. [ ] `W`, and its line in the help
