@@ -1127,6 +1127,7 @@ class TestStore(unittest.TestCase):
         return Bbs(self.card if card else "", keys=keys)
 
     def put(self, data: bytes, name: str = "NICE/BBS/WALL.MSG") -> None:
+        """A file of the card. test_board.py has the board's."""
         path = os.path.join(self.tmp, "file")
         with open(path, "wb") as f:
             f.write(data)
@@ -1275,6 +1276,128 @@ class TestStore(unittest.TestCase):
         self.assertIn("The messages cannot be read\nPort 2323", out)
         self.assertIn("posted 0 1\n", out)
         self.assertIn("read 0 1\n", out)
+
+
+class TestUsers(unittest.TestCase):
+    """The users' store alone, called as the store is."""
+
+    setUp = TestStore.setUp
+    boot = TestStore.boot
+    run_lines = TestStore.run_lines
+    put = TestStore.put
+    FILE = "USERS.TXT"
+    SALT, HASH = "A" * 32, "9" * 64
+    SHOW = ('PRINT "users "; UCNT; " "; UOK',
+            'IF UCNT > 0 THEN FOR K = 1 TO UCNT: PRINT "#"; UN$(K); "/"; UD$(K); "/"; UF$(K); "/"; UI(K); "/"; '
+            'US$(K); "/"; UH$(K): NEXT K')
+
+    def put_users(self, data: bytes) -> None:
+        self.put(data, "NICE/BBS/USERS.TXT")
+
+    def users(self) -> bytes:
+        return subprocess.run(["mtype", "-i", self.card, "::NICE/BBS/USERS.TXT"],
+                              check=True, capture_output=True).stdout
+
+    def record(self, name: str, state: str = "U", count: int = 300, salt: str = SALT, digest: str = HASH) -> bytes:
+        return f"@1|{name}|2026-12-20 14:02:11|{state}|{count}|{salt}|{digest}\n".encode("latin-1")
+
+    def shown(self, name: str, state: str = "U", count: int = 300) -> str:
+        return f"#{name}/2026-12-20 14:02:11/{state}/{count}/{self.SALT}/{self.HASH}\n"
+
+    def write(self, name: str, state: str = "U", count: int = 300) -> str:
+        return (f'PROCPUTUSER("{name}", "2026-12-20 14:02:11", "{state}", {count}, STRING$(32, "A"), STRING$(64, "9")): '
+                'PRINT "put "; UNO; " "; FAIL')
+
+    def test_write_and_read(self) -> None:
+        """New users, and a change, whose last record counts, after a restart too."""
+        out = self.run_lines('IF FNUSER("") THEN PRINT "a user in an empty list"',
+                             self.SHOW[0], self.write("ANNA"), self.write("BO"), self.write("ANNA", "L", 5),
+                             *self.SHOW, 'PRINT "found "; FNUSER("ANNA"); FNUSER("BO"); FNUSER("ANN"); FNUSER("")')
+        after = "users 2 1\n" + self.shown("ANNA", "L", 5) + self.shown("BO")
+        self.assertIn("server\nusers 0 1\nput 1 0\nput 2 0\nput 1 0\n" + after + "found 1200\n", out)
+        self.assertEqual(self.users(), self.record("ANNA") + self.record("BO") + self.record("ANNA", "L", 5))
+        out = self.run_lines(*self.SHOW)
+        self.assertIn(after, out)
+        self.assertNotIn(" in ", out)
+
+    def test_danish(self) -> None:
+        self.put_users(self.record("SØREN Å"))
+        out = self.run_lines('A$ = "S" + CHR$(216) + "REN " + CHR$(197)', "PRINT FNUSER(A$); UCNT",
+                             'PROCPUTUSER(A$, "", "U", 1, US$(1), UH$(1)): PRINT UNO; UCNT')
+        self.assertIn("\n11\n11\n", out)
+        self.assertEqual(self.users().count(b"|S\xd8REN \xc5|"), 2)
+
+    def test_damaged(self) -> None:
+        """A bad line is skipped and told, and what comes after it counts."""
+        bo = self.record("BO")
+        for name, line in (("no record", b"junk\n"), ("empty", b"\n"), ("no name", self.record("")),
+                           ("state", self.record("ANNA", "X")), ("no iterations", self.record("ANNA", count=0)),
+                           ("short salt", self.record("ANNA", salt=self.SALT[1:])),
+                           ("short hash", self.record("ANNA", digest=self.HASH[1:])),
+                           ("no hex", self.record("ANNA", digest="G" + self.HASH[1:])),
+                           ("a blank", self.record("ANNA", digest=self.HASH[:-1] + " ")),
+                           ("long", b"@1|" + b"x" * 400 + b"\n")):
+            with self.subTest(name):
+                self.put_users(line + bo)
+                out = self.run_lines(*self.SHOW)
+                self.assertIn(f"{self.FILE} is damaged in line 1\n", out)
+                self.assertIn("users 1 1\n" + self.shown("BO"), out)
+                self.assertNotRegex(out, r" in \d+\n")
+
+    def test_no_line_end(self) -> None:
+        """A whole record counts, and a cut one does not; the next one starts a line."""
+        for cut, left in ((1, 1), (2, 0)):
+            with self.subTest(cut):
+                data = self.record("ANNA")[:-cut]
+                self.put_users(data)
+                out = self.run_lines('PRINT "users "; UCNT; " "; UOK', self.write("BO"))
+                self.assertIn(f"users {left} 1\nput {left + 1} 0\n", out)
+                self.assertEqual(self.users(), data + b"\n" + self.record("BO"))
+
+    def test_cr_lf(self) -> None:
+        """An editor on a PC may leave them."""
+        self.put_users(self.record("ANNA").replace(b"\n", b"\r\n") + self.record("BO"))
+        out = self.run_lines(*self.SHOW)
+        self.assertIn("users 2 1\n" + self.shown("ANNA") + self.shown("BO"), out)
+        self.assertNotIn("damaged", out)
+
+    def test_full(self) -> None:
+        """No more than UMAX, but a change is still taken."""
+        self.put_users(b"".join(self.record(f"USER {k}") for k in range(100)))
+        out = self.run_lines(self.SHOW[0], self.write("ANNA"), self.write("USER 99", "L"), "PRINT UF$(100)")
+        self.assertIn(f"users 100 1\n{self.FILE} is full\nput 0 1\nput 100 0\nL\n", out)
+        self.put_users(b"".join(self.record(f"USER {k}") for k in range(102)))
+        out = self.run_lines(self.SHOW[0])
+        self.assertIn(f"{self.FILE} has more than 100 users\n", out)
+        self.assertIn("users 100 1\n", out)
+
+    def test_fails(self) -> None:
+        """A file that cannot be read, or is gone, is not an empty one, and
+        the users are there again when it is back."""
+        back = f'USER$ = "{self.FILE}"'
+        out = self.run_lines(self.write("ANNA"), 'USER$ = "NONE/X"', self.write("BO"), self.write("BO"), back,
+                             'UOK = 0: USER$ = "GONE.TXT"', self.write("BO"), back, self.write("BO"), *self.SHOW)
+        self.assertEqual(re.findall("^put .*", out, re.M), ["put 1 0", "put 0 1", "put 0 1", "put 0 1", "put 2 0"])
+        self.assertIn("\nThe users cannot be read\n", out)
+        self.assertIn("users 2 1\n" + self.shown("ANNA") + self.shown("BO"), out)
+        self.assertEqual(self.users(), self.record("ANNA") + self.record("BO"))
+
+    def test_no_card(self) -> None:
+        with open(SOURCE, encoding="ascii") as f:
+            load = 'IP "10.0.0.9"\r' + f.read().replace("\n", "\r") + "199 SCRN = 0\r"
+        out = self.run_lines(self.SHOW[0], self.write("ANNA"), self.SHOW[0], load=load)
+        self.assertIn("\nThe users cannot be read\n", out)
+        self.assertIn("users 0 0\n", out)
+        self.assertIn("put 0 1\nusers 0 0\n", out)
+
+    def test_salt(self) -> None:
+        """Of the random word, and of RND where the word reads 0."""
+        for settings in ("", "8984 X = 0\r"):
+            with self.subTest(settings):
+                out = self.run_lines(*['PRINT "salt "; FNSALT$'] * 3, settings=settings)
+                salts = re.findall("^salt ([0-9A-F]{32})$", out, re.M)
+                self.assertEqual(len(set(salts)), 3, out)
+                self.assertEqual(len({salt[k:k + 8] for salt in salts for k in range(0, 32, 8)}), 12, out)
 
 
 class TestHash(unittest.TestCase):

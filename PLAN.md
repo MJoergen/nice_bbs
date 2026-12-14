@@ -518,7 +518,8 @@ date of the registration, the state, the iterations, the salt, and the hash, bot
   record.
 - **A file that cannot be read is not an empty one.** Then no one can log in or register, and
   callers are told so, as otherwise a missing card would let anyone take a name. Only where
-  the folder can be read and has no such file does the board start with no users.
+  the folder can be read and has no such file does the board start with no users. If the
+  file is gone after users were read from it, it counts as one that cannot be read.
 - **100 users** are read into arrays at the start, `UMAX`. After that, no one can register.
 
 **The sysop** gets the key `U`, which shows the users in place of the messages, `N` and `P`
@@ -564,7 +565,7 @@ Steps, each with its tests:
 1. [x] The hash: SHA-256, HMAC, and PBKDF2, against known values and Python's `hashlib`, with
        and without `COMPILE`, in slices, and its times on the R6, which give `ITER`. If it is
        too slow without `COMPILE`, V0.4 needs V3.4
-2. [ ] The users' store: the scan, a search by name, a new record, and the salt
+2. [x] The users' store: the scan, a search by name, a new record, and the salt
 3. [ ] Register and log in, with no echo, the hash in slices, the wrong passwords, and a user
        who is on already
 4. [ ] `C`, the change of a password

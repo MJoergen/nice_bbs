@@ -5,8 +5,8 @@ Usage: tests/test_board.py HOST
 
 HOST is the board's IP address. What runs on the board is stopped, and
 src/bbs.bas is copied to NICE/BBS on its card, as "make put" does. The
-messages are in TEST.MSG and the log in TEST.LOG there, which are deleted
-at the end. Left out are the tests of a peer that vanishes, of a full card,
+messages are in TEST.MSG there, the log in TEST.LOG, and the users in
+TEST.USR, which are deleted at the end. Left out are the tests of a peer that vanishes, of a full card,
 and of no card. The tests of the times print them.
 """
 
@@ -22,13 +22,13 @@ import test_bbs
 from test_bbs import LOAD, SOURCE
 
 # test_bbs has put tools/ in the path
-from board import TEST, TEST_LOG, Board, sd
+from board import TEST, TEST_LOG, TEST_USERS, Board, sd
 
 HOST = ""
 
 
 def delete_files() -> None:
-    for name in (TEST, TEST_LOG):
+    for name in (TEST, TEST_LOG, TEST_USERS):
         sd(HOST, "del", "BBS/" + name)  # it may not be there
         if name.encode() in sd(HOST, "ls", "BBS").stdout:
             raise RuntimeError(f"{name} is still on the card")
@@ -204,6 +204,19 @@ class TestStore(test_bbs.TestStore):
             assert times, out
             print("\n%d messages: scan %s, a header %s, a message %s, a post %s ms"
                   % (count, *times.groups()), end="", flush=True)
+
+
+class TestUsers(test_bbs.TestUsers):
+    FILE = TEST_USERS
+    test_no_card = None                 # type: ignore[assignment]
+    setUp = TestStore.setUp
+    boot = TestStore.boot               # type: ignore[assignment]
+
+    def put_users(self, data: bytes) -> None:
+        put_file(TEST_USERS, data)
+
+    def users(self) -> bytes:
+        return get_file(TEST_USERS)
 
 
 class TestHash(test_bbs.TestHash):

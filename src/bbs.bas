@@ -18,7 +18,9 @@
  184 MROWS = 6
  185 REM The wall's file, the highest number of a message, and the most lines
  186 REM of a body
+ 187 REM The users' file, and the most users
  188 REM The log file, or "" for none
+ 189 USER$ = "USERS.TXT": UMAX = 100
  190 WALL$ = "WALL.MSG": NMAX = 5000: BMAX = 20
  191 LOGF$ = "BBS.LOG"
  192 REM The iterations of a password's hash, the characters of a name, and
@@ -51,6 +53,9 @@
  272 REM and negative for a deleted one.
  275 REM BN, BD$: the lines of a body, which channel N writes or reads, and in
  276 REM row 0 the sysop
+ 277 REM The users: the name, the date of the registration, U or L for a locked
+ 278 REM one, and the hash's iterations and salt, and the hash
+ 279 DIM UN$(UMAX), UD$(UMAX), UF$(UMAX), UI(UMAX), US$(UMAX), UH$(UMAX): UCNT = 0
  280 DIM MP%(NMAX), BN(NCH), BD$(NCH, BMAX), HF$(5)
  282 REM The sessions. ST: what a line is, 1 the name, 2 a command, 3 a subject,
  284 REM 4 a line of a body, 0 nothing, as the session is over. NA$: the name.
@@ -70,7 +75,7 @@
  310 IF PEEK(0xFFFFFFB0) = 0 THEN DHCP
  320 IF PEEK(0xFFFFFFB0) = 0 THEN PRINT "The BBS needs an IP address": END
  325 TRAP 9000
- 326 PROCSTARTHASH: PROCSTARTLOG: PROCSCAN
+ 326 PROCSTARTHASH: PROCSTARTLOG: PROCSCAN: PROCUSERS
  327 IF SCRN THEN PROCFRAME: GOTO 410
  328 IF WOK THEN PRINT "Messages: "; MCNT ELSE PRINT "The messages cannot be read"
  330 PRINT "Port "; PORT; ", Q stops the server"
@@ -735,20 +740,27 @@
 7305 REM time, HA$, the author, HL and HB, the body's lines and bytes, and HS$
 7307 REM HD: 1 for the record of a deleted message, which has no subject
 7310 DEF PROCHEADER(H$)
-7315  LOCAL E, I, P
+7315  LOCAL I
 7320  HNO = 0
-7325  IF LEFT$(H$, 3) <> "@1|" THEN ENDPROC
-7330  P = 4
-7335  FOR I = 1 TO 5
-7340   E = INSTR(H$, "|", P)
-7345   IF E = 0 THEN ENDPROC
-7350   HF$(I) = MID$(H$, P, E - P): P = E + 1
-7355  NEXT I
-7360  HT$ = HF$(2): HA$ = HF$(3): HS$ = MID$(H$, P)
+7325  IF FNFIELDS(H$) = 0 THEN ENDPROC
+7360  HT$ = HF$(2): HA$ = HF$(3): HS$ = HF$(0)
 7365  HL = FNWHOLE(HF$(4)): HB = FNWHOLE(HF$(5)): I = FNWHOLE(HF$(1))
 7367  IF HL = 0 AND HS$ = "" THEN HD = 1 ELSE HD = 0
 7370  IF HL >= 0 AND HB >= 0 AND I <= NMAX AND I > 0 THEN HNO = I
 7375 ENDPROC
+7377 REM Whether A$ is a record, with its fields in HF$(1) to HF$(5), and the
+7378 REM rest in HF$(0)
+7380 DEF FNFIELDS(A$)
+7382  LOCAL E, I, P
+7384  IF LEFT$(A$, 3) <> "@1|" THEN = 0
+7386  P = 4
+7388  FOR I = 1 TO 5
+7390   E = INSTR(A$, "|", P)
+7392   IF E = 0 THEN = 0
+7394   HF$(I) = MID$(A$, P, E - P): P = E + 1
+7395  NEXT I
+7396  HF$(0) = MID$(A$, P)
+7398 = 1
 7400 REM The whole number that A$ is, or -1
 7405 DEF FNWHOLE(A$)
 7410  LOCAL I
@@ -884,6 +896,97 @@
 8620  LOCAL A
 8630  A = PEEK(0xFFFFFFB0)
 8640 = STR$((A >> 24) AND 255) + "." + STR$((A >> 16) AND 255) + "." + STR$((A >> 8) AND 255) + "." + STR$(A AND 255)
+8700 REM The users' store. UCNT: the users, UOK: 1 when all were read, UTORN: 1
+8702 REM when the file does not end in a LF. UNO is the user of the last record,
+8704 REM 0 for a bad one, and -1 for one too many. FAIL is as in the store. A
+8706 REM file that cannot be read is not an empty one, or anyone could register
+8708 REM a name that is taken.
+8710 DEF PROCUSERS
+8715  LOCAL A$, D, F$, K, S
+8720  UOK = 0: UTORN = 0: FAIL = 0
+8725  F$ = DIR$("", USER$)
+8730  DCLOSE
+8735  IF FAIL = 0 AND F$ = "" AND UCNT = 0 THEN UOK = 1: ENDPROC
+8740  IF FAIL = 0 THEN DOPEN#1, USER$
+8745  IF FAIL THEN PROCNOTE("The users cannot be read"): ENDPROC
+8750  UCNT = 0
+8755  DO WHILE FAIL = 0
+8760   IF EOF(1) THEN EXIT
+8765   K = K + 1
+8770   LINE INPUT#1, A$
+8775   IF FAIL = 0 THEN PROCUSER(A$)
+8780   IF UNO < 1 AND D = 0 THEN D = 1: PROCNOTE(USER$ + FNWRONG$(K))
+8785  LOOP
+8790  S = LOF(1)
+8795  IF FAIL = 0 AND S > 0 THEN SEEK#1, S - 1: UTORN = BGET(1) <> 10
+8800  DCLOSE#1
+8805  IF FAIL THEN PROCNOTE("The users cannot be read") ELSE UOK = 1
+8810 ENDPROC
+8815 DEF FNWRONG$(K)
+8820  IF UNO < 0 THEN = " has more than " + STR$(UMAX) + " users"
+8825 = " is damaged in line " + STR$(K)
+8830 REM Takes a record: a new user, or a change of one
+8835 DEF PROCUSER(A$)
+8840  LOCAL I
+8845  UNO = 0
+8850  IF FNFIELDS(A$) = 0 THEN ENDPROC
+8855  I = FNWHOLE(HF$(4))
+8860  IF HF$(1) = "" OR I < 1 OR HF$(3) <> "U" AND HF$(3) <> "L" THEN ENDPROC
+8865  IF FNHEX(HF$(5), 32) = 0 OR FNHEX(HF$(0), 64) = 0 THEN ENDPROC
+8870  UNO = FNUSER(HF$(1))
+8875  IF UNO = 0 AND UCNT >= UMAX THEN UNO = -1: ENDPROC
+8880  IF UNO = 0 THEN UCNT = UCNT + 1: UNO = UCNT
+8885  UN$(UNO) = HF$(1): UD$(UNO) = HF$(2): UF$(UNO) = HF$(3)
+8890  UI(UNO) = I: US$(UNO) = HF$(5): UH$(UNO) = HF$(0)
+8895 ENDPROC
+8900 REM Whether A$ is K hex digits, in capitals
+8902 DEF FNHEX(A$, K)
+8904  LOCAL I
+8906  IF LEN(A$) <> K THEN = 0
+8908  FOR I = 1 TO K STEP 8
+8910   IF HEX$(FNWORD(MID$(A$, I, 8))) <> MID$(A$, I, 8) THEN = 0
+8912  NEXT I
+8914 = 1
+8916 REM The number of the user A$, or 0. A FOR would run once with no users.
+8918 DEF FNUSER(A$)
+8920  LOCAL I
+8922  DO WHILE I < UCNT
+8924   I = I + 1
+8925   IF UN$(I) = A$ THEN = I
+8926  LOOP
+8928 = 0
+8930 REM Reads the users again after a failure
+8932 DEF PROCUREADY
+8934  FAIL = 0
+8936  IF UOK = 0 THEN PROCUSERS
+8938 ENDPROC
+8940 REM Writes a record, for a new user A$ or a change. UNO is the user, or 0
+8942 REM with FAIL. I, S$, and H$ are the hash's iterations and salt, and the hash.
+8944 DEF PROCPUTUSER(A$, D$, F$, I, S$, H$)
+8946  PROCUREADY
+8948  UNO = 0
+8950  IF FAIL THEN ENDPROC
+8952  IF FNUSER(A$) = 0 AND UCNT >= UMAX THEN FAIL = 1: PROCNOTE(USER$ + " is full"): ENDPROC
+8954  APPEND#1, USER$
+8956  IF FAIL THEN UOK = 0: ENDPROC
+8958  IF UTORN THEN PRINT#1
+8960  UTORN = 0: A$ = "@1|" + A$ + "|" + D$ + "|" + F$ + "|" + STR$(I) + "|" + S$ + "|" + H$
+8962  PRINT#1, A$
+8964  DCLOSE#1
+8966  REM A part of it may be in the file, so the next use reads the file again
+8968  IF FAIL THEN UOK = 0: ENDPROC
+8970  PROCUSER(A$)
+8972 ENDPROC
+8974 REM A salt, of the board's random word, or of RND where that reads 0
+8976 DEF FNSALT$
+8978  LOCAL A$, K, X
+8980  X = RND(0)
+8982  FOR K = 1 TO 4
+8984   X = PEEK(0xFFFFFF52)
+8986   IF X = 0 THEN X = INT(RND(1) * 2 ^ 32) - 2 ^ 31
+8988   A$ = A$ + HEX$(X)
+8990  NEXT K
+8992 = A$
 9000 REM The error handler. It never touches the card, as an error in it
 9010 REM stops the program. A failure of the card or the network has a DS$.
 9020 FAIL = 1
