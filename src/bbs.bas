@@ -2,12 +2,13 @@
   20 REM It needs NiceMon V3.3.1 or later. RUN "BBS/BBS" starts it, and Q on
   30 REM the keyboard stops it.
   40 REM The settings. A line typed after a LOAD changes one for the run.
- 100 VER$ = "V0.2"
+ 100 VER$ = "V0.3"
  110 PORT = 2323
  120 REM The microseconds that a closing channel gets before it is reset
  130 TCLOSE = 5000000
- 140 REM The channels, whose sessions are in arrays indexed by the channel
- 150 NCH = 1
+ 140 REM The callers at once, 1 to 3, each on a channel of its own, by which
+ 145 REM the arrays of the sessions are indexed
+ 150 NCH = 3
  160 REM The characters of a line of input, whose rest is dropped
  170 LMAX = 78
  180 NL$ = CHR$(13) + CHR$(10)
@@ -330,7 +331,7 @@
 2530  TCP CLOSE#N, 1
 2540  PROCLOG(N, "gone, reset")
 2550 ENDPROC
-2600 REM One idle caller would block the board
+2600 REM An idle caller holds a channel that another one may want
 2610 DEF PROCIDLE(N)
 2620  IF GOT THEN TL(N) = TI: ENDPROC
 2630  IF TI - TL(N) < IDLE * 60000000 THEN ENDPROC

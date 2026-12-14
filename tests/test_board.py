@@ -85,6 +85,13 @@ class TestSession(test_bbs.TestSession):
         delete_files()
 
 
+class TestCallers(test_bbs.TestCallers):
+    boot = TestBbs.boot                 # type: ignore[assignment]
+
+    def setUp(self) -> None:
+        delete_files()
+
+
 class TestSysop(test_bbs.TestSysop):
     FILE = TEST_LOG
     test_no_card = None                 # type: ignore[assignment]

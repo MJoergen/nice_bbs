@@ -440,7 +440,7 @@ Connection closed by foreign host.
 
 Steps, each with its tests:
 
-1. [ ] `NCH = 3`: tests with several callers at once, at the prompts and on the sysop's
+1. [x] `NCH = 3`: tests with several callers at once, at the prompts and on the sysop's
        screen
 2. [ ] The queue of output, with a caller who takes none, and the end of a session that
        sends its queue first
