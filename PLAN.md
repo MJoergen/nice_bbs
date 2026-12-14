@@ -82,11 +82,12 @@ or its own:
 | Lines | Layer |
 |---|---|
 | 10-990 | The settings (port, limits), `DIM`, the start, and the main loop |
-| 1000-2990 | Connections: listen, accept, close, timeouts |
+| 1000-1990 | The sysop's keys and screen |
+| 2000-2990 | Connections: listen, accept, close, timeouts |
 | 3000-5990 | The states of a session: name, menu, list, read, compose |
 | 6000-6990 | The terminal: the telnet filter, the line editor, `PROCSEND` |
 | 7000-7990 | The store: the only code that touches the card |
-| 8000-8990 | The sysop's screen and the log |
+| 8000-8990 | The log, and its file |
 | 9000-9990 | The error handler |
 
 ### The life of a channel
@@ -305,6 +306,8 @@ stop the main loop.
   store's remarks become lines of the log.
 - **A setting turns the screen off**, and the log is then printed as in V0.1.
   `CHAR` does not reach the console, so without it `make play` would show nothing.
+  `make play WINDOW=1` leaves the screen on, in niceemu's window. With the screen off,
+  `Q` is the only key, and it stops the server at once.
 - **The keys**: `N`, `P`, `L`, and `Q` act at once. `D`, `R`, and `T` gather a number
   up to RETURN, and ESC drops it. `D` asks first, as does `Q` while a caller is on.
   CTRL-C stops the server at once.
@@ -369,14 +372,14 @@ and the empty rows have room for the two more sessions of V0.3:
 
 Steps, each with its tests:
 
-1. [ ] Tests that press a key during a run and read the screen, in niceemu and on
+1. [x] Tests that press a key during a run and read the screen, in niceemu and on
        the board
-2. [ ] The screen: the sessions, the messages, the log, and the clock, and the
+2. [x] The screen: the sessions, the messages, the log, and the clock, and the
        setting that turns it off
-3. [ ] The sysop's keys: the bottom row, `N` and `P`, `R`, `L`, `T`, and `Q`
-4. [ ] `D`: the record of a deleted message, in the store, for the callers, and on
+3. [x] The sysop's keys: the bottom row, `N` and `P`, `R`, `L`, `T`, and `Q`
+4. [x] `D`: the record of a deleted message, in the store, for the callers, and on
        the screen
-5. [ ] The log file
+5. [x] The log file
 6. [ ] A run on the R6 at its own screen and keyboard, and the times of the screen
        and of the log file
 
@@ -436,14 +439,17 @@ niceemu without its window takes the console's keys from a file, as a read of a
 pipe or a terminal would stop the whole system until a key came. So a test gives
 its keys before the run.
 
-The tests of V0.2 need a key during a run, and the screen. Tried on 2026-12-13:
+The tests of V0.2 need a key during a run, and the screen, so they use niceemu's
+debug link, as those on the board do (`LinkedBbs` in `tools/bridge.py`):
 
 - `--link` alone does not do, as a read of the console waits there too. With
   `--link` and `--window` together it does not wait, and `--eth-udp` works beside them.
-- That needs a niceemu built with its window, `make window` in
-  `nice_cpu/emulator`. `SDL_VIDEODRIVER=dummy` runs it with no display.
+- That needs a niceemu built with its window. `make emu` builds one in `build/emu`,
+  and leaves the one of the checkout as it is. `SDL_VIDEODRIVER=dummy` runs it with
+  no display.
 - The link reads the screen's memory, at `0xFFFF0000`, only while the program is
-  paused, so a test pauses it, reads, and lets it go on.
+  paused, so a test pauses it, reads, and lets it go on. Many looks slow the program
+  down a lot, so a test does not look at the screen during the `LOAD`.
 
 niceemu runs in real time here, so the timeouts are settings at the top of the
 program, which a test lowers.
@@ -487,8 +493,10 @@ The cases of V0.2:
   | 1000 | 1052 | 3.4 | 5.2 | 9.0 |
 
   So only the scan is slow, about 1 ms a message.
-- **The log file grows** (V0.2): whether an append to a long file takes longer, and
-  so holds the network up, is measured in step 6.
+- **The log file grows** (V0.2): an append takes longer as the file does, as BASIC
+  follows its chain of clusters. In niceemu, on a card with clusters of 512 bytes, the
+  worst case, a line takes 0.6 ms in a new file, 3.3 ms at 1 MB, and 27 ms at 10 MB.
+  The R6 and its card are measured in step 6, by `make board-test`.
 - **Messages in a forum** (V0.5): how many, which follows from those times.
 - **Guests** (V0.4): whether one may read without an account.
 - **The time of UTF-8** (V0.1): `PROCSEND` visits each character in BASIC. A page

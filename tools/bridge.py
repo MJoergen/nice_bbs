@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
 """Run the BBS in niceemu, with a TCP port of the PC passed on to it.
 
-Usage: tools/bridge.py [--port 2323] CARD
+Usage: tools/bridge.py [--port 2323] [--window] CARD
 
 CARD is the image of a card with NICE/BBS/BBS.BAS, which the BBS writes
-to. Then "telnet localhost 2323" is a caller. Ctrl-C ends it. niceemu
-takes no keys while it runs, as a read of its console would stop it
-until one came, so Q does not reach the BBS here.
+to. Then "telnet localhost 2323" is a caller. Ctrl-C ends it. Without
+--window the sysop's screen is off, and the log is printed. niceemu takes
+no keys then, as a read of its console would stop it until one came, so Q
+does not reach the BBS. With --window, niceemu's window has the sysop's
+screen, and the keys typed into it. That needs a niceemu built with its
+window, build/emu/bin/niceemu, which "make emu" builds.
 
 niceemu's Ethernet goes to the peer of NiceMonMEGA65's tcppeer.py, and
 each connection to the PC's port becomes one from that peer to the BBS,
 whose bytes, FIN, and RST are passed on both ways. NICEMON is the
 checkout of NiceMonMEGA65, ../NiceMonMEGA65 by default. Every caller has
-the peer's address, 10.0.0.2, on the board. The tests import Bbs.
+the peer's address, 10.0.0.2, on the board. The tests import Bbs, and
+LinkedBbs, whose console is on niceemu's debug link, so that a test can
+press a key during a run and read the screen.
 """
 
 import argparse
@@ -31,16 +36,35 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NICEMON = os.path.abspath(os.environ.get("NICEMON", os.path.join(REPO, "..", "NiceMonMEGA65")))
 NICEEMU = os.path.join(NICEMON, "nice_cpu", "emulator", "zig-out", "bin", "niceemu")
 ROM = os.path.join(NICEMON, "build", "rom_test.bin")
+WINDOWED = os.path.join(REPO, "build", "emu", "bin", "niceemu")
 for _path, _how in ((NICEEMU, f"make -C {NICEMON}/nice_cpu/emulator build"),
                     (ROM, f"make -C {NICEMON} build/rom_test.bin")):
     if not os.path.exists(_path):
         sys.exit(f"no {_path}: '{_how}' builds it, and NICEMON=DIR names another checkout")
 sys.path.insert(0, os.path.join(NICEMON, "tools"))
+from lib.boardlink import CONTROL, PAUSE, RAM, Link, Tcp  # noqa: E402
 from lib.tcppeer import Conn, Peer, Script  # noqa: E402
 
 BBS_PORT = 2323                         # PORT in src/bbs.bas
 WINDOW = 8192                           # the bytes held for a side that reads slowly
-KEYS = 'IP "10.0.0.9"\rRUN "BBS/BBS"\r'
+# The program with lines that change its settings, and then the RUN
+LOAD_SCREEN = 'IP "10.0.0.9"\rLOAD "BBS/BBS"\r'
+LOAD = LOAD_SCREEN + "199 SCRN = 0\r"  # the log printed, with no screen
+KEYS = LOAD + "RUN\r"
+SCREEN = 0xFFFF0000                     # 32 rows of 80 words, a character in bits 7..0
+
+
+def read_screen(link: Link) -> List[str]:
+    """The 32 rows of the screen, without the blanks at their ends. The link
+    reads it only while the program is paused."""
+    was = link.read_word(CONTROL)
+    link.control(was | PAUSE)
+    try:
+        words = link.read(SCREEN, 32 * 80)
+    finally:
+        link.control(was)
+    text = bytes(w & 0xFF or 32 for w in words).decode("latin-1")
+    return [text[k:k + 80].rstrip() for k in range(0, len(text), 80)]
 
 
 class Passage(Script):
@@ -131,7 +155,7 @@ class Bbs:
     host = "127.0.0.1"                  # where a caller connects
     caller = "10.0.0.2"                 # and what the board sees
 
-    def __init__(self, card: str, port: int = 0, keys: str = KEYS) -> None:
+    def __init__(self, card: str, port: int = 0, keys: str = KEYS, window: bool = False) -> None:
         self.server = socket.create_server(("127.0.0.1", port))
         self.port: int = self.server.getsockname()[1]
         self.peer = Peer()
@@ -142,18 +166,18 @@ class Bbs:
         self.input = tempfile.NamedTemporaryFile("w", suffix=".keys")
         self.input.write(keys)
         self.input.flush()
-        self.emu = subprocess.Popen(
-            [NICEEMU, "-i", self.input.name, *(["--sd0", card] if card else []),
-             "--eth-udp", f"127.0.0.1:{self.peer.emu_port}",
-             "--eth-peer", f"127.0.0.1:{self.peer.port}", ROM],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        assert self.emu.stdout is not None
-        self.threads = [threading.Thread(target=self.peer.run, daemon=True),
-                        threading.Thread(target=self.accept, daemon=True),
-                        threading.Thread(target=self.read, args=(self.emu.stdout,), daemon=True)]
         self.echo = False               # whether the console goes to stdout too
-        for t in self.threads:
-            t.start()
+        self.start([*(["--sd0", card] if card else []),
+                    "--eth-udp", f"127.0.0.1:{self.peer.emu_port}",
+                    "--eth-peer", f"127.0.0.1:{self.peer.port}", ROM], window)
+        for target in (self.peer.run, self.accept, self.read):
+            threading.Thread(target=target, daemon=True).start()
+
+    def start(self, args: List[str], window: bool) -> None:
+        """niceemu, with its console's input from the file."""
+        program = [WINDOWED, "--window"] if window else [NICEEMU]
+        self.emu = subprocess.Popen([*program, "-i", self.input.name, *args],
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
     def accept(self) -> None:
         while True:
@@ -168,7 +192,9 @@ class Bbs:
         with self.peer.lock:
             return self.peer.connect(BBS_PORT, script)
 
-    def read(self, out: IO[bytes]) -> None:
+    def read(self) -> None:
+        out: Optional[IO[bytes]] = self.emu.stdout
+        assert out is not None
         while True:
             data = os.read(out.fileno(), 4096)
             if not data:
@@ -201,13 +227,58 @@ class Bbs:
         self.close()
 
 
+class LinkedBbs(Bbs):
+    """The same on niceemu's debug link, which takes keys during a run and
+    reads the screen. Its window is on SDL's dummy driver, so it needs no
+    display."""
+
+    def start(self, args: List[str], window: bool) -> None:
+        env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
+        self.emu = subprocess.Popen([WINDOWED, "--window", "--link", "0", *args], env=env,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        assert self.emu.stderr is not None
+        line = self.emu.stderr.readline().decode()
+        found = re.search(r"port (\d+)", line)
+        if not found:
+            raise RuntimeError("niceemu: " + line)
+        self.lock = threading.Lock()    # one thread at a time on the link
+        self.link = Link(Tcp(int(found[1])))
+        self.link.control(RAM)          # it starts held
+        self.input.seek(0)
+        with open(self.input.name, encoding="utf-8", newline="") as f:
+            keys = f.read()
+        threading.Thread(target=self.type, args=(keys,), daemon=True).start()
+
+    def type(self, keys: str) -> None:
+        for k in range(0, len(keys), 16):
+            with self.lock:
+                self.link.send_console(keys[k:k + 16].encode("latin-1"), timeout=20)
+
+    def read(self) -> None:
+        while not self.peer.stop:
+            with self.lock:
+                try:
+                    self.link.poll(0.005)
+                except Exception:       # niceemu ended
+                    return
+                self.console += self.link.take_console().decode("latin-1").replace("\r", "")
+            time.sleep(0.002)
+
+    def screen(self) -> List[str]:
+        with self.lock:
+            return read_screen(self.link)
+
+
 def main(argv: Optional[List[str]] = None) -> None:
     p = argparse.ArgumentParser(description="Run the BBS in niceemu, on a TCP port of the PC.")
     p.add_argument("--port", type=int, default=BBS_PORT, help="the PC's port (default 2323)")
     p.add_argument("card", help="the card's image, with NICE/BBS/BBS.BAS")
+    p.add_argument("--window", action="store_true", help="show the sysop's screen in niceemu's window")
     args = p.parse_args(argv)
+    if args.window and not os.path.exists(WINDOWED):
+        sys.exit(f"no {WINDOWED}: 'make emu' builds it")
     try:
-        bbs = Bbs(args.card, args.port)
+        bbs = Bbs(args.card, args.port, LOAD_SCREEN + "RUN\r" if args.window else KEYS, args.window)
     except OSError as e:
         sys.exit(f"bridge.py: {e.strerror}")
     with bbs:

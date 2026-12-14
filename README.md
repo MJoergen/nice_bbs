@@ -4,7 +4,7 @@ A bulletin board system in BASIC for the MEGA65 R6 with
 [NiceMon](https://github.com/MJoergen/NiceMonMEGA65). Callers reach it with
 `telnet`, and read and post messages on a wall that is kept on the SD card.
 
-This is V0.1: one caller at a time, and no passwords, so anyone can use any name.
+This is V0.2: one caller at a time, and no passwords, so anyone can use any name.
 **Keep it on your own network**: it is not ready for the Internet.
 
 ## Set it up
@@ -21,8 +21,26 @@ cable.
 The BBS asks the network for an address if the board has none. `IP`, typed
 before the start, shows the address.
 
-`Q` on the board's keyboard stops the BBS. While it runs, the screen shows a line
-for each caller who connects, logs in, reads, posts, or leaves.
+## The sysop's screen
+
+While the BBS runs, the board's screen shows the caller, the messages, and a log of
+what happens. These keys work on the board's keyboard:
+
+| Key | What it does |
+|---|---|
+| `D`, a number, RETURN | Deletes that message, after a `Y` |
+| `R`, a number, RETURN | Reads that message. Any key goes back, or on if it is longer than the screen |
+| `T`, a channel, RETURN | Throws out the caller on that channel, the number in the column `CH` |
+| `N`, `P` | Older and newer messages |
+| `L` | The log on more rows, and back |
+| `Q` | Stops the BBS, after a `Y` if someone is on. CTRL-C stops it at once |
+
+ESC drops a number or a question. Callers do not see a deleted message, and its
+number is not used again. It stays in your list as `(deleted)`, and its text stays in
+the file.
+
+The log is also written to `NICE/BBS/BBS.LOG`, with the dates. The file only grows, so
+delete it now and then while the BBS is stopped.
 
 ## Call it
 
@@ -55,6 +73,8 @@ its line after a `LOAD`:
 | Line | Setting |
 |---|---|
 | 110 | `PORT`, the port |
+| 182 | `SCRN`, 1 for the sysop's screen, or 0 for a log that scrolls, where `Q` is the only key |
+| 191 | `LOGF$`, the log file, or `""` for none |
 | 194 | `AMAX`, the characters of a name, and `LISTN`, the messages that `L` lists |
 | 198 | `IDLE`, the minutes without input before a caller is logged off |
 

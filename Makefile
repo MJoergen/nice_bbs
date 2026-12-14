@@ -12,7 +12,7 @@ export NICEMON
 # take them. Only the board targets need one.
 BOARDLINK = $(if $(ETH),--eth $(ETH),$(if $(PORT),--port $(PORT),$(error ETH=IP or PORT=DEVICE names the board)))
 
-.PHONY: help test format play card load put board-test clean
+.PHONY: help test format play emu card load put board-test clean
 .DELETE_ON_ERROR:
 
 help:
@@ -20,6 +20,8 @@ help:
 	@echo "make format                write src/bbs.bas as BASIC's LIST shows it"
 	@echo "make play [PLAYPORT=2323]  run the BBS in niceemu, for telnet localhost 2323;"
 	@echo "                           its card, build/play.img, is kept between the runs"
+	@echo "make play WINDOW=1         the same with the sysop's screen, in a window"
+	@echo "make emu                   build niceemu with its window, for both"
 	@echo "make card                  make build/card.img, a card with the BBS alone"
 	@echo "make load ETH=IP           type the BBS into the board, and run it"
 	@echo "make put ETH=IP            copy the BBS to the board's card, for RUN \"BBS/BBS\""
@@ -28,16 +30,27 @@ help:
 	@echo "PORT=DEVICE reaches the board over its UART in place of ETH=IP, and"
 	@echo "NICEMON=DIR names the checkout of NiceMonMEGA65, $(NICEMON)"
 
-test: build/card.img
+# niceemu with its window, for the tests of the sysop's screen. It is
+# built here, as the checkout's own niceemu has none.
+EMUDIR = $(NICEMON)/nice_cpu/emulator
+EMU = build/emu/bin/niceemu
+
+emu: $(EMU)
+
+$(EMU): $(wildcard $(EMUDIR)/src/*.zig)
+	cd $(EMUDIR) && zig build -Doptimize=ReleaseSafe -Dwindow \
+	  --cache-dir $(CURDIR)/build/emu/cache -p $(CURDIR)/build/emu
+
+test: build/card.img $(EMU)
 	$(PYTHON) tests/test_bbs.py build/card.img $(ARGS)
 
 format: build/card.img
 	$(PYTHON) tools/format.py build/card.img src/bbs.bas
 
-play: build/card.img
+play: build/card.img $(if $(WINDOW),$(EMU))
 	@test -e build/play.img || cp build/card.img build/play.img
 	@mcopy -o -i build/play.img src/bbs.bas ::NICE/BBS/BBS.BAS
-	@$(PYTHON) tools/bridge.py --port $(PLAYPORT) build/play.img
+	@$(PYTHON) tools/bridge.py --port $(PLAYPORT) $(if $(WINDOW),--window) build/play.img
 
 card: build/card.img
 

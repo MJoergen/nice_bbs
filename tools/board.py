@@ -3,8 +3,9 @@
 
 It is reached over the debug link on Ethernet, whose console types the
 lines and reads what the board prints, and callers connect to its port
-2323. Files go to the card with NiceMonMEGA65's nicemon.py. The wall of a
-run is TEST, so the board's own WALL.MSG is never touched.
+2323. Files go to the card with NiceMonMEGA65's nicemon.py. The files of a
+run are TEST and TEST_LOG, so the board's own WALL.MSG and BBS.LOG are
+never touched.
 """
 
 import os
@@ -13,11 +14,13 @@ import socket
 import subprocess
 import sys
 import time
+from typing import List
 
-from bridge import BBS_PORT, NICEMON  # it puts NiceMonMEGA65's tools in the path
+from bridge import BBS_PORT, NICEMON, read_screen  # it puts NiceMonMEGA65's tools in the path
 from lib.boardlink import ETH_PORT, Eth, Link  # noqa: E402
 
 TEST = "TEST.MSG"
+TEST_LOG = "TEST.LOG"
 BREAK = b"\x03"
 
 
@@ -32,7 +35,7 @@ class Board:
 
     def __init__(self, host: str, keys: str) -> None:
         """Stops what runs, and types keys, which are as bridge.py's KEYS:
-        the address is the board's own, and RUN gets the line for TEST."""
+        the address is the board's own, and RUN gets the line for the files."""
         self.host = host
         self.console = ""
         self.link = Link(Eth(ETH_PORT, host))
@@ -41,12 +44,14 @@ class Board:
             self.caller: str = s.getsockname()[0]
         self.stop()
         keys = re.sub(r'^IP "[^"]*"\r', "", keys)
-        keys = keys.replace('RUN "BBS/BBS"\r', 'LOAD "BBS/BBS"\rRUN\r')
-        keys = keys.replace("RUN\r", f'199 WALL$ = "{TEST}"\rRUN\r', 1)
+        keys = keys.replace("RUN\r", f'205 WALL$ = "{TEST}": LOGF$ = "{TEST_LOG}"\rRUN\r', 1)
         self.type(keys)
 
     def type(self, keys: str) -> None:
         self.link.send_console(keys.encode("latin-1"))
+
+    def screen(self) -> List[str]:
+        return read_screen(self.link)
 
     def stop(self) -> None:
         """To READY. in the folder NICE, whatever ran before. The board may

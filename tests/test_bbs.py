@@ -17,19 +17,17 @@ import sys
 import tempfile
 import time
 import unittest
-from typing import List
+from typing import List, cast
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
-from bridge import KEYS, Bbs  # noqa: E402
+from bridge import KEYS, LOAD, LOAD_SCREEN, Bbs, LinkedBbs  # noqa: E402
 from format import listed  # noqa: E402
 from lib.tcppeer import Conn, Script, Segment  # noqa: E402
 
 CARD = ""
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "bbs.bas")
 # It starts with DO BINARY, for the letters that GNU telnet would drop
-BANNER = b"\xff\xfd\0\r\nNICE BBS V0.1\r\nA bulletin board in BASIC on a MEGA65\r\n\r\nYour name: "
-# As KEYS, with lines that change the settings between the LOAD and the RUN
-LOAD = 'IP "10.0.0.9"\rLOAD "BBS/BBS"\r'
+BANNER = b"\xff\xfd\0\r\nNICE BBS V0.2\r\nA bulletin board in BASIC on a MEGA65\r\n\r\nYour name: "
 # A line that sends each line of the caller back as it was understood, for the
 # tests of the terminal, in place of the session
 ECHO = LOAD + "3155 PROCSEND(N, A$ + NL$): ENDPROC\r"
@@ -70,6 +68,8 @@ class Gone(Script):
 class Server(unittest.TestCase):
     """Starts the BBS, and calls it."""
 
+    kind = Bbs
+
     def start(self, keys: str = KEYS, ready: str = "^Port 2323, ") -> Bbs:
         bbs = self.boot(keys)
         self.assertTrue(bbs.wait(ready), bbs.console)
@@ -79,7 +79,8 @@ class Server(unittest.TestCase):
         """test_board.py has the board's."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        bbs = Bbs(shutil.copy(CARD, tmp.name), keys=keys)
+        self.card = shutil.copy(CARD, tmp.name)
+        bbs = self.kind(self.card, keys=keys)
         self.addCleanup(bbs.close)
         return bbs
 
@@ -111,6 +112,35 @@ class Server(unittest.TestCase):
                 return s
             s.close()
             time.sleep(0.05)
+
+    def ask(self, s: socket.socket, line: str, prompt: str = "\r\n> ") -> str:
+        """The answer to line, up to the prompt, which is left out."""
+        s.sendall(line.encode() + b"\r\n")
+        return self.until(s, prompt)
+
+    def until(self, s: socket.socket, prompt: str) -> str:
+        data = b""
+        while not data.endswith(prompt.encode()):
+            part = s.recv(4096)
+            self.assertTrue(part, data)
+            data += part
+        return data.decode()[:-len(prompt)]
+
+    def rest(self, s: socket.socket) -> str:
+        """All up to the end of the connection."""
+        return get(s, 1 << 20).decode()
+
+    def login(self, bbs: Bbs, name: str = "anna") -> socket.socket:
+        s = self.call(bbs)
+        self.assertIn(f"Welcome, {name.upper()}. ", self.ask(s, name))
+        return s
+
+    def post(self, s: socket.socket, subject: str, *body: str) -> str:
+        self.ask(s, "p", "Subject: ")
+        self.ask(s, subject, " 1: ")
+        for k, line in enumerate(body, 2):
+            self.ask(s, line, f"{k:2}: ")
+        return self.ask(s, ".")
 
 
 class TestBbs(Server):
@@ -192,7 +222,7 @@ class TestBbs(Server):
         """A text whose UTF-8 does not fit in a string of BASIC."""
         bbs = self.start(ECHO + "100 VER$ = STRING$(200, CHR$(248))\rRUN\r")
         s = self.connect(bbs)
-        banner = BANNER.replace(b"V0.1", "ø".encode() * 200)
+        banner = BANNER.replace(b"V0.2", "ø".encode() * 200)
         self.assertEqual(get(s, len(banner)), banner)
 
     def test_next_caller_starts_afresh(self) -> None:
@@ -267,35 +297,6 @@ class TestSession(Server):
     DATE = r"\d{4}-\d\d-\d\d \d\d:\d\d"
     WALL = "WALL.MSG"
     BAD = "The messages cannot be read now.\r\n"
-
-    def ask(self, s: socket.socket, line: str, prompt: str = "\r\n> ") -> str:
-        """The answer to line, up to the prompt, which is left out."""
-        s.sendall(line.encode() + b"\r\n")
-        return self.until(s, prompt)
-
-    def until(self, s: socket.socket, prompt: str) -> str:
-        data = b""
-        while not data.endswith(prompt.encode()):
-            part = s.recv(4096)
-            self.assertTrue(part, data)
-            data += part
-        return data.decode()[:-len(prompt)]
-
-    def rest(self, s: socket.socket) -> str:
-        """All up to the end of the connection."""
-        return get(s, 1 << 20).decode()
-
-    def login(self, bbs: Bbs, name: str = "anna") -> socket.socket:
-        s = self.call(bbs)
-        self.assertIn(f"Welcome, {name.upper()}. ", self.ask(s, name))
-        return s
-
-    def post(self, s: socket.socket, subject: str, *body: str) -> str:
-        self.ask(s, "p", "Subject: ")
-        self.ask(s, subject, " 1: ")
-        for k, line in enumerate(body, 2):
-            self.ask(s, line, f"{k:2}: ")
-        return self.ask(s, ".")
 
     def no_card(self, *lines: str) -> str:
         """The keys for a run whose every scan of the card fails."""
@@ -470,9 +471,307 @@ class TestSession(Server):
         s.sendall(b"r 1\r\n" * 30)
         with self.assertRaises(ConnectionResetError):
             self.rest(s)
-        self.assertTrue(bbs.wait("^Too many errors, the server starts again\nNICE BBS V0.1$"), bbs.console)
+        self.assertTrue(bbs.wait("^Too many errors, the server starts again\nNICE BBS V0.2$"), bbs.console)
         self.assertTrue(bbs.wait("^Port 2323, ", count=2), bbs.console)
         self.login(bbs)
+
+
+class TestSysop(Server):
+    """The sysop's screen and keys, during a run."""
+
+    kind = LinkedBbs
+    FILE = "BBS.LOG"
+    MESSAGES, LOG = 7, 17               # the rows of the titles
+    KEYS = " D n Delete   R n Read   T ch Throw out   N/P Older/newer   L Log   Q Quit"
+    LINE = r"^ \d\d:\d\d:\d\d  {}  {:15}  {}$"
+
+    def open(self, settings: str = "") -> LinkedBbs:
+        bbs = cast(LinkedBbs, self.boot(LOAD_SCREEN + settings + "RUN\r"))
+        self.assertTrue(bbs.wait("^NICE BBS", 30), bbs.console)  # a look at the screen slows the LOAD
+        self.shows(bbs, "^" + self.KEYS, 30)
+        return bbs
+
+    def shows(self, bbs: LinkedBbs, pattern: str, row: int = -1) -> List[str]:
+        """Waits until the screen, or its row, has the pattern, and returns the screen."""
+        end = time.monotonic() + 10
+        while True:
+            rows = bbs.screen()
+            text = "\n".join(rows) if row < 0 else rows[row]
+            if re.search(pattern, text, re.M):
+                return rows
+            self.assertLess(time.monotonic(), end, f"no {pattern} in\n" + "\n".join(rows))
+            time.sleep(0.1)
+
+    def event(self, bbs: LinkedBbs, channel: str, who: str, text: str) -> List[str]:
+        return self.shows(bbs, self.LINE.format(channel, who, text))
+
+    def asks(self, bbs: LinkedBbs, keys: str, answer: str) -> None:
+        """What the bottom row is after the keys."""
+        bbs.type(keys)
+        self.shows(bbs, "^" + re.escape(" " * (answer != "") + answer) + "$", 31)
+
+    def no_errors(self, bbs: LinkedBbs) -> None:
+        self.assertNotRegex("\n".join(bbs.screen()), r" in \d+$")
+
+    def stop(self, bbs: LinkedBbs) -> None:
+        bbs.type("q")
+        self.assertTrue(bbs.wait(r"^The server is stopped\nREADY\.$"), bbs.console)
+
+    def log_file(self) -> str:
+        return subprocess.run(["mtype", "-i", self.card, "::NICE/BBS/BBS.LOG"],
+                              check=True, capture_output=True).stdout.decode("latin-1")
+
+    def test_screen(self) -> None:
+        bbs = self.open()
+        rows = self.shows(bbs, r"^ NICE BBS V0\.2 +\d+\.\d+\.\d+\.\d+ port 2323 +\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$", 0)
+        self.assertEqual(len(rows[0]), 79)
+        self.assertEqual(rows[2], " SESSIONS".ljust(57) + "on 0 of 1, today 0")
+        self.assertEqual(rows[5], " 1  free")
+        self.assertEqual(rows[self.MESSAGES], " MESSAGES".ljust(57) + "0, deleted 0")
+        self.assertEqual(rows[self.LOG], " LOG")
+        s = self.call(bbs)
+        self.shows(bbs, rf"^ 1  name {{24}}{re.escape(bbs.caller.ljust(17))}\d\d:\d\d:\d\d  0:0\d$", 5)
+        self.ask(s, "søren")
+        for k in range(1, 9):
+            self.post(s, f"{k} blåbærgrød " + "x" * 70, "one", "two")
+        self.ask(s, "r 2")
+        rows = self.shows(bbs, r"^ 1  menu       SØREN +\S+ +\S+  \d:\d\d   R 2$", 5)
+        self.assertEqual(rows[2], " SESSIONS".ljust(57) + "on 1 of 1, today 1")
+        self.assertEqual(rows[self.MESSAGES], " MESSAGES".ljust(57) + "8, deleted 0")
+        for k, row in enumerate(rows[self.MESSAGES + 3:self.LOG - 1]):
+            self.assertRegex(row, rf"^    {8 - k}  {TestSession.DATE} SØREN                2  {8 - k} blåbærgrød x{{18}}$")
+        self.event(bbs, "1", bbs.caller, "logged in as SØREN")
+        self.event(bbs, "1", bbs.caller, "read message 2")
+        self.ask(s, "p", "Subject: ")
+        self.shows(bbs, "^ 1  writing ", 5)
+        self.assertNotEqual(bbs.screen()[0], self.shows(bbs, " 0:0[2-9]   P$", 5)[0])
+        s.close()
+        self.shows(bbs, "^ 1  free$", 5)
+        self.event(bbs, "1", bbs.caller, "hung up")
+        bbs.type("n")
+        self.shows(bbs, "^    2  ", self.MESSAGES + 3)
+        bbs.type("n")                   # there are no older ones
+        rows = self.shows(bbs, "^    1  ", self.MESSAGES + 4)
+        self.assertEqual(rows[self.MESSAGES + 5], "")
+        bbs.type("p")
+        self.shows(bbs, "^    8  ", self.MESSAGES + 3)
+        self.no_errors(bbs)
+
+    def test_log(self) -> None:
+        """It scrolls, and L gives it more rows."""
+        bbs = self.open()
+        s = self.login(bbs)
+        self.post(s, "one")
+        for _ in range(15):
+            self.ask(s, "r 1")
+        rows = self.event(bbs, "1", bbs.caller, "read message 1")
+        self.assertNotIn("", rows[self.LOG + 2:29])
+        bbs.type("l")
+        self.shows(bbs, "^ LOG$", self.MESSAGES)
+        self.shows(bbs, self.LINE.format("-", "board", "started, V0.2"), self.MESSAGES + 2)
+        time.sleep(0.5)                 # the rows below are drawn after it
+        rows = bbs.screen()
+        self.assertEqual(len([row for row in rows if "read message" in row]), 15)
+        bbs.type("l")
+        self.shows(bbs, "^ MESSAGES", self.MESSAGES)
+        self.no_errors(bbs)
+
+    def test_error(self) -> None:
+        """An error is a line of the log, and the screen does not scroll."""
+        bbs = self.open('4075 IF C$ = "X" THEN DOPEN#1, "NONE/X": ENDPROC\r')
+        s = self.login(bbs)
+        for _ in range(20):
+            self.ask(s, "x")
+        rows = self.shows(bbs, r"  -  board            File error \d+.* in 4075$")
+        self.assertTrue(rows[0].startswith(" NICE BBS"))
+        self.assertEqual(rows[30], self.KEYS)
+
+    def test_read(self) -> None:
+        """A message of 20 lines, up to the next key, while a caller is served."""
+        bbs = self.open()
+        s = self.login(bbs)
+        self.ask(s, "p", "Subject: ")
+        self.ask(s, "long", " 1: ")
+        for k in range(1, 20):
+            self.ask(s, f"{k} ".ljust(78, "ø"), f"{k + 1:2}: ")
+        self.ask(s, "last")
+        self.asks(bbs, "r", "Read message: _")
+        self.asks(bbs, "1", "Read message: 1_")
+        self.post(s, "second")          # the caller does not wait for the sysop
+        self.asks(bbs, "\r", "Any key goes back to the messages.")
+        rows = bbs.screen()
+        self.assertRegex(rows[self.MESSAGES], rf"^ MESSAGE 1, by ANNA, {TestSession.DATE}$")
+        self.assertEqual(rows[self.MESSAGES + 1], " Subject: long")
+        self.assertEqual(rows[self.MESSAGES + 2:29],
+                         [" " + f"{k} ".ljust(78, "ø") for k in range(1, 20)] + [" last"])
+        self.post(s, "third")
+        self.assertEqual(bbs.screen()[self.MESSAGES + 1:29], rows[self.MESSAGES + 1:29])
+        self.asks(bbs, " ", "")
+        rows = self.shows(bbs, "^    3  .*third$", self.MESSAGES + 3)
+        self.assertEqual(rows[self.LOG], " LOG")
+        self.no_errors(bbs)
+
+    def test_read_in_pages(self) -> None:
+        """With 3 channels there are rows for 18 of the 20 lines."""
+        bbs = self.open('150 NCH = 3\r325 TRAP 9000: BN(1) = 20: FOR K = 1 TO 20: BD$(1, K) = STR$(K): NEXT K\r'
+                        '329 PROCPOST(1, "BO", "x")\r327 PROCPOST(1, "BO", "x"): PROCFRAME: GOTO 410\r')
+        self.asks(bbs, "r1\r", "Any key shows the rest of the message.")
+        self.assertEqual(bbs.screen()[28], " 18")
+        self.asks(bbs, " ", "Any key goes back to the messages.")
+        self.assertEqual(bbs.screen()[11:14], [" 19", " 20", ""])
+        self.asks(bbs, " ", "")
+        rows = self.shows(bbs, "^ MESSAGES", self.MESSAGES + 2)
+        self.assertEqual(rows[5:9], [" 1  " + rows[5][4:], " 2  " + rows[6][4:], " 3  " + rows[7][4:], ""])
+        self.no_errors(bbs)
+
+    def test_throw_out(self) -> None:
+        bbs = self.open()
+        self.asks(bbs, "t1\r", "There is no caller on channel 1.")
+        self.asks(bbs, "t2\r", "There is no channel 2.")
+        self.asks(bbs, "t0\r", "There is no channel 0.")
+        told = "\r\nThe sysop has ended your call. Goodbye.\r\n"
+        s = self.login(bbs)
+        self.asks(bbs, "t1", "Throw out channel: 1_")
+        bbs.type("\r")
+        self.assertEqual(self.rest(s), told)
+        s.close()
+        self.event(bbs, "1", bbs.caller, "thrown out by the sysop")
+        s = self.login(bbs)
+        self.ask(s, "p", "Subject: ")
+        self.ask(s, "half", " 1: ")
+        self.ask(s, "text", " 2: ")
+        bbs.type("t1\r")
+        self.assertEqual(self.rest(s), told)
+        s.close()
+        self.assertEqual(self.ask(self.call(bbs), "bo"),
+                         "Welcome, BO. There are 0 messages. Type ? for help.\r\n")
+        self.no_errors(bbs)
+
+    def test_delete(self) -> None:
+        bbs = self.open()
+        s = self.login(bbs)
+        for subject in ("one", "two " + "å" * 70, "three"):
+            self.post(s, subject, "text")
+        question = 'Delete message 2, "two ' + "å" * 34 + '", by ANNA (Y/N)? _'
+        for key in ("n", "\x1b"):       # and other keys are no answer
+            self.asks(bbs, "d2\r", question)
+            self.asks(bbs, "x5\r", question)
+            self.asks(bbs, key, "")
+        self.assertIn("There are 3 ", self.again(s, bbs))
+        s = self.login(bbs)
+        self.asks(bbs, "d2\r", question)
+        self.asks(bbs, "y", "")
+        self.event(bbs, "-", "sysop", "deleted message 2")
+        for _ in range(2):              # also after a restart
+            rows = self.shows(bbs, "3, deleted 1$", self.MESSAGES)
+            self.assertRegex(rows[self.MESSAGES + 4], r"^    2  \S+ \S+ ANNA +0  \(deleted\)$")
+            self.assertEqual([row.split()[0] for row in self.ask(s, "l").split("\r\n")[1:-1]], ["3", "1"])
+            self.assertEqual(self.ask(s, "r 2"), "There is no message 2.\r\n")
+            self.asks(bbs, "d2\r", "Message 2 is deleted already.")
+            self.asks(bbs, "r2\r", "There is no message 2.")
+            self.no_errors(bbs)
+            s.sendall(b"q\r\n")
+            self.rest(s)
+            s.close()
+            self.shows(bbs, "free$", 5)
+            self.stop(bbs)
+            bbs.console = ""
+            bbs.type("RUN\r")
+            self.shows(bbs, "^" + self.KEYS, 30)
+            s = self.call(bbs)
+            self.assertIn("There are 2 messages", self.ask(s, "bo"))
+        self.asks(bbs, "d3\r", 'Delete message 3, "three", by ANNA (Y/N)? _')
+        self.asks(bbs, "y", "")         # the latest, whose number is not used again
+        self.assertEqual(self.post(s, "four"), "Message 4 is posted.\r\n")
+
+    def again(self, s: socket.socket, bbs: LinkedBbs) -> str:
+        """What the next caller is told, who then leaves."""
+        s.close()
+        self.shows(bbs, "free$", 5)
+        s = self.call(bbs)
+        answer = self.ask(s, "bo")
+        s.close()
+        self.shows(bbs, "free$", 5)
+        return answer
+
+    def test_numbers(self) -> None:
+        """Numbers that are not there, and the keys that edit one."""
+        bbs = self.open()
+        for key in "dr":
+            self.asks(bbs, key + "99\r", "There is no message 99.")
+            self.asks(bbs, key + "0\r", "There is no message 0.")
+            self.asks(bbs, key + "123456\r", "There is no message 12345.")
+        for keys in ("r\r", "r1\x1b", "d1\x1b[D", "t\x1b"):
+            self.asks(bbs, keys, "")
+        self.asks(bbs, "r12\x7f\x7f\x083x", "Read message: 3_")
+        self.asks(bbs, "\x1b", "")
+        self.asks(bbs, "\x1b[D", "")    # a cursor key is no command
+        self.no_errors(bbs)
+
+    def test_quit(self) -> None:
+        """Q asks while a caller is on, and CTRL-C does not."""
+        bbs = self.open()
+        s = self.login(bbs)
+        self.asks(bbs, "q", "Callers are on: 1. Stop the server (Y/N)? _")
+        self.asks(bbs, "n", "")
+        self.ask(s, "?")
+        self.asks(bbs, "q", "Callers are on: 1. Stop the server (Y/N)? _")
+        bbs.type("y")
+        self.assertTrue(bbs.wait(r"^The server is stopped\nREADY\.$"), bbs.console)
+        bbs.console = ""
+        bbs.type("RUN\r")
+        self.shows(bbs, "^" + self.KEYS, 30)
+        self.login(bbs)
+        bbs.type("\x03")
+        self.assertTrue(bbs.wait(r"^(The server is stopped|Break in \d+\n.*)\nREADY\.$"), bbs.console)
+
+    def test_log_file(self) -> None:
+        bbs = self.open()
+        s = self.login(bbs, "søren")
+        s.close()
+        self.event(bbs, "1", bbs.caller, "hung up")
+        self.stop(bbs)
+        who = f"{bbs.caller:15}"
+        events = [line[19:] for line in self.log_file().splitlines()]
+        self.assertEqual(events, ["  -  board            started, V0.2", f"  1  {who}  connected",
+                                  f"  1  {who}  logged in as SØREN", f"  1  {who}  hung up",
+                                  "  -  sysop            stopped the server"])
+        self.assertRegex(self.log_file(), r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  -")
+
+    def test_log_file_fails(self) -> None:
+        """The log says so once, and what it could not write is written later."""
+        bbs = self.open('206 LOGF$ = "NONE/X"\r'
+                        '4075 IF C$ = "BACK" THEN LOGF$ = "' + self.FILE + '": WT = 0: ENDPROC\r')
+        s = self.login(bbs)
+        self.event(bbs, "-", "board", "NONE/X cannot be written")
+        time.sleep(2)
+        self.ask(s, "r 1")
+        time.sleep(2)
+        rows = bbs.screen()
+        self.assertEqual(len([row for row in rows if "cannot be written" in row]), 1)
+        self.no_errors(bbs)
+        self.ask(s, "back")
+        s.close()
+        self.event(bbs, "1", bbs.caller, "hung up")
+        self.stop(bbs)
+        self.assertIn("logged in as ANNA\n", self.log_file())
+
+    def test_no_card(self) -> None:
+        """The screen tells so, and does not try the card again by itself."""
+        with open(SOURCE, encoding="ascii") as f:
+            source = f.read().replace("\n", "\r")
+        bbs = LinkedBbs("", keys='IP "10.0.0.9"\r' + source + "RUN\r")
+        self.addCleanup(bbs.close)
+        self.assertTrue(bbs.wait("^RUN$", 60), bbs.console[-500:])
+        self.shows(bbs, "^ The messages cannot be read$", self.MESSAGES + 3)
+        self.event(bbs, "-", "board", r"BBS\.LOG cannot be written")
+        for key in "rd":
+            self.asks(bbs, key + "1\r", "The card failed. The messages cannot be read or changed now.")
+        errors = len([row for row in bbs.screen() if " in 7" in row])
+        time.sleep(2)
+        rows = bbs.screen()
+        self.assertEqual(len([row for row in rows if " in 7" in row]), errors, rows)
+        self.assertEqual(rows[self.LOG], " LOG")
 
 
 class TestStore(unittest.TestCase):
@@ -535,14 +834,14 @@ class TestStore(unittest.TestCase):
                          "^" + text.format(1) + text.format(2) + text.format(3) + "$")
 
     def test_danish(self) -> None:
-        """A byte a letter on the card, and an empty body and subject."""
+        """A byte a letter on the card, and an empty body."""
         self.run_lines('BN(1) = 1: BD$(1, 1) = CHR$(230) + CHR$(248) + CHR$(229)',
                        'PROCPOST(1, "S" + CHR$(216) + "REN", CHR$(197))',
-                       'BN(1) = 0: PROCPOST(1, "BO", "")')
+                       'BN(1) = 0: PROCPOST(1, "BO", "x")')
         self.assertRegex(self.wall().decode("latin-1"),
                          rf"^@1\|1\|{self.TIME}\|SØREN\|1\|5\|Å\n æøå\n"
-                         rf"@1\|2\|{self.TIME}\|BO\|0\|0\|\n$")
-        self.assertIn("#1/SØREN/Å/1/1\n[æøå]\n#2/BO//0/0\nDONE", self.run_lines(*self.SHOW))
+                         rf"@1\|2\|{self.TIME}\|BO\|0\|0\|x\n$")
+        self.assertIn("#1/SØREN/Å/1/1\n[æøå]\n#2/BO/x/0/0\nDONE", self.run_lines(*self.SHOW))
 
     def test_largest(self) -> None:
         self.run_lines('BN(1) = 20: FOR K = 1 TO 20: BD$(1, K) = STRING$(78, "x"): NEXT K',
@@ -592,6 +891,23 @@ class TestStore(unittest.TestCase):
         self.assertIn("Messages: 2\n", out)
         self.assertIn("#1/BO/new/0/0\n#3/BO/three/0/0\nDONE", out)
 
+    def test_deleted(self) -> None:
+        """The record of a deleted message keeps its date and author."""
+        self.put(b"@1|1|then|BO|1|3|one\n x\n@1|2|t|BO|0|0|two\n@1|3|t|BO|0|0|\n")
+        show = 'PRINT "#"; HNO; "/"; HD; "/"; HT$; "/"; HA$; "/"; FAIL'
+        count = 'PRINT MCNT; " and "; MDEL'
+        out = self.run_lines(count, "PROCDELETE(3): " + 'PRINT "#"; HNO', "PROCDELETE(1): " + show,
+                             "PROCDELETE(1): " + 'PRINT "#"; HNO', "PROCHEAD(1): " + show, count)
+        self.assertIn("2 and 1\n#0\n#1/0/then/BO/0\n#0\n#1/1/then/BO/0\n1 and 2\nDONE", out)
+        self.assertTrue(self.wall().endswith(b"@1|1|then|BO|0|0|\n"))
+        self.assertIn("1 and 2\n#2/BO/two/0/0\nDONE", self.run_lines(count, *self.SHOW))
+
+    def test_log_lines_lost(self) -> None:
+        """Only the latest 100 lines wait for the file."""
+        out = self.run_lines("FOR K = 1 TO 150: PROCLOG(0, STR$(K)): NEXT K", "PROCSAVELOG(0)",
+                             'DOPEN#1, LOGF$: LINE INPUT#1, A$: LINE INPUT#1, B$: PRINT A$: PRINT MID$(B$, 20)')
+        self.assertRegex(out, r"\n\(51 lines are lost\)\n  -  sysop            51\nDONE")
+
     def test_wall_full(self) -> None:
         out = self.run_lines(*self.POST, *self.POST, settings="195 NMAX = 1\r")
         self.assertIn(f"posted 1 0\n{self.WALL} is full\nposted 0 1\n", out)
@@ -613,7 +929,7 @@ class TestStore(unittest.TestCase):
     def test_no_card(self) -> None:
         """Each use of the store fails, and the BBS goes on."""
         with open(SOURCE, encoding="ascii") as f:
-            load = 'IP "10.0.0.9"\r' + f.read().replace("\n", "\r")
+            load = 'IP "10.0.0.9"\r' + f.read().replace("\n", "\r") + "199 SCRN = 0\r"
         out = self.run_lines(*self.POST, 'PROCHEAD(1): PRINT "read "; HNO; " "; FAIL', load=load)
         self.assertIn("The messages cannot be read\nPort 2323", out)
         self.assertIn("posted 0 1\n", out)

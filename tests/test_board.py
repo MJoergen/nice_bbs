@@ -5,9 +5,9 @@ Usage: tests/test_board.py HOST
 
 HOST is the board's IP address. What runs on the board is stopped, and
 src/bbs.bas is copied to NICE/BBS on its card, as "make put" does. The
-messages are in TEST.MSG there, which is deleted at the end. Left out are
-the tests of a peer that vanishes, of a full card, and of no card. The
-test of the times prints them.
+messages are in TEST.MSG and the log in TEST.LOG there, which are deleted
+at the end. Left out are the tests of a peer that vanishes, of a full card,
+and of no card. The tests of the times print them.
 """
 
 import os
@@ -21,15 +21,35 @@ import test_bbs
 from test_bbs import LOAD, SOURCE
 
 # test_bbs has put tools/ in the path
-from board import TEST, Board, sd
+from board import TEST, TEST_LOG, Board, sd
 
 HOST = ""
 
 
-def delete_wall() -> None:
-    sd(HOST, "del", "BBS/" + TEST)      # it may not be there
-    if TEST.encode() in sd(HOST, "ls", "BBS").stdout:
-        raise RuntimeError(f"{TEST} is still on the card")
+def delete_files() -> None:
+    for name in (TEST, TEST_LOG):
+        sd(HOST, "del", "BBS/" + name)  # it may not be there
+        if name.encode() in sd(HOST, "ls", "BBS").stdout:
+            raise RuntimeError(f"{name} is still on the card")
+
+
+def get_file(name: str) -> bytes:
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "file")
+        res = sd(HOST, "get", "BBS/" + name, path)
+        if res.returncode:
+            raise RuntimeError(res.stderr.decode())
+        with open(path, "rb") as f:
+            return f.read()
+
+
+def put_file(name: str, data: bytes) -> None:
+    with tempfile.NamedTemporaryFile() as f:
+        f.write(data)
+        f.flush()
+        res = sd(HOST, "put", f.name, "BBS/" + name)
+    if res.returncode:
+        raise RuntimeError(res.stderr.decode())
 
 
 def setUpModule() -> None:
@@ -43,7 +63,7 @@ def setUpModule() -> None:
 
 
 def tearDownModule() -> None:
-    delete_wall()
+    delete_files()
 
 
 class TestBbs(test_bbs.TestBbs):
@@ -62,7 +82,21 @@ class TestSession(test_bbs.TestSession):
     boot = TestBbs.boot                 # type: ignore[assignment]
 
     def setUp(self) -> None:
-        delete_wall()
+        delete_files()
+
+
+class TestSysop(test_bbs.TestSysop):
+    FILE = TEST_LOG
+    test_no_card = None                 # type: ignore[assignment]
+    boot = TestBbs.boot                 # type: ignore[assignment]
+
+    def setUp(self) -> None:
+        delete_files()
+
+    def log_file(self) -> str:
+        """After the server's stop. The link to the board is closed for it."""
+        self.doCleanups()
+        return get_file(TEST_LOG).decode("latin-1")
 
 
 class TestStore(test_bbs.TestStore):
@@ -71,25 +105,42 @@ class TestStore(test_bbs.TestStore):
     test_no_card = None                 # type: ignore[assignment]
 
     def setUp(self) -> None:
-        delete_wall()
+        delete_files()
 
     def boot(self, keys: str, card: bool) -> Board:  # type: ignore[override]
         return Board(HOST, keys)
 
     def put(self, data: bytes, name: str = "") -> None:
-        with tempfile.NamedTemporaryFile() as f:
-            f.write(data)
-            f.flush()
-            res = sd(HOST, "put", f.name, "BBS/" + TEST)
-        self.assertEqual(res.returncode, 0, res.stderr)
+        put_file(TEST, data)
 
     def wall(self) -> bytes:
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "wall")
-            res = sd(HOST, "get", "BBS/" + TEST, path)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            with open(path, "rb") as f:
-                return f.read()
+        return get_file(TEST)
+
+    def test_time_of_screen(self) -> None:
+        """Prints how long the loop is held up by the whole screen, with 6
+        messages, by what is drawn each second, and by a round with nothing
+        to draw, in ms."""
+        out = self.run_lines(
+            "BN(1) = 0: FOR M = 1 TO 6: PROCPOST(1, \"BO\", \"x\"): NEXT M",
+            "FOR M = 1 TO 20: PROCLOG(1, \"a line\"): NEXT M: UP(1) = 1: ST(1) = 1",
+            "PROCFRAME: T = TI: PROCFRAME: PROCDRAW: T1 = TI - T",
+            "RS = 1: T = TI: PROCDRAW: T2 = TI - T",
+            "T = TI: PROCDRAW: T3 = TI - T",
+            'PRINT: PRINT "times "; T1 / 1000; " "; T2 / 1000; " "; T3 / 1000; " "; FAIL')
+        times = re.search(r"^times (\S+) (\S+) (\S+) 0$", out, re.M)
+        assert times, out
+        print("\nthe screen: all %s, the sessions %s, nothing %s ms" % times.groups(), end="", flush=True)
+
+    def test_time_of_log(self) -> None:
+        """Prints how long a write of one line to the log file takes, in ms."""
+        for size in (0, 100, 1000, 10000):
+            put_file(TEST_LOG, (b"x" * 63 + b"\n") * (size * 16))
+            out = self.run_lines('PROCSAVELOG(0): PROCLOG(0, "a line")',
+                                 "T = TI: PROCSAVELOG(0): T1 = TI - T",
+                                 'PRINT "time "; T1 / 1000; " "; FAIL')
+            took = re.search(r"^time (\S+) 0$", out, re.M)
+            assert took, out
+            print(f"\na line to a log of {size} KB: {took[1]} ms", end="", flush=True)
 
     def test_time_of_output(self) -> None:
         """Prints how long PROCSEND takes for a page of 20 lines of 78, in ms,
