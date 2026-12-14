@@ -81,7 +81,8 @@ or its own:
 
 | Lines | Layer |
 |---|---|
-| 10-990 | The settings (port, limits), `DIM`, the start, and the main loop |
+| 10-490 | The settings (port, limits), `DIM`, the start, and the main loop |
+| 500-990 | From V0.4: the sysop's list of users, a part of the next layer |
 | 1000-1990 | The sysop's keys and screen |
 | 2000-2990 | Connections: listen, accept, close, timeouts |
 | 3000-5990 | The states of a session: name, menu, list, read, compose, and from V0.4 register and password |
@@ -529,7 +530,9 @@ for the next and previous ones, and two keys that gather a number from the list:
 | Key | What it does |
 |---|---|
 | `K n` | Locks user `n`, and throws them out if they are on, or unlocks them |
-| `C n` | After a `Y`, gives user `n` a new random password, for one who forgot theirs. The bottom row shows it until the next key, and the log does not |
+| `C n` | After a `Y`, gives user `n` a new random password, for one who forgot theirs. The bottom row shows it until the next key, and the log does not. Keys are dropped while its hash is made, so that none hides it at once |
+
+Both work only in the list, and `U` there goes back to the messages.
 
 A draft of a session, where `(hidden)` is what the caller types and telnet does not show:
 
@@ -570,7 +573,7 @@ Steps, each with its tests:
 3. [x] Register and log in, with no echo, the hash in slices, the wrong passwords, and a user
        who is on already
 4. [x] `C`, the change of a password
-5. [ ] The sysop's list of users, `K`, and `C`
+5. [x] The sysop's list of users, `K`, and `C`
 6. [ ] A run on the R6 with `telnet`, the longest round of the main loop during a login, and
        the README, also on how to move from V0.3
 

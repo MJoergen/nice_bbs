@@ -1074,7 +1074,8 @@ class TestSysop(Server):
     kind = LinkedBbs
     FILE = "BBS.LOG"
     MESSAGES, LOG = 7, 17               # the rows of the titles
-    KEYS = " D n Delete   R n Read   T ch Throw out   N/P Older/newer   L Log   Q Quit"
+    KEYS = " D n Delete  R n Read  T ch Throw out  N/P Older/newer  U Users  L Log  Q Quit"
+    USER_KEYS = " K n Lock/unlock  C n New password  T ch Throw out  N/P Page  U Messages  L Log"
     LINE = r"^ \d\d:\d\d:\d\d  {}  {:15}  {}$"
 
     def open(self, settings: str = "") -> LinkedBbs:
@@ -1347,6 +1348,138 @@ class TestSysop(Server):
         self.asks(bbs, "\x1b", "")
         self.asks(bbs, "\x1b[D", "")    # a cursor key is no command
         self.no_errors(bbs)
+
+    def user(self, bbs: LinkedBbs, n: int, text: str) -> None:
+        """Waits until row n of the users has the text behind the name."""
+        self.shows(bbs, text + "$", self.MESSAGES + 2 + n)
+
+    def test_users(self) -> None:
+        """The list, its pages, and the ways to the other views."""
+        bbs = self.open('150 NCH = 2\r327 FOR K = 1 TO 8: PROCPUTUSER("USER" + STR$(K), TIME$, "U", 1, '
+                        'FNSALT$, STRING$(64, "0")): NEXT K: PROCFRAME: GOTO 410\r')
+        at = self.MESSAGES + 1
+        self.login(bbs)
+        bbs.type("u")
+        rows = self.shows(bbs, "^ USERS" + " " * 51 + "9 of 100, locked 0$", at)
+        self.assertEqual(rows[at + 1], "   NO  NAME             REGISTERED        STATE    WRONG")
+        self.shows(bbs, "^" + self.USER_KEYS, 30)
+        rows = self.shows(bbs, "^    6  USER6 ", at + 8)
+        self.assertRegex(rows[at + 3], r"^    1  USER1            \d{4}-\d\d-\d\d \d\d:\d\d               0$")
+        for _ in range(2):              # there is no third page
+            bbs.type("n")
+            rows = self.shows(bbs, r"^    9  ANNA             \S+ \S+  on           0$", at + 5)
+            self.assertEqual(rows[at + 6:at + 9], ["", "", ""])
+        s = self.call(bbs)
+        self.ask(s, "anna", "Password: ")
+        s.sendall(b"wrong one\r\n")
+        self.shows(bbs, "^    9  ANNA .* on           1$", at + 5)
+        for _ in range(2):
+            bbs.type("p")
+            self.shows(bbs, "^    1  USER1 ", at + 3)
+        bbs.type("l")
+        self.shows(bbs, "^ LOG$", at)
+        self.shows(bbs, "^" + self.KEYS, 30)
+        bbs.type("u")
+        self.shows(bbs, "^ USERS ", at)
+        self.asks(bbs, "t2", "Throw out channel: 2_")
+        self.asks(bbs, "\x1b", "")
+        self.asks(bbs, "q", "Callers are on: 2. Stop the server (Y/N)? _")
+        self.asks(bbs, "n", "")
+        bbs.type("u")
+        self.shows(bbs, "^ MESSAGES ", at)
+        self.no_errors(bbs)
+
+    def test_lock(self) -> None:
+        """A locked user's call ends, and no password lets them in, also
+        after a restart, until they are unlocked."""
+        bbs = self.open("150 NCH = 2\r")
+        s, other = self.login(bbs), self.login(bbs, "bo")
+        bbs.type("u")
+        self.asks(bbs, "k0\r", "There is no user 0.")
+        self.asks(bbs, "k3\r", "There is no user 3.")
+        self.asks(bbs, "k1", "Lock or unlock user: 1_")
+        self.asks(bbs, "\r", "ANNA is locked.")
+        self.assertEqual(self.rest(s), "\r\nThe sysop has locked your account. Goodbye.\r\n")
+        s.close()
+        self.shows(bbs, "2 of 100, locked 1$", self.MESSAGES + 1)
+        self.shows(bbs, "^    1  ANNA .* locked       0$", self.MESSAGES + 4)
+        self.event(bbs, "-", "sysop", "locked ANNA")
+        self.assertIn("There are no messages", self.ask(other, "l"))
+        other.sendall(b"q\r\n")
+        self.rest(other)
+        other.close()
+        self.shows(bbs, "on 0 of 2", 2)
+        for again in (False, True):
+            s = self.call(bbs)
+            self.ask(s, "anna", "Password: ")
+            s.sendall(PASSWORD.encode() + b"\r\n")
+            self.assertEqual(self.rest(s), "\r\nThis account is locked. Goodbye.\r\n")
+            s.close()
+            self.shows(bbs, "on 0 of 2", 2)
+            if not again:
+                self.stop(bbs)
+                bbs.console = ""
+                bbs.type("RUN\r")
+                self.shows(bbs, "^" + self.KEYS, 30)
+        bbs.type("u")
+        self.asks(bbs, "k1\r", "ANNA is unlocked.")
+        self.login(bbs)
+        self.shows(bbs, "^    1  ANNA .* on           0$", self.MESSAGES + 4)
+        self.no_errors(bbs)
+
+    def test_new_password(self) -> None:
+        """The sysop's C: the bottom row alone has the password, up to the
+        next key, and a caller is served while its hash is made."""
+        bbs = self.open("150 NCH = 2\r201 ITER = 1\r"
+                        '4077 IF C$ = "SLOW" THEN ITER = 600: ENDPROC\r')
+        self.login(bbs).close()
+        s = self.login(bbs, "bo")
+        self.ask(s, "slow")
+        bbs.type("u")
+        self.asks(bbs, "c9\r", "There is no user 9.")
+        self.asks(bbs, "c1", "New password for user: 1_")
+        self.asks(bbs, "\r", "Give ANNA a new password (Y/N)? _")
+        self.asks(bbs, "n", "")
+        self.asks(bbs, "c1\r", "Give ANNA a new password (Y/N)? _")
+        self.asks(bbs, "y", "A new password for ANNA is made ...")
+        bbs.type("k")                   # this key is dropped
+        asked = time.monotonic()
+        self.ask(s, "l")
+        self.assertLess(time.monotonic() - asked, 1)
+        time.sleep(4)                   # a look at the screen would slow the hash
+        pattern = "^ The new password of ANNA is ([a-z2-9]{10}) until the next key.$"
+        row = self.shows(bbs, pattern, 31)[31]
+        password = cast("re.Match[str]", re.match(pattern, row)).group(1)
+        self.event(bbs, "-", "sysop", "gave ANNA a new password")
+        self.assertEqual("\n".join(bbs.screen()).count(password), 1)
+        self.asks(bbs, "n", "")
+        self.assertNotIn(password, "\n".join(bbs.screen()))
+        a = self.call(bbs)
+        self.ask(a, "anna", "Password: ")
+        self.assertEqual(self.ask(a, PASSWORD, "Password: "), TestLogin.WRONG)
+        self.assertIn("Welcome, ANNA. ", self.ask(a, password))
+        for c in (a, s):
+            c.sendall(b"q\r\n")
+            self.rest(c)
+            c.close()
+        self.shows(bbs, "on 0 of 2", 2)
+        self.no_errors(bbs)
+        self.stop(bbs)
+        self.assertNotIn(password, self.log_file())
+
+    def test_users_fail(self) -> None:
+        """K and C change nothing when the file cannot be read or written."""
+        bbs = self.open('4077 IF C$ = "AWAY" THEN USER$ = "NONE/X": UOK = 0: ENDPROC\r')
+        s = self.login(bbs)
+        self.ask(s, "away")
+        bbs.type("u")
+        self.shows(bbs, "^ The users cannot be read$", self.MESSAGES + 3)
+        for key in "kc":
+            self.asks(bbs, key + "1\r", "The card failed. The users cannot be read or changed now.")
+            self.asks(bbs, key, {"k": "Lock or unlock", "c": "New password for"}[key] + " user: _")
+            self.asks(bbs, "\x1b", "")
+        self.assertNotIn("is full", "\n".join(bbs.screen()))
+        self.assertIn("There are no messages", self.ask(s, "l"))
 
     def test_quit(self) -> None:
         """Q asks while a caller is on, and CTRL-C does not."""
@@ -1704,7 +1837,7 @@ class TestUsers(unittest.TestCase):
 
     def test_salt(self) -> None:
         """Of the random word, and of RND where the word reads 0."""
-        for settings in ("", "8984 X = 0\r"):
+        for settings in ("", "8980 X = 0\r"):
             with self.subTest(settings):
                 out = self.run_lines(*['PRINT "salt "; FNSALT$'] * 3, settings=settings)
                 salts = re.findall("^salt ([0-9A-F]{32})$", out, re.M)

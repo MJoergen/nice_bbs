@@ -68,7 +68,7 @@
  292 REM EC: the errors since ET
  294 EMAX = 50: ETIME = 10000000: EC = 0: ET = 0
  295 REM The sysop's screen, whose state is at 1000
- 296 TODAY = 0: VW = 0: KM$ = "": KD$ = "": KT$ = "": KQ$ = "": KE = 0: PG = 0: PB = 0: VB = 0: CK$ = "": TS = 0: DONE = 0
+ 296 TODAY = 0: VW = 0: KM$ = "": KD$ = "": KT$ = "": KQ$ = "": KE = 0: PG = 0: PB = 0: VB = 0: CK$ = "": TS = 0: DONE = 0: UG = 0: PU = 0
  297 REM What has to be drawn again: the sessions, messages, log, bottom row
  298 RS = 1: RM = 1: RL = 1: RB = 1
  299 IF SCRN THEN CLS
@@ -89,6 +89,7 @@
  440  FOR N = 1 TO NCH: PROCCHAN(N): NEXT N
  441  PROCFULL
  442  IF SCRN THEN PROCDRAW
+ 443  IF PU > 0 THEN PROCRESET
  444  PROCSAVELOG(WT)
  450 LOOP
  460 TCP CLOSE
@@ -97,20 +98,106 @@
  466 IF SCRN THEN CLS: CURSOR ON
  470 PRINT "The server is stopped"
  480 END
+ 500 REM The sysop's list of users, when VW is 3, in the rows of the messages.
+ 505 REM UG: the users before the first row. PU: the user who gets a new
+ 510 REM password while its hash is made, PN$: that password, PS$: its salt.
+ 515 DEF PROCUSERKEY(K$)
+ 520  ON INSTR("NPLQTKCU", K$) GOTO 530, 535, 540, 545, 550, 550, 550, 555
+ 525 ENDPROC
+ 530 IF UG + MROWS < UCNT THEN UG = UG + MROWS: RS = 1
+ 532 ENDPROC
+ 535 UG = MAX(0, UG - MROWS): RS = 1
+ 537 ENDPROC
+ 540 VW = 2: PROCFRAME: ENDPROC
+ 545 PROCQUERYSTOP: ENDPROC
+ 550 KM$ = K$: KD$ = "": ENDPROC
+ 555 VW = 0: PROCFRAME
+ 560 ENDPROC
+ 570 DEF PROCUSERROWS
+ 575  LOCAL K, S, S$
+ 580  DO WHILE K < UCNT
+ 585   K = K + 1
+ 590   IF UF$(K) = "L" THEN S = S + 1
+ 595  LOOP
+ 600  PROCROW(MR, FNPAD$(" USERS", 57) + STR$(UCNT) + " of " + STR$(UMAX) + ", locked " + STR$(S))
+ 605  FOR K = 1 TO MROWS
+ 610   S$ = ""
+ 615   IF UOK AND UG + K <= UCNT THEN S$ = FNUSERROW$(UG + K)
+ 620   IF UOK = 0 AND K = 1 THEN S$ = " The users cannot be read"
+ 625   PROCROW(MR + 2 + K, S$)
+ 630  NEXT K
+ 635 ENDPROC
+ 640 DEF FNUSERROW$(K)
+ 645  LOCAL A$, I
+ 650  FOR I = 1 TO NCH
+ 655   IF UP(I) AND ST(I) > 0 AND UR(I) = K THEN A$ = "on"
+ 660  NEXT I
+ 665  IF UF$(K) = "L" THEN A$ = "locked"
+ 670 = " " + STR$(K, 4) + "  " + FNPAD$(UN$(K), 17) + FNPAD$(LEFT$(UD$(K), 16), 18) + FNPAD$(A$, 9) + STR$(WR(K), 5)
+ 675 REM Whether there is no user K, after PROCUREADY, with the answer that tells
+ 680 REM so. An error in a function would go on behind the call, so it reads nothing.
+ 685 DEF FNNOUSER(K)
+ 695  IF FAIL THEN PROCUSERSFAIL: = 1
+ 700  IF K < 1 OR K > UCNT THEN KT$ = "There is no user " + STR$(K) + ".": = 1
+ 705 = 0
+ 710 DEF PROCUSERSFAIL
+ 715  KT$ = "The card failed. The users cannot be read or changed now.": RB = 1
+ 720 ENDPROC
+ 730 REM Locks user K, whose call ends, or unlocks them
+ 735 DEF PROCLOCK(K)
+ 740  LOCAL A$, I
+ 743  PROCUREADY
+ 745  IF FNNOUSER(K) THEN ENDPROC
+ 750  IF UF$(K) = "L" THEN A$ = "U" ELSE A$ = "L"
+ 755  PROCPUTUSER(UN$(K), UD$(K), A$, UI(K), US$(K), UH$(K))
+ 760  IF FAIL THEN PROCUSERSFAIL: ENDPROC
+ 765  IF A$ = "L" THEN A$ = "locked" ELSE A$ = "unlocked"
+ 770  KT$ = UN$(K) + " is " + A$ + ".": RS = 1
+ 775  PROCLOG(0, A$ + " " + UN$(K))
+ 780  IF A$ = "unlocked" THEN ENDPROC
+ 785  FOR I = 1 TO NCH
+ 790   IF UP(I) AND ST(I) > 0 AND UR(I) = K THEN PROCSEND(I, NL$ + "The sysop has locked your account. Goodbye." + NL$): PROCEND(I)
+ 795  NEXT I
+ 800 ENDPROC
+ 810 DEF PROCQUERYRESET(K)
+ 813  PROCUREADY
+ 815  IF FNNOUSER(K) THEN ENDPROC
+ 820  KM$ = "Z": KM = K: KQ$ = "Give " + UN$(K) + " a new password"
+ 825 ENDPROC
+ 830 REM The keys wait until it is made, as the next one hides the password
+ 835 DEF PROCSTARTRESET(K)
+ 840  PU = K: PN$ = FNPASSWORD$: PS$ = FNSALT$
+ 845  KT$ = "A new password for " + UN$(K) + " is made ..."
+ 850  PROCHASH(0, PN$, PS$, ITER)
+ 855 ENDPROC
+ 860 DEF PROCRESET
+ 865  LOCAL K
+ 870  PROCSLICE(0)
+ 875  IF KN(0) > 0 THEN ENDPROC
+ 880  K = PU: PU = 0
+ 885  PROCPUTUSER(UN$(K), UD$(K), UF$(K), ITER, PS$, FNDIGEST$(0))
+ 890  IF FAIL THEN PN$ = "": PROCUSERSFAIL: ENDPROC
+ 895  KT$ = "The new password of " + UN$(K) + " is " + PN$ + " until the next key."
+ 900  PN$ = "": RB = 1
+ 905  PROCLOG(0, "gave " + UN$(K) + " a new password")
+ 910 ENDPROC
 1000 REM The sysop's keys and screen. VW: what the rows from MR on show, 0 the
-1005 REM messages and the log, 1 a message, 2 the log alone. KM$: the command
-1010 REM whose number KD$ gathers, or the question, Y to delete message KM and
-1015 REM X to stop. KT$: an answer. The main loop draws what a key changed.
+1005 REM messages and the log, 1 a message, 2 the log alone, 3 the users and the
+1010 REM log. KM$: the command whose number KD$ gathers, or the question, Y to
+1015 REM delete message KM, Z for a new password of user KM, and X to stop.
+1017 REM KT$: an answer. The main loop draws what a key changed.
 1020 DEF PROCKEY(K$)
 1025  LOCAL C
 1030  IF K$ = CHR$(3) THEN DONE = 1: ENDPROC
+1032  IF PU > 0 THEN ENDPROC
 1035  K$ = UPPER$(K$): C = ASC(K$)
 1040  IF SCRN = 0 THEN DONE = K$ = "Q": ENDPROC
 1045  IF FNINESC(C) THEN ENDPROC
 1050  KT$ = "": RB = 1
 1055  IF VW = 1 THEN PROCMORE: ENDPROC
 1060  IF KM$ <> "" THEN PROCGATHER(K$, C): ENDPROC
-1065  ON INSTR("NPLQDRT", K$) GOTO 1075, 1080, 1085, 1090, 1095, 1095, 1095
+1062  IF VW = 3 THEN PROCUSERKEY(K$): ENDPROC
+1065  ON INSTR("NPLQDRTU", K$) GOTO 1075, 1080, 1085, 1090, 1095, 1095, 1095, 1102
 1070 ENDPROC
 1075 PROCOLDER: ENDPROC
 1080 PROCNEWER: ENDPROC
@@ -118,6 +205,8 @@
 1090 PROCQUERYSTOP: ENDPROC
 1095 KM$ = K$: KD$ = ""
 1100 ENDPROC
+1102 VW = 3: UG = 0: PROCFRAME
+1103 ENDPROC
 1105 REM Whether the key is the rest of ESC [ A and so on, a cursor key
 1110 DEF FNINESC(C)
 1115  IF KE = 2 THEN
@@ -131,11 +220,13 @@
 1155 DEF PROCGATHER(K$, C)
 1160  LOCAL A$
 1165  IF C = 27 THEN KM$ = "": ENDPROC
-1170  IF KM$ = "X" OR KM$ = "Y" THEN
+1170  IF INSTR("XYZ", KM$) > 0 THEN
 1175   IF K$ = "N" THEN KM$ = ""
 1180   IF K$ <> "Y" THEN ENDPROC
 1185   A$ = KM$: KM$ = ""
-1190   IF A$ = "X" THEN DONE = 1 ELSE PROCREMOVE(KM)
+1190   IF A$ = "X" THEN DONE = 1
+1192   IF A$ = "Y" THEN PROCREMOVE(KM)
+1194   IF A$ = "Z" THEN PROCSTARTRESET(KM)
 1195  ENDPROC
 1200 ENDIF
 1205 IF C >= 48 AND C <= 57 AND LEN(KD$) < 5 THEN KD$ = KD$ + K$
@@ -143,10 +234,12 @@
 1215 IF C <> 13 AND C <> 10 THEN ENDPROC
 1220 A$ = KM$: KM$ = ""
 1225 IF KD$ = "" THEN ENDPROC
-1230 ON INSTR("DRT", A$) GOTO 1235, 1240, 1245
+1230 ON INSTR("DRTKC", A$) GOTO 1235, 1240, 1245, 1246, 1248
 1235 PROCQUERYDELETE(VAL(KD$)): ENDPROC
 1240 PROCVIEW(VAL(KD$)): ENDPROC
-1245 PROCTHROW(VAL(KD$))
+1245 PROCTHROW(VAL(KD$)): ENDPROC
+1246 PROCLOCK(VAL(KD$)): ENDPROC
+1248 PROCQUERYRESET(VAL(KD$))
 1250 ENDPROC
 1255 DEF PROCQUERYSTOP
 1260  LOCAL I, K
@@ -227,18 +320,19 @@
 1630  LOCAL R
 1635  CURSOR OFF
 1640  MR = 6 + NCH: GR = MR
-1645  IF VW = 0 THEN GR = MR + MROWS + 4
+1645  IF VW <> 2 THEN GR = MR + MROWS + 4
 1650  PROCROW(0, FNPAD$(" NICE BBS " + VER$, 26) + FNIP$ + " port " + STR$(PORT))
 1655  PROCROW(1, "")
 1660  PROCROW(3, " CH STATE      NAME             ADDRESS          SINCE     IDLE   LAST")
 1665  PROCRULE(4): PROCROW(5 + NCH, "")
-1670  IF VW = 0 THEN
-1675   PROCROW(MR + 1, "   NO  DATE             AUTHOR           LINES  SUBJECT")
+1670  IF VW <> 2 THEN
+1675   IF VW = 3 THEN PROCROW(MR + 1, "   NO  NAME             REGISTERED        STATE    WRONG") ELSE PROCROW(MR + 1, "   NO  DATE             AUTHOR           LINES  SUBJECT")
 1680   PROCRULE(MR + 2): PROCROW(GR - 1, "")
 1685  ENDIF
 1690  PROCROW(GR, " LOG"): PROCRULE(GR + 1)
 1695  PROCRULE(29)
-1700  PROCROW(30, " D n Delete   R n Read   T ch Throw out   N/P Older/newer   L Log   Q Quit")
+1700  IF VW = 3 THEN PROCROW(30, " K n Lock/unlock  C n New password  T ch Throw out  N/P Page  U Messages  L Log")
+1702  IF VW <> 3 THEN PROCROW(30, " D n Delete  R n Read  T ch Throw out  N/P Older/newer  U Users  L Log  Q Quit")
 1705  CK$ = "": TS = 0: RS = 1: RM = 1: RL = 1: RB = 1
 1710 ENDPROC
 1715 DEF PROCRULE(R): CHAR 0, R, STRING$(80, "-"): ENDPROC
@@ -246,7 +340,9 @@
 1725 REM Draws what changed. The clock is looked at 5 times a second.
 1730 DEF PROCDRAW
 1735  IF TI - TS > 200000 THEN PROCTICK
-1740  IF RS THEN RS = 0: PROCSESSIONS
+1740  IF RS THEN PROCSESSIONS
+1742  IF RS AND VW = 3 THEN PROCUSERROWS
+1743  RS = 0
 1745  IF RM AND VW = 0 THEN RM = 0: PROCMESSAGES
 1750  IF RL AND VW <> 1 THEN RL = 0: PROCLOGROWS
 1755  IF RB THEN RB = 0: PROCBOTTOM
@@ -298,7 +394,9 @@
 1976  IF VW = 1 AND VB < BN(0) THEN A$ = "Any key shows the rest of the message."
 1978  IF KM$ <> "" THEN A$ = KQ$ + " (Y/N)? _"
 1980  IF KM$ = "D" THEN A$ = "Delete message: " + KD$ + "_"
+1981  IF KM$ = "K" THEN A$ = "Lock or unlock user: " + KD$ + "_"
 1982  IF KM$ = "R" THEN A$ = "Read message: " + KD$ + "_"
+1983  IF KM$ = "C" THEN A$ = "New password for user: " + KD$ + "_"
 1984  IF KM$ = "T" THEN A$ = "Throw out channel: " + KD$ + "_"
 1986  PROCROW(31, " " + A$)
 1988 ENDPROC
@@ -1115,16 +1213,23 @@
 8968  IF FAIL THEN UOK = 0: ENDPROC
 8970  PROCUSER(A$)
 8972 ENDPROC
-8974 REM A salt, of the board's random word, or of RND where that reads 0
-8976 DEF FNSALT$
-8978  LOCAL A$, K, X
-8980  X = RND(0)
-8982  FOR K = 1 TO 4
-8984   X = PEEK(0xFFFFFF52)
-8986   IF X = 0 THEN X = INT(RND(1) * 2 ^ 32) - 2 ^ 31
-8988   A$ = A$ + HEX$(X)
-8990  NEXT K
-8992 = A$
+8974 REM A word of the board's random numbers, or of RND where that reads 0
+8976 DEF FNRANDOM
+8978  LOCAL X
+8980  X = PEEK(0xFFFFFF52)
+8982  IF X = 0 THEN = INT(RND(1) * 2 ^ 32) - 2 ^ 31
+8983 = X
+8984 DEF FNSALT$
+8985  LOCAL A$, K
+8986  K = RND(0)
+8987  FOR K = 1 TO 4: A$ = A$ + HEX$(FNRANDOM): NEXT K
+8988 = A$
+8990 REM 10 letters and digits, without those that look alike
+8992 DEF FNPASSWORD$
+8993  LOCAL A$, K
+8994  K = RND(0)
+8995  FOR K = 1 TO 10: A$ = A$ + MID$("abcdefghjkmnpqrstuvwxyz23456789", (FNRANDOM AND 0x7FFFFFFF) MOD 31 + 1, 1): NEXT K
+8996 = A$
 9000 REM The error handler. It never touches the card, as an error in it
 9010 REM stops the program. A failure of the card or the network has a DS$.
 9020 FAIL = 1
