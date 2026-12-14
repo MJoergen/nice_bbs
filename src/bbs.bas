@@ -50,10 +50,10 @@
  267 DIM SK%(63), SI%(7), SW%(63), SH%(7)
  268 DIM KN(NCH), KI%(NCH, 7), KO%(NCH, 7), KU%(NCH, 7), KT%(NCH, 7)
  270 REM The forums, with the state of each in the arrays from MP% on, as 7000
- 271 REM tells. FT$: their names, "" for none. FM: the one that the store uses.
- 272 REM MP%: the offset of each message in the file plus 1, or 0, and negative
- 273 REM for a deleted one.
- 274 DIM FT$(FMAX), MP%(FMAX, NMAX), MTOP(FMAX), MCNT(FMAX), MDEL(FMAX), WOK(FMAX), TORN(FMAX): FM = 1
+ 271 REM tells. FT$: their names, "" for none, and FCNT: how many have one. FM:
+ 272 REM the one that the store uses, which is CF of a caller, or SF of the sysop.
+ 273 REM MP%: the offset of each message plus 1, or 0, negative for a deleted one.
+ 274 DIM FT$(FMAX), MP%(FMAX, NMAX), MTOP(FMAX), MCNT(FMAX), MDEL(FMAX), WOK(FMAX), TORN(FMAX): FM = 1: FCNT = 1
  275 REM BN, BD$: the lines of a body, which channel N writes or reads, and in
  276 REM row 0 the sysop
  277 REM The users: the name, the date of the registration, U or L for a locked
@@ -63,7 +63,7 @@
  282 REM The sessions. ST: what a line is, 1 the name, 2 a command, 3 a subject,
  284 REM 4 a line of a body, 0 nothing, as the session is over, and at a login 5
  285 REM to 9, at 3740. NA$: the name. UR: the user's number after the login.
- 286 DIM ST(NCH), NA$(NCH), SU$(NCH), UR(NCH), PW$(NCH), SL$(NCH), TR(NCH), HJ(NCH), HW(NCH)
+ 286 DIM ST(NCH), NA$(NCH), SU$(NCH), UR(NCH), PW$(NCH), SL$(NCH), TR(NCH), HJ(NCH), HW(NCH), CF(NCH)
  287 REM The log's latest lines: line K is in LG$(K MOD LGN). LT: the lines so
  288 REM far, LW: those in the file. WT: the wait from TW, the last write.
  289 LGN = 100: DIM LG$(LGN): LT = 0: LW = 0: WT = 1000000: TW = 0: LERR = 0: QUIET = 0
@@ -87,11 +87,11 @@
  405 REM BASIC looks for CTRL-C now and then only, so GET mostly takes it
  410 DO
  420  GET K$
- 430  IF K$ <> "" THEN PROCKEY(K$)
+ 430  IF K$ <> "" THEN FM = SF: PROCKEY(K$)
  435  IF DONE THEN EXIT
  440  FOR N = 1 TO NCH: PROCCHAN(N): NEXT N
  441  PROCFULL
- 442  IF SCRN THEN PROCDRAW
+ 442  IF SCRN THEN FM = SF: PROCDRAW
  443  IF PU > 0 THEN PROCRESET
  444  PROCSAVELOG(WT)
  450 LOOP
@@ -260,7 +260,7 @@
 1320 DEF PROCREMOVE(M)
 1325  PROCDELETE(M)
 1330  IF FNNONE(M) THEN ENDPROC
-1335  PROCLOG(0, "deleted message " + STR$(M))
+1335  PROCLOG(0, "deleted message " + FNNUMBER$(M))
 1340 ENDPROC
 1345 REM Whether the store gave no message M, with the answer that tells so
 1350 DEF FNNONE(M)
@@ -522,12 +522,13 @@
 3015  PROCRAW(N, CHR$(255) + CHR$(253) + CHR$(0))
 3020  PROCSEND(N, NL$ + "NICE BBS " + VER$ + NL$)
 3030  PROCSEND(N, "A bulletin board in BASIC on a MEGA65" + NL$ + NL$)
-3040  ST(N) = 1: NA$(N) = "": UR(N) = 0: TR(N) = 0: HW(N) = 0
+3040  ST(N) = 1: NA$(N) = "": UR(N) = 0: TR(N) = 0: HW(N) = 0: CF(N) = FNFIRST
 3050  PROCPROMPT(N)
 3060 ENDPROC
 3100 REM One line at most in each visit, so that no caller holds the loop
 3110 DEF PROCINPUT(N)
 3120  LOCAL A$
+3122  FM = CF(N)
 3125  IF ST(N) = 9 THEN PROCWORK(N): ENDPROC
 3130  PROCREAD(N)
 3135  IF GOT THEN TL(N) = TI
@@ -555,7 +556,7 @@
 3320  ON ST(N) GOTO 3340, 3350, 3360, 3370, 3382, 3384, 3384, 3387
 3330 ENDPROC
 3340 PROCSEND(N, "Your name: "): ENDPROC
-3350 PROCSEND(N, NL$ + "> "): ENDPROC
+3350 PROCSEND(N, NL$ + FNFORUM$(CF(N)) + "> "): ENDPROC
 3360 PROCSEND(N, "Subject: "): ENDPROC
 3370 IF BN(N) < BMAX THEN PROCSEND(N, STR$(BN(N) + 1, 2) + ": ") ELSE PROCSEND(N, ". or /A: ")
 3380 ENDPROC
@@ -590,15 +591,14 @@
 3545  PROCLOG(N, "logged in as " + NA$(N))
 3550  PROCSEND(N, "Welcome, " + NA$(N) + ". ")
 3555  PROCREADY
-3560  IF FAIL THEN PROCNOCARD(N) ELSE PROCCOUNT(N)
+3560  IF FAIL THEN PROCNOCARD(N) ELSE PROCSEND(N, FNCOUNT$ + " Type ? for help." + NL$)
 3565  IF WR(K) = 1 THEN PROCSEND(N, "There was 1 wrong password since your last call." + NL$)
 3570  IF WR(K) > 1 THEN PROCSEND(N, "There were " + STR$(WR(K)) + " wrong passwords since your last call." + NL$)
 3575  WR(K) = 0
 3580 ENDPROC
-3582 DEF PROCCOUNT(N)
-3584  IF MCNT(FM) = 1 THEN PROCSEND(N, "There is 1 message.") ELSE PROCSEND(N, "There are " + STR$(MCNT(FM)) + " messages.")
-3586  PROCSEND(N, " Type ? for help." + NL$)
-3588 ENDPROC
+3582 DEF FNCOUNT$
+3584  IF MCNT(FM) = 1 THEN = "There is 1 message."
+3586 = "There are " + STR$(MCNT(FM)) + " messages."
 3590 DEF PROCREPLACED(I)
 3592  PROCSEND(I, NL$ + "You logged in from elsewhere, so this call ends. Goodbye." + NL$)
 3594  PROCLOG(I, "ended, as " + NA$(I) + " logged in again")
@@ -711,6 +711,7 @@
 4030  IF C$ = "?" THEN PROCHELP(N): ENDPROC
 4040  IF C$ = "L" THEN PROCLIST(N): ENDPROC
 4050  IF LEFT$(C$, 1) = "R" THEN PROCSHOW(N, FNWHOLE(TRIM$(MID$(C$, 2)))): ENDPROC
+4052  IF LEFT$(C$, 1) = "F" THEN PROCFORUM(N, TRIM$(MID$(C$, 2))): ENDPROC
 4060  IF C$ = "P" THEN PROCCOMPOSE(N): ENDPROC
 4070  IF C$ = "Q" THEN PROCQUIT(N): ENDPROC
 4075  IF C$ = "W" THEN PROCWHO(N): ENDPROC
@@ -721,6 +722,8 @@
 4110  PROCSEND(N, "L     List the latest " + STR$(LISTN) + " messages" + NL$)
 4120  PROCSEND(N, "R n   Read message n" + NL$)
 4130  PROCSEND(N, "P     Post a message" + NL$)
+4132  PROCSEND(N, "F     List the forums" + NL$)
+4133  PROCSEND(N, "F n   Go to forum n" + NL$)
 4135  PROCSEND(N, "W     Who is on" + NL$)
 4137  PROCSEND(N, "C     Change your password" + NL$)
 4140  PROCSEND(N, "?     This help" + NL$)
@@ -754,7 +757,7 @@
 4540  PROCFETCH(N, M)
 4550  IF FAIL THEN PROCNOCARD(N): ENDPROC
 4560  IF HNO = 0 THEN PROCSEND(N, "There is no message " + STR$(M) + "." + NL$): ENDPROC
-4570  PROCLOG(N, "read message " + STR$(M))
+4570  PROCLOG(N, "read message " + FNNUMBER$(M))
 4580  PROCSEND(N, "Message " + STR$(M) + ", by " + HA$ + ", " + LEFT$(HT$, 16) + NL$)
 4590  PROCSEND(N, "Subject: " + HS$ + NL$ + NL$)
 4600  DO WHILE K < BN(N)
@@ -789,11 +792,47 @@
 4840  LOCAL D
 4850  D = INT((TI - TL(I)) / 1000000)
 4860 = STR$(D DIV 60) + ":" + RIGHT$("0" + STR$(D MOD 60), 2)
+4865 REM The number and name of forum F, or "" if there is no other
+4867 DEF FNFORUM$(F)
+4869  IF FCNT < 2 THEN = ""
+4871 = STR$(F) + " " + FT$(F)
+4873 REM A message's number for the log
+4875 DEF FNNUMBER$(M)
+4877  IF FCNT < 2 THEN = STR$(M)
+4879 = STR$(FM) + "/" + STR$(M)
+4881 REM The first forum that has a name
+4883 DEF FNFIRST
+4885  LOCAL F
+4887  DO WHILE F < FMAX
+4889   F = F + 1
+4891   IF FT$(F) <> "" THEN = F
+4893  LOOP
+4895 = 1
+4900 REM F, with the number A$ of a forum to go to
+4905 DEF PROCFORUM(N, A$)
+4910  LOCAL F
+4915  IF A$ = "" THEN PROCFORUMLIST(N): ENDPROC
+4920  F = FNWHOLE(A$)
+4925  IF F < 0 THEN PROCSEND(N, "F needs the number of a forum, as in F 1." + NL$): ENDPROC
+4930  IF F > 0 AND F <= FMAX THEN A$ = FT$(F) ELSE A$ = ""
+4935  IF A$ = "" THEN PROCSEND(N, "There is no forum " + STR$(F) + "." + NL$): ENDPROC
+4940  CF(N) = F: FM = F
+4945  PROCREADY
+4950  IF FAIL THEN PROCNOCARD(N) ELSE PROCSEND(N, A$ + ": " + FNCOUNT$ + NL$)
+4955 ENDPROC
+4960 DEF PROCFORUMLIST(N)
+4965  LOCAL F, S$
+4970  PROCSEND(N, "  No  Forum                           Messages" + NL$)
+4975  FOR F = 1 TO FMAX
+4980   IF WOK(F) THEN S$ = STR$(MCNT(F), 8) ELSE S$ = "       ?"
+4985   IF FT$(F) <> "" THEN PROCSEND(N, STR$(F, 4) + "  " + FNPAD$(FT$(F), 32) + S$ + NL$)
+4990  NEXT F
+4995 ENDPROC
 5000 REM A post. The card is tried first, before the caller writes the text.
 5010 DEF PROCCOMPOSE(N)
 5020  PROCREADY
 5030  IF FAIL THEN PROCNOCARD(N): ENDPROC
-5040  IF MTOP(FM) >= NMAX THEN PROCSEND(N, "The wall is full." + NL$): ENDPROC
+5040  IF MTOP(FM) >= NMAX THEN PROCSEND(N, FT$(FM) + " is full." + NL$): ENDPROC
 5050  ST(N) = 3
 5060 ENDPROC
 5100 DEF PROCSUBJECT(N, A$)
@@ -819,7 +858,7 @@
 5410  PROCPOST(N, NA$(N), SU$(N))
 5420  IF FAIL THEN PROCSEND(N, "The message cannot be saved now. A . tries again, /A drops it." + NL$): ENDPROC
 5430  ST(N) = 2
-5440  PROCLOG(N, "posted message " + STR$(HNO))
+5440  PROCLOG(N, "posted message " + FNNUMBER$(HNO))
 5450  PROCSEND(N, "Message " + STR$(HNO) + " is posted." + NL$)
 5460 ENDPROC
 6000 REM The terminal: the input of a new caller
@@ -1115,11 +1154,11 @@
 7969   IF FAIL THEN FT$(I) = ""
 7970   IF FT$(I) <> "" THEN K = K + 1
 7971  NEXT I
-7972  IF K = 0 THEN FT$(1) = "The wall"
+7972  IF K = 0 THEN FT$(1) = "The wall": K = 1
 7973  FOR FM = FMAX TO 1 STEP -1
 7974   IF FT$(FM) <> "" THEN PROCSCAN
 7975  NEXT FM
-7976  FM = 1
+7976  FCNT = K: FM = FNFIRST: SF = FM
 7977 ENDPROC
 7978 REM Takes a line of the list, and is 0 for a damaged one
 7979 DEF FNFORUM(A$)

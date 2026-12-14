@@ -720,7 +720,7 @@ Steps, each with its tests:
 1. [x] The store for several forums: `FORUMS.TXT`, an index, counts, and a state of the file
        for each forum, and the scan of all. The server still shows forum 1 alone, and the
        tests of V0.1 to V0.4 pass as they are
-2. [ ] `F`, the prompt with the forum's name, and posts in different forums
+2. [x] `F`, the prompt with the forum's name, and posts in different forums
 3. [ ] The sysop's screen: the forum in the title, the list of forums, `S`, and the log
 4. [ ] `E`: the editor of a name, and a forum that is added, renamed, or hidden while callers
        are on

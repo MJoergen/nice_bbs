@@ -380,7 +380,7 @@ class TestSession(Server):
         self.assertEqual(self.enter(s, " søren "), "Welcome, SØREN. There are 0 messages. Type ? for help.\r\n")
         self.assertEqual(self.ask(s, "?"),
                          "L     List the latest 20 messages\r\nR n   Read message n\r\n"
-                         "P     Post a message\r\nW     Who is on\r\nC     Change your password\r\n?     This help\r\nQ     Quit\r\n")
+                         "P     Post a message\r\nF     List the forums\r\nF n   Go to forum n\r\nW     Who is on\r\nC     Change your password\r\n?     This help\r\nQ     Quit\r\n")
         self.assertEqual(self.ask(s, "l"), "There are no messages yet. P posts one.\r\n")
         self.assertEqual(self.ask(s, "p", "Subject: "), "")
         self.assertEqual(self.ask(s, "Blåbærgrød | æøåÆØÅ", " 1: "),
@@ -704,6 +704,114 @@ class TestCallers(Server):
             self.ask(s, "")
         self.assertTrue(bbs.wait("logged off$"), bbs.console)
         self.assertEqual(len(re.findall("logged off$", bbs.console, re.M)), 1, bbs.console)
+
+
+class TestForum(Server):
+    """The callers in the forums of a list, which a first run writes."""
+
+    HEAD = "  No  Forum                           Messages\r\n"
+    TWO = "\r\n2 Café Å> "
+    ONE = "\r\n1 The wall> "
+
+    def forums(self, names: str = "2|Caf\xe9 \xc5", settings: str = "") -> Bbs:
+        """The server, with a list. A typed line is ASCII, so the names'
+        other letters come as their codes."""
+        text = "".join(c if 31 < ord(c) < 127 else f'" + CHR$({ord(c)}) + "' for c in names + "\n")
+        return self.start(LOAD + settings + f'324 APPEND#1, FORUM$: PRINT#1, "{text}"; : DCLOSE#1\rRUN\r')
+
+    def enter_forum(self, bbs: Bbs, name: str = "anna") -> socket.socket:
+        """Logged in, in the first of several forums."""
+        s = self.call(bbs)
+        s.sendall(name.encode() + b"\r\n" + REGISTER)
+        self.assertIn(f"Welcome, {name.upper()}. ", self.until(s, self.ONE))
+        return s
+
+    def test_forums(self) -> None:
+        """F, the prompt, and the same numbers in two forums."""
+        bbs = self.forums()
+        s = self.enter_forum(bbs)
+        self.assertEqual(self.ask(s, "f", self.ONE), self.HEAD + "   1  The wall                               0\r\n"
+                                                                 "   2  Café Å                                 0\r\n")
+        self.ask(s, "p", "Subject: ")
+        self.ask(s, "in one", " 1: ")
+        self.assertEqual(self.ask(s, ".", self.ONE), "Message 1 is posted.\r\n")
+        self.assertEqual(self.ask(s, "f 2", self.TWO), "Café Å: There are 0 messages.\r\n")
+        self.assertEqual(self.ask(s, "r 1", self.TWO), "There is no message 1.\r\n")
+        self.ask(s, "p", "Subject: ")
+        self.ask(s, "in two", " 1: ")
+        self.assertEqual(self.ask(s, ".", self.TWO), "Message 1 is posted.\r\n")
+        self.assertIn("Subject: in two\r\n", self.ask(s, "r 1", self.TWO))
+        self.assertIn("  in two\r\n", self.ask(s, "l", self.TWO))
+        self.assertEqual(self.ask(s, "F1", self.ONE), "The wall: There is 1 message.\r\n")
+        self.assertIn("Subject: in one\r\n", self.ask(s, "r 1", self.ONE))
+        self.assertRegex(self.ask(s, "f", self.ONE), r"The wall +1\r\n   2  Café Å +1\r\n$")
+        for text in ("posted message 1/1$", "posted message 2/1$", "read message 2/1$", "read message 1/1$"):
+            self.assertTrue(bbs.wait(text), bbs.console)
+        for bad in ("f 0", "f 3", "f 8", "f 9", "f 999"):
+            self.assertEqual(self.ask(s, bad, self.ONE), f"There is no forum {bad[2:]}.\r\n")
+        for bad in ("f x", "f -1", "forums"):
+            self.assertEqual(self.ask(s, bad, self.ONE), "F needs the number of a forum, as in F 1.\r\n")
+        self.assertNotRegex(bbs.console, r" in \d+$")
+
+    def test_one_forum(self) -> None:
+        """The wall alone has no name in the prompt."""
+        bbs = self.start()
+        s = self.login(bbs)
+        self.assertEqual(self.ask(s, "f"), self.HEAD + "   1  The wall                               0\r\n")
+        self.assertEqual(self.ask(s, "f 1"), "The wall: There are 0 messages.\r\n")
+        self.assertEqual(self.ask(s, "f 2"), "There is no forum 2.\r\n")
+
+    def test_first_forum(self) -> None:
+        """Without forum 1 a caller starts in the next one."""
+        bbs = self.forums("1|\n3|Three\n5|Five")
+        s = self.call(bbs)
+        s.sendall(b"anna\r\n" + REGISTER)
+        self.assertIn("There are 0 messages.", self.until(s, "\r\n3 Three> "))
+        self.assertEqual(self.ask(s, "f", "\r\n3 Three> "),
+                         self.HEAD + "   3  Three                                  0\r\n"
+                                     "   5  Five                                   0\r\n")
+
+    def test_posts_at_once(self) -> None:
+        """Two callers write in two forums, line by line, and then in one."""
+        bbs = self.forums()
+        a, b = self.enter_forum(bbs), self.enter_forum(bbs, "bo")
+        for forum, prompt in ((2, self.TWO), (1, self.ONE)):
+            self.ask(b, f"f {forum}", prompt)
+            for s in (a, b):
+                self.ask(s, "p", "Subject: ")
+            for s, name in ((a, "anna"), (b, "bo")):
+                self.ask(s, f"{name} {forum}", " 1: ")
+            for k in range(2, 6):
+                for s, name in ((a, "anna"), (b, "bo")):
+                    self.ask(s, f"{name} line {k}", f"{k:2}: ")
+            self.assertIn("posted", self.ask(b, ".", prompt))
+            self.assertIn("posted", self.ask(a, ".", self.ONE))
+        for s, prompt, n, name in ((a, self.ONE, 1, "anna 2"), (a, self.ONE, 2, "bo 1"), (a, self.ONE, 3, "anna 1"),
+                                   (b, self.TWO, 1, "bo 2")):
+            if prompt == self.TWO:
+                self.ask(s, "f 2", prompt)
+            text = self.ask(s, f"r {n}", prompt)
+            self.assertIn(f"Subject: {name}\r\n", text)
+            self.assertEqual(re.findall(r"^\w+ line \d", text, re.M),
+                             [f"{name[:-2]} line {k}" for k in range(2, 6)])
+
+    def test_forum_fails(self) -> None:
+        """The other forums work on, and the failed one is read again."""
+        bbs = self.forums(settings='202 DN$ = ""\r7040 F$ = DIR$(DN$, FNWALL$)\r'
+                                   '4077 IF C$ = "AWAY" THEN DN$ = "NONE": P$ = FPRE$: FPRE$ = "NONE/": ENDPROC\r'
+                                   '4078 IF C$ = "BACK" THEN DN$ = "": FPRE$ = P$: ENDPROC\r')
+        s = self.enter_forum(bbs)
+        self.ask(s, "f 2", self.TWO)
+        self.ask(s, "p", "Subject: ")
+        self.ask(s, "in two", " 1: ")
+        self.ask(s, ".", self.TWO)
+        self.ask(s, "away", self.TWO)
+        self.assertEqual(self.ask(s, "r 1", self.TWO), "The messages cannot be read now.\r\n")
+        self.assertRegex(self.ask(s, "f", self.TWO), r"The wall +0\r\n   2  Café Å +\?\r\n$")
+        self.assertEqual(self.ask(s, "f 1", self.ONE), "The wall: There are 0 messages.\r\n")
+        self.assertEqual(self.ask(s, "f 2", self.TWO), "The messages cannot be read now.\r\n")
+        self.ask(s, "back", self.TWO)
+        self.assertEqual(self.ask(s, "f 2", self.TWO), "Café Å: There is 1 message.\r\n")
 
 
 class TestLogin(Server):

@@ -99,6 +99,13 @@ class TestCallers(test_bbs.TestCallers):
         delete_files()
 
 
+class TestForum(test_bbs.TestForum):
+    boot = TestBbs.boot                 # type: ignore[assignment]
+
+    def setUp(self) -> None:
+        delete_files()
+
+
 class TestLogin(test_bbs.TestLogin):
     FILE = TEST_USERS
     boot = TestBbs.boot                 # type: ignore[assignment]
