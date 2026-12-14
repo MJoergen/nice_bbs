@@ -16,12 +16,14 @@ import sys
 import time
 from typing import List
 
-from bridge import BBS_PORT, NICEMON, read_screen  # it puts NiceMonMEGA65's tools in the path
+# bridge puts NiceMonMEGA65's tools in the path
+from bridge import BBS_PORT, CONTROL, NICEMON, PAUSE, read_screen
 from lib.boardlink import ETH_PORT, Eth, Link  # noqa: E402
 
 TEST = "TEST.MSG"
 TEST_LOG = "TEST.LOG"
 BREAK = b"\x03"
+HIMEM = 121856                          # BASIC's default on the MEGA65
 
 
 def sd(host: str, *args: str) -> "subprocess.CompletedProcess[bytes]":
@@ -42,7 +44,12 @@ class Board:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect((host, 1))
             self.caller: str = s.getsockname()[0]
+        control = self.link.read_word(CONTROL)
+        if control & PAUSE:             # by a link that broke off
+            self.link.control(control & ~PAUSE)
         self.stop()
+        # A lower HIMEM stays after the program that set it
+        self.type(f"NEW\rHIMEM = {HIMEM}\r")
         keys = re.sub(r'^IP "[^"]*"\r', "", keys)
         keys = keys.replace("RUN\r", f'205 WALL$ = "{TEST}": LOGF$ = "{TEST_LOG}"\rRUN\r', 1)
         self.type(keys)
@@ -56,11 +63,13 @@ class Board:
     def stop(self) -> None:
         """To READY. in the folder NICE, whatever ran before. The board may
         drop what comes right after the close of the link before this one,
-        as the close ends the line's input, so it is asked again."""
+        as the close ends the line's input, and BASIC reads what is on the
+        screen's row after it too, so it is asked again. The screen is
+        cleared, so that the lines after it find no old text."""
         for k in range(10):
             self.link.send_console(BREAK)
             self.wait("^READY", 0.3)
-            self.type(f'CD "/": PRINT "AT"; " NICE"; {k}\r')
+            self.type(f'CLS: CD "/": PRINT "AT"; " NICE"; {k}\r')
             if self.wait(rf"^AT NICE{k}\nREADY\.\n", 2):
                 self.console = ""
                 return

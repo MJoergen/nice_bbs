@@ -496,7 +496,10 @@ The cases of V0.2:
 - **The log file grows** (V0.2): an append takes longer as the file does, as BASIC
   follows its chain of clusters. In niceemu, on a card with clusters of 512 bytes, the
   worst case, a line takes 0.6 ms in a new file, 3.3 ms at 1 MB, and 27 ms at 10 MB.
-  The R6 and its card are measured in step 6, by `make board-test`.
+  On the R6 and its card (2026-12-14) it takes 3.7 ms in a new file and at 100 KB,
+  and in two runs 6 and 19 ms at 1 MB, and 16 and 18 ms at 10 MB.
+- **The sysop's screen** (V0.2) holds the loop up for 35 ms on the R6 when all of it is
+  drawn, 0.7 ms for the sessions each second, and 0.04 ms when there is nothing to draw.
 - **Messages in a forum** (V0.5): how many, which follows from those times.
 - **Guests** (V0.4): whether one may read without an account.
 - **The time of UTF-8** (V0.1): `PROCSEND` visits each character in BASIC. A page

@@ -242,7 +242,7 @@
 1815  FOR I = 1 TO NCH
 1820   S$ = " " + FNPAD$(STR$(I), 3)
 1825   IF UP(I) THEN
-1830    K = K + 1: D = (TI - TL(I)) DIV 1000000
+1830    K = K + 1: D = INT((TI - TL(I)) / 1000000)
 1835    S$ = S$ + FNPAD$(MID$("name   menu   writingwriting", 7 * ST(I) - 6, 7), 11) + FNPAD$(NA$(I), 17) + FNPAD$(AD$(I), 17)
 1840    S$ = S$ + FNPAD$(SI$(I), 10) + FNPAD$(STR$(D DIV 60) + ":" + RIGHT$("0" + STR$(D MOD 60), 2), 7) + LEFT$(LA$(I), 13)
 1845   ELSE
@@ -787,7 +787,7 @@
 8610 DEF FNIP$
 8620  LOCAL A
 8630  A = PEEK(0xFFFFFFB0)
-8640 = STR$(A DIV 16777216) + "." + STR$(A DIV 65536 MOD 256) + "." + STR$(A DIV 256 MOD 256) + "." + STR$(A MOD 256)
+8640 = STR$((A >> 24) AND 255) + "." + STR$((A >> 16) AND 255) + "." + STR$((A >> 8) AND 255) + "." + STR$(A AND 255)
 9000 REM The error handler. It never touches the card, as an error in it
 9010 REM stops the program. A failure of the card or the network has a DS$.
 9020 FAIL = 1

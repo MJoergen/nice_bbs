@@ -21,6 +21,10 @@ cable.
 The BBS asks the network for an address if the board has none. `IP`, typed
 before the start, shows the address.
 
+If the start gives `Out of memory`, a program that ran before has lowered BASIC's
+`HIMEM`, as the example `MANDELC` does. Type `NEW` and `HIMEM = 121856`, and start the
+BBS again.
+
 ## The sysop's screen
 
 While the BBS runs, the board's screen shows the caller, the messages, and a log of
@@ -33,7 +37,7 @@ what happens. These keys work on the board's keyboard:
 | `T`, a channel, RETURN | Throws out the caller on that channel, the number in the column `CH` |
 | `N`, `P` | Older and newer messages |
 | `L` | The log on more rows, and back |
-| `Q` | Stops the BBS, after a `Y` if someone is on. CTRL-C stops it at once |
+| `Q` | Stops the BBS, after a `Y` if someone is on. CTRL-C stops it at once, and leaves the screen as it is, so type `CLS` before another command |
 
 ESC drops a number or a question. Callers do not see a deleted message, and its
 number is not used again. It stays in your list as `(deleted)`, and its text stays in

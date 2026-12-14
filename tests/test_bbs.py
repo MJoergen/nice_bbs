@@ -818,6 +818,19 @@ class TestStore(unittest.TestCase):
             self.assertTrue(bbs.wait("^DONE\nREADY"), bbs.console)
             return bbs.console.split("\nRUN\n", 1)[1]
 
+    def test_address(self) -> None:
+        """The sysop's screen shows it. From 128.0.0.0 up it is a negative number."""
+        out = self.run_lines(*(f"HEADER = {a}: PRINT FNIP$" for a in (0x0A000009, -1062731453, -1)),
+                             settings="8630 A = HEADER\r")
+        self.assertIn("\n10.0.0.9\n192.168.1.67\n255.255.255.255\nDONE", out)
+
+    def test_long_idle(self) -> None:
+        """An hour, whose microseconds DIV does not take."""
+        out = self.run_lines("UP(1) = 1: ST(1) = 1: TL(1) = TI - 3600000000: PROCSESSIONS",
+                             'PRINT: PRINT "errors"; FAIL')
+        self.assertIn("\nerrors0\n", out)
+        self.assertNotIn(" in 18", out)
+
     def test_post_and_read(self) -> None:
         out = self.run_lines(*self.POST, *self.POST, *self.SHOW)
         self.assertIn("Messages: 0\n", out)
