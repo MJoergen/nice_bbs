@@ -669,6 +669,7 @@ class TestCallers(Server):
         self.assertEqual(self.rest(callers[1]), "\r\nYou were idle for too long. Goodbye.\r\n")
         for s in (callers[0], callers[2]):
             self.ask(s, "")
+        self.assertTrue(bbs.wait("logged off$"), bbs.console)
         self.assertEqual(len(re.findall("logged off$", bbs.console, re.M)), 1, bbs.console)
 
 

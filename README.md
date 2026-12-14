@@ -4,7 +4,7 @@ A bulletin board system in BASIC for the MEGA65 R6 with
 [NiceMon](https://github.com/MJoergen/NiceMonMEGA65). Callers reach it with
 `telnet`, and read and post messages on a wall that is kept on the SD card.
 
-This is V0.2: one caller at a time, and no passwords, so anyone can use any name.
+This is V0.3: three callers at once, and no passwords, so anyone can use any name.
 **Keep it on your own network**: it is not ready for the Internet.
 
 ## Set it up
@@ -27,7 +27,7 @@ BBS again.
 
 ## The sysop's screen
 
-While the BBS runs, the board's screen shows the caller, the messages, and a log of
+While the BBS runs, the board's screen shows the callers, the messages, and a log of
 what happens. These keys work on the board's keyboard:
 
 | Key | What it does |
@@ -57,13 +57,14 @@ Give a name of up to 16 characters, and then:
 | `L` | Lists the latest 20 messages |
 | `R n` | Reads message `n` |
 | `P` | Posts a message: a subject, then up to 20 lines. `.` ends it, and `/A` drops it |
+| `W` | Who is on |
 | `?` | Help |
 | `Q` | Quits |
 
 The terminal must use UTF-8. Danish letters and the rest of ISO 8859-1 work, and
-any other character becomes a `?`. A line holds 78 characters. A second
-caller gets no answer until the first one leaves, and a caller who types nothing
-for 5 minutes is logged off.
+any other character becomes a `?`. A line holds 78 characters. A
+fourth caller is told that the board is full, and a caller who types nothing for 5
+minutes is logged off.
 
 ## Change the settings
 
@@ -77,6 +78,7 @@ its line after a `LOAD`:
 | Line | Setting |
 |---|---|
 | 110 | `PORT`, the port |
+| 150 | `NCH`, the callers at once, 1 to 3 |
 | 182 | `SCRN`, 1 for the sysop's screen, or 0 for a log that scrolls, where `Q` is the only key |
 | 191 | `LOGF$`, the log file, or `""` for none |
 | 194 | `AMAX`, the characters of a name, and `LISTN`, the messages that `L` lists |

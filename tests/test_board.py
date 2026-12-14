@@ -14,6 +14,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import unittest
 from typing import List
 
@@ -106,6 +107,30 @@ class TestSysop(test_bbs.TestSysop):
         """After the server's stop. The link to the board is closed for it."""
         self.doCleanups()
         return get_file(TEST_LOG).decode("latin-1")
+
+    def test_time_of_round(self) -> None:
+        """Prints how long a round of the main loop takes with three callers
+        and the screen, the mean and the longest, in ms. T, put into the
+        program, tells both, and starts afresh."""
+        bbs = self.open("150 NCH = 3\r323 QL = TI: QS = TI: QK = 0: QM = 0\r"
+                        "448 QD = TI - QL: QL = TI: QK = QK + 1: IF QD > QM THEN QM = QD\r"
+                        '4077 IF C$ = "T" THEN PROCSEND(N, STR$((TI - QS) / QK / 1000) + " " + STR$(QM / 1000) + NL$)'
+                        ": QS = TI: QK = 0: QM = 0: ENDPROC\r")
+        callers = [self.login(bbs, name) for name in ("anna", "bo", "carl")]
+        for k, letter in enumerate("xø", 1):
+            self.post(callers[0], "long", *[letter * 78] * 19)
+        print(flush=True)
+        for what, line in (("nothing to do", ""), ("a page of ASCII", "r 1"), ("a page of Danish", "r 2"),
+                           ("a list", "l"), ("who is on", "w")):
+            time.sleep(1)               # what came before is drawn and written
+            self.ask(callers[0], "t")
+            for _ in range(5):
+                if line:
+                    self.ask(callers[1], line)
+                time.sleep(0.5)
+            mean, longest = self.ask(callers[0], "t").split()
+            print(f"a round, {what}: {float(mean):.1f}, the longest {float(longest):.1f} ms", flush=True)
+        self.no_errors(bbs)
 
 
 class TestStore(test_bbs.TestStore):

@@ -583,8 +583,19 @@ The cases of V0.3:
 - **The sysop's screen** (V0.2) holds the loop up for 35 ms on the R6 when all of it is
   drawn, 0.7 ms for the sessions each second, and 0.04 ms when there is nothing to draw.
 - **A round of the main loop** (V0.3) visits three callers, and a page that one of them
-  asks for holds up the others while BASIC encodes it: 56 to 93 ms, as below. Step 5
-  measures it. If a round takes too long, a page is made in parts.
+  asks for holds up the others while BASIC encodes it. On the R6 (2026-12-14), with
+  NiceMon's dev-V3.4 at 40732bb, the sysop's screen on, and a page of 19 lines of 78,
+  in ms:
+
+  | What one caller does | The mean round | The longest |
+  |---|---:|---:|
+  | Nothing | 1.0 | 5 |
+  | Reads a page of ASCII | 1.2 | 84 |
+  | Reads a page of Danish letters | 1.3 | 111 |
+  | `L`, with 2 messages | 1.1 | 18 |
+  | `W` | 1.1 | 12 |
+
+  So a page is made in one go, as a wait of a tenth of a second is hardly seen.
 - **Messages in a forum** (V0.5): how many, which follows from those times.
 - **Guests** (V0.4): whether one may read without an account.
 - **The time of UTF-8** (V0.1): `PROCSEND` visits each character in BASIC. A page
