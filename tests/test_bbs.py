@@ -397,7 +397,7 @@ class TestSession(Server):
         self.assertEqual(self.enter(s, " søren "), "Welcome, SØREN. There are 0 messages. Type ? for help.\r\n")
         self.assertEqual(self.ask(s, "?"),
                          "L     List the latest 20 messages\r\nL n   List from message n down\r\nR n   Read message n\r\n"
-                         "P     Post a message\r\nF     List the forums\r\nF n   Go to forum n\r\nW     Who is on\r\nC     Change your password\r\n?     This help\r\nQ     Quit\r\n")
+                         "P     Post a message\r\nA     Answer the message read last\r\nA n   Answer message n\r\nF     List the forums\r\nF n   Go to forum n\r\nW     Who is on\r\nC     Change your password\r\n?     This help\r\nQ     Quit\r\n")
         self.assertEqual(self.ask(s, "l"), "There are no messages yet. P posts one.\r\n")
         self.assertEqual(self.ask(s, "p", "Subject: "), "")
         self.assertEqual(self.ask(s, "Blåbærgrød | æøåÆØÅ", " 1: "),
@@ -430,6 +430,54 @@ class TestSession(Server):
             self.assertTrue(bbs.wait(f"  {event}$"), bbs.console)
         self.assertNotIn(" in ", bbs.console.split("Port 2323")[1].replace("logged in as", ""))
         self.assertEqual(self.enter(self.call(bbs), "bo"), "Welcome, BO. There are 2 messages. Type ? for help.\r\n")
+
+    def test_replies(self) -> None:
+        """A and A n, Re: once, the line that tells what is answered, and the log."""
+        bbs = self.start()
+        s = self.login(bbs)
+        self.post(s, "Hello world", "first")
+        self.assertEqual(self.ask(s, "a"), "No message was read yet. A n answers message n.\r\n")
+        for line in ("a x", "a -1", "answer"):
+            self.assertEqual(self.ask(s, line), "A needs the number of a message, as in A 17.\r\n")
+        for line in ("a 9", "a 0"):
+            self.assertEqual(self.ask(s, line), f"There is no message {line[2:]}.\r\n")
+        self.ask(s, "r 1")
+        self.assertEqual(self.ask(s, "a", " 1: "), "Answer to message 1: Re: Hello world\r\n"
+                         "Up to 20 lines. A line with only . ends the message, /A drops it.\r\n")
+        self.ask(s, "I agree", " 2: ")
+        self.assertEqual(self.ask(s, "."), "Message 2 is posted.\r\n")
+        self.assertTrue(bbs.wait("posted message 2, a reply to 1$"), bbs.console)
+        self.assertRegex(self.ask(s, "r 2"), rf"^Message 2, by ANNA, {self.DATE}\r\nSubject: Re: Hello world\r\n"
+                         r"Reply to message 1, by ANNA\r\n\r\nI agree\r\n$")
+        self.assertIn("Answer to message 2: Re: Hello world\r\n", self.ask(s, "a", " 1: "))
+        self.assertEqual(self.ask(s, "/a"), "The message is dropped.\r\n")
+        self.ask(s, "a 1", " 1: ")
+        self.assertEqual(self.ask(s, "/a"), "The message is dropped.\r\n")
+        self.post(s, "plain")           # after a dropped reply
+        self.assertNotIn("Reply", self.ask(s, "r 3"))
+        self.post(s, "x" * 78)
+        self.assertIn(f"Answer to message 4: Re: {'x' * 74}\r\n", self.ask(s, "a 4", " 1: "))
+        self.assertEqual(self.ask(s, "."), "Message 5 is posted.\r\n")
+        self.assertIn(f"Subject: Re: {'x' * 74}\r\nReply to message 4, by ANNA\r\n", self.ask(s, "r 5"))
+        self.post(s, "RE: shout")
+        self.assertIn("Answer to message 6: RE: shout\r\n", self.ask(s, "a 6", " 1: "))
+        self.ask(s, "/a")
+        self.assertRegex(self.ask(s, "l"), r"\r\n   2  \S+ \S+  ANNA +Re: Hello world\r\n")
+        self.assertNotRegex(bbs.console, r" in \d+$")
+
+    def test_reply_to_deleted(self) -> None:
+        """It tells the number alone, and that message cannot be answered."""
+        bbs = self.start(LOAD + '@START APPEND#1, WALL$: PRINT#1, "@1|1|t|BO|1|3|one": PRINT#1, " x"\r'
+                         '@START PRINT#1, "@2|2|t|BO|1|4|1|Re: one": PRINT#1, " ok"\r'
+                         '@START PRINT#1, "@2|3|t|BO|1|4|2|Re: one": PRINT#1, " so"\r'
+                         '@START PRINT#1, "@1|1|t|BO|0|0|": DCLOSE#1\rRUN\r')
+        s = self.login(bbs)
+        self.assertEqual(self.ask(s, "r 2"), "Message 2, by BO, t\r\nSubject: Re: one\r\nReply to message 1\r\n\r\nok\r\n")
+        self.assertIn("Reply to message 2, by BO\r\n", self.ask(s, "r 3"))
+        self.assertEqual(self.ask(s, "a 1"), "There is no message 1.\r\n")
+        self.ask(s, "r 2")
+        self.assertIn("Answer to message 2: Re: one\r\n", self.ask(s, "a", " 1: "))
+        self.assertEqual(self.ask(s, "."), "Message 4 is posted.\r\n")
 
     def test_names(self) -> None:
         bbs = self.start()
@@ -2008,6 +2056,26 @@ class TestStore(unittest.TestCase):
                 self.assertTrue(self.wall().startswith(wall))
                 self.assertIn(f"Messages: {left + 1}\n", self.run_lines())
 
+    def test_replies(self) -> None:
+        """The header of the version 2, also after a restart, and one that is
+        damaged. A reply that is deleted gets a record of the version 1."""
+        reply = "RE(1) = 1: " + self.POST[1] + ": RE(1) = 0"
+        out = self.run_lines(*self.POST, self.POST[0], reply, *self.SHOW,
+                             'PROCHEAD(2): PRINT "reply to "; HR: PROCHEAD(1): PRINT "reply to "; HR')
+        self.assertIn("posted 2 0\n", out)
+        self.assertIn("\n" + self.ANNA.format(2) + "DONE".join(["reply to 1\nreply to 0\n", ""]), out)
+        self.assertRegex(self.wall().decode(), rf"\n@2\|2\|{self.TIME}\|ANNA\|2\|33\|1\|A \| subject\n The first")
+        out = self.run_lines('PROCHEAD(2): PRINT "reply to "; HR; " "; HNO', "PROCDELETE(2)", "PROCHEAD(2): PRINT HD; HR")
+        self.assertIn("\nreply to 1 2\n10\nDONE", out)
+        self.assertRegex(self.wall().decode(), rf"\n@1\|2\|{self.TIME}\|ANNA\|0\|0\|\n$")
+        for bad in (b"@2|1|t|BO|0|0|0|s", b"@2|1|t|BO|0|0|x|s", b"@2|1|t|BO|0|0|s", b"@3|1|t|BO|0|0|1|s",
+                    b"@2|1|t|BO|0|0|1001|s", b"@12|1|t|BO|0|0|s"):
+            with self.subTest(bad):
+                self.put(bad + b"\n@2|2|t|BO|0|0|1|Re: s\n")
+                out = self.run_lines(*self.SHOW)
+                self.assertIn(f"{self.WALL} is damaged after message 0\nMessages: 1\n", out)
+                self.assertIn("\n#2/BO/Re: s/0/0\nDONE", out)
+
     def test_no_such_message(self) -> None:
         """That is no failure, on an empty wall either."""
         show = 'PROCFETCH(1, M): PRINT "read "; HNO; " "; FAIL; " "; BN(1)'
@@ -2260,7 +2328,8 @@ class TestUsers(unittest.TestCase):
                            ("short hash", self.record("ANNA", digest=self.HASH[1:])),
                            ("no hex", self.record("ANNA", digest="G" + self.HASH[1:])),
                            ("a blank", self.record("ANNA", digest=self.HASH[:-1] + " ")),
-                           ("long", b"@1|" + b"x" * 400 + b"\n"))):
+                           ("long", b"@1|" + b"x" * 400 + b"\n"),
+                           ("version 2", self.record("ANNA").replace(b"@1|", b"@2|x|")))):
             with self.subTest(name):
                 self.put_users(line + bo)
                 out = self.run_lines(*self.SHOW)

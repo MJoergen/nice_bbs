@@ -23,7 +23,7 @@ AFTER = {
     "READY": "PROCSTARTHASH: PROCSTARTLOG",     # after that, before the main loop
     "ROUND": "PROCSAVELOG(WT)",                 # at the end of each round of the loop
     "LINE": 'A$ = LN$(N): LN$(N) = ""',         # a line of a caller, A$, before its use
-    "COMMAND": 'IF C$ = "C" THEN',              # a command more, C$
+    "COMMAND": 'LA$(N) = C$',                   # a command more, C$, before the others
     "BODY": 'IF C$ = "/A" THEN PROCDROP(N)',    # a line of a body more, C$
     "BODYLINE": "IF BN(N) >= BMAX THEN ENDPROC",  # the same before it is kept
     "SHA": "DEF FNSHA(",                        # in the compiled function

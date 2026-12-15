@@ -62,7 +62,7 @@
 10840 DIM FT$(FMAX), MP%(FMAX, NMAX), MTOP(FMAX), MCNT(FMAX), MDEL(FMAX), WOK(FMAX), TORN(FMAX): FM = 1: FCNT = 1
 10850 REM BN, BD$: the lines of a body, which channel N writes or reads, and in
 10860 REM row 0 the sysop. HF$: the fields of a record.
-10870 DIM BN(NCH), BD$(NCH, BMAX), HF$(5)
+10870 DIM BN(NCH), BD$(NCH, BMAX), HF$(6)
 
 10900 REM ## The users: the name, the date of the registration, U or L for a locked
 10910 REM one, the hash's iterations, salt, and hash, and the wrong passwords. The
@@ -73,6 +73,8 @@
 11010 REM 4 a line of a body, 0 nothing, as the session is over, and at a login 5
 11020 REM to 9, at PROCYESNO. NA$: the name. UR: the user's number after the login.
 11030 DIM ST(NCH), NA$(NCH), SU$(NCH), UR(NCH), PW$(NCH), SL$(NCH), TR(NCH), HJ(NCH), HW(NCH), CF(NCH), LP(NCH)
+11035 REM LR: the message read last, RE: the one that the post being written answers
+11036 DIM LR(NCH), RE(NCH)
 
 11100 REM ## The log's latest lines: line K is in LG$(K MOD LGN). LT: the lines so
 11110 REM far, LW: those in the file. WT: the wait from TW, the last write.
@@ -427,6 +429,7 @@
 16730  PROCFETCH(0, M)
 16740  IF FNNONE(M) THEN ENDPROC
 16750  V1$ = " MESSAGE " + STR$(M) + ", by " + HA$ + ", " + LEFT$(HT$, 16)
+16755  IF HR > 0 THEN V1$ = V1$ + ", a reply to " + STR$(HR)
 16760  V2$ = " Subject: " + HS$
 16770  VW = 1: VB = 0
 16780  PROCPAGE
@@ -693,7 +696,7 @@
 21040  PROCRAW(N, CHR$(255) + CHR$(253) + CHR$(0))
 21050  PROCSEND(N, NL$ + "NICE BBS " + VER$ + NL$)
 21060  PROCSEND(N, "A bulletin board in BASIC on a MEGA65" + NL$ + NL$)
-21070  ST(N) = 1: NA$(N) = "": UR(N) = 0: TR(N) = 0: HW(N) = 0: CF(N) = FNFIRST
+21070  ST(N) = 1: NA$(N) = "": UR(N) = 0: TR(N) = 0: HW(N) = 0: CF(N) = FNFIRST: LR(N) = 0: RE(N) = 0
 21080  PROCPROMPT(N)
 21090 ENDPROC
 
@@ -765,7 +768,7 @@
 21970  NEXT I
 21980  UR(N) = K: ST(N) = 2: SI$(N) = RIGHT$(TIME$, 8): TR(N) = 0
 21990  PROCLOG(N, "logged in as " + NA$(N))
-22000  CF(N) = FNFIRST: FM = CF(N): LP(N) = 0
+22000  CF(N) = FNFIRST: FM = CF(N): LP(N) = 0: LR(N) = 0
 22010  PROCSEND(N, "Welcome, " + NA$(N) + ". ")
 22020  PROCREADY
 22030  IF FAIL THEN PROCNOCARD(N) ELSE PROCSEND(N, FNCOUNT$ + " Type ? for help." + NL$)
@@ -922,6 +925,7 @@
 24070  IF LEFT$(C$, 1) = "R" THEN PROCSHOW(N, FNWHOLE(TRIM$(MID$(C$, 2)))): ENDPROC
 24080  IF LEFT$(C$, 1) = "F" THEN PROCFORUM(N, TRIM$(MID$(C$, 2))): ENDPROC
 24090  IF C$ = "P" THEN PROCCOMPOSE(N): ENDPROC
+24095  IF LEFT$(C$, 1) = "A" THEN PROCANSWER(N, TRIM$(MID$(C$, 2))): ENDPROC
 24100  IF C$ = "Q" THEN PROCQUIT(N): ENDPROC
 24110  IF C$ = "W" THEN PROCWHO(N): ENDPROC
 24120  IF C$ = "C" THEN ST(N) = 6: ENDPROC
@@ -934,6 +938,8 @@
 24225  PROCSEND(N, "L n   List from message n down" + NL$)
 24230  PROCSEND(N, "R n   Read message n" + NL$)
 24240  PROCSEND(N, "P     Post a message" + NL$)
+24242  PROCSEND(N, "A     Answer the message read last" + NL$)
+24244  PROCSEND(N, "A n   Answer message n" + NL$)
 24250  PROCSEND(N, "F     List the forums" + NL$)
 24260  PROCSEND(N, "F n   Go to forum n" + NL$)
 24270  PROCSEND(N, "W     Who is on" + NL$)
@@ -985,13 +991,25 @@
 24740  PROCFETCH(N, M)
 24750  IF FAIL THEN PROCNOCARD(N): ENDPROC
 24760  IF HNO = 0 THEN PROCSEND(N, "There is no message " + STR$(M) + "." + NL$): ENDPROC
-24770  PROCLOG(N, "read message " + FNNUMBER$(M))
+24770  PROCLOG(N, "read message " + FNNUMBER$(M)): LR(N) = M
 24780  PROCSEND(N, "Message " + STR$(M) + ", by " + HA$ + ", " + LEFT$(HT$, 16) + NL$)
-24790  PROCSEND(N, "Subject: " + HS$ + NL$ + NL$)
+24790  PROCSEND(N, "Subject: " + HS$ + NL$)
+24792  IF HR > 0 THEN PROCREPLYTO(N, HR)
+24794  PROCSEND(N, NL$)
 24800  DO WHILE K < BN(N)
 24810   K = K + 1: PROCSEND(N, BD$(N, K) + NL$)
 24820  LOOP
 24830 ENDPROC
+
+24840 REM ## The line of a reply that tells what it answers. The body stays in BD$.
+24841 DEF PROCREPLYTO(N, M)
+24842  LOCAL A$
+24843  A$ = "Reply to message " + STR$(M)
+24844  PROCHEAD(M)
+24845  IF HNO > 0 AND HD = 0 THEN A$ = A$ + ", by " + HA$
+24846  FAIL = 0
+24847  PROCSEND(N, A$ + NL$)
+24848 ENDPROC
 
 24900 REM ## The hash of a new password, for a registration or a change
 24910 DEF PROCNEWHASH(N, H$)
@@ -1047,7 +1065,7 @@
 25700 REM ## A caller whose forum the sysop has hidden goes on in the first one
 25710 DEF PROCHIDDEN(N)
 25720  IF FT$(CF(N)) <> "" THEN ENDPROC
-25730  CF(N) = FNFIRST
+25730  CF(N) = FNFIRST: LR(N) = 0
 25740  PROCSEND(N, "The sysop has hidden this forum. You are in " + FT$(CF(N)) + " now." + NL$)
 25750 ENDPROC
 
@@ -1059,7 +1077,7 @@
 25850  IF F < 0 THEN PROCSEND(N, "F needs the number of a forum, as in F 1." + NL$): ENDPROC
 25860  IF F > 0 AND F <= FMAX THEN A$ = FT$(F) ELSE A$ = ""
 25870  IF A$ = "" THEN PROCSEND(N, "There is no forum " + STR$(F) + "." + NL$): ENDPROC
-25880  CF(N) = F: FM = F
+25880  CF(N) = F: FM = F: LR(N) = 0
 25890  PROCREADY
 25900  IF FAIL THEN PROCNOCARD(N) ELSE PROCSEND(N, A$ + ": " + FNCOUNT$ + NL$)
 25910 ENDPROC
@@ -1082,10 +1100,28 @@
 26150  ST(N) = 3
 26160 ENDPROC
 
+26170 REM ## A reply to message A$, or with "" to the one read last. Its subject is
+26171 REM the old one behind Re:, which is not put there twice.
+26172 DEF PROCANSWER(N, A$)
+26173  LOCAL M
+26174  IF A$ = "" THEN M = LR(N) ELSE M = FNWHOLE(A$)
+26175  IF A$ = "" AND M = 0 THEN PROCSEND(N, "No message was read yet. A n answers message n." + NL$): ENDPROC
+26176  IF M < 0 THEN PROCSEND(N, "A needs the number of a message, as in A 17." + NL$): ENDPROC
+26177  PROCHEAD(M)
+26178  IF FAIL THEN PROCNOCARD(N): ENDPROC
+26179  IF HNO > 0 THEN IF HD THEN HNO = 0
+26180  IF HNO = 0 THEN PROCSEND(N, "There is no message " + STR$(M) + "." + NL$): ENDPROC
+26181  IF MTOP(FM) >= NMAX THEN PROCSEND(N, FT$(FM) + " is full." + NL$): ENDPROC
+26182  IF UPPER$(LEFT$(HS$, 4)) <> "RE: " THEN HS$ = "Re: " + HS$
+26183  HS$ = LEFT$(HS$, 78)
+26184  PROCSEND(N, "Answer to message " + STR$(M) + ": " + HS$ + NL$)
+26185  PROCSUBJECT(N, HS$): RE(N) = M
+26186 ENDPROC
+
 26200 REM ##
 26210 DEF PROCSUBJECT(N, A$)
 26220  IF A$ = "" OR UPPER$(A$) = "/A" THEN PROCDROP(N): ENDPROC
-26230  SU$(N) = A$: BN(N) = 0: ST(N) = 4
+26230  SU$(N) = A$: BN(N) = 0: ST(N) = 4: RE(N) = 0
 26240  PROCSEND(N, "Up to " + STR$(BMAX) + " lines. A line with only . ends the message, /A drops it." + NL$)
 26250 ENDPROC
 
@@ -1109,7 +1145,9 @@
 26510  PROCPOST(N, NA$(N), SU$(N))
 26520  IF FAIL THEN PROCSEND(N, "The message cannot be saved now. A . tries again, /A drops it." + NL$): ENDPROC
 26530  ST(N) = 2
-26540  PROCLOG(N, "posted message " + FNNUMBER$(HNO))
+26540  A$ = "posted message " + FNNUMBER$(HNO)
+26545  IF RE(N) > 0 THEN A$ = A$ + ", a reply to " + STR$(RE(N))
+26547  PROCLOG(N, A$)
 26550  PROCSEND(N, "Message " + STR$(HNO) + " is posted." + NL$)
 26560 ENDPROC
 
@@ -1277,24 +1315,28 @@
 
 29600 REM ## Takes a header apart: HNO, its number, or 0 when it is none, HT$, the
 29610 REM time, HA$, the author, HL and HB, the body's lines and bytes, and HS$
-29620 REM HD: 1 for the record of a deleted message, which has no subject
+29620 REM HD: 1 for the record of a deleted message, which has no subject. HR: the
+29625 REM message that a reply, of the version 2, answers, or 0.
 29630 DEF PROCHEADER(H$)
 29640  LOCAL I
-29650  HNO = 0
-29660  IF FNFIELDS(H$) = 0 THEN ENDPROC
+29650  HNO = 0: HR = 0
+29660  IF FNFIELDS(H$, 2) = 0 THEN ENDPROC
+29665  IF HV = 2 THEN HR = FNWHOLE(HF$(6)): IF HR < 1 OR HR > NMAX THEN ENDPROC
 29670  HT$ = HF$(2): HA$ = HF$(3): HS$ = HF$(0)
 29680  HL = FNWHOLE(HF$(4)): HB = FNWHOLE(HF$(5)): I = FNWHOLE(HF$(1))
 29690  IF HL = 0 AND HS$ = "" THEN HD = 1 ELSE HD = 0
 29700  IF HL >= 0 AND HB >= 0 AND I <= NMAX AND I > 0 THEN HNO = I
 29710 ENDPROC
 
-29800 REM ## Whether A$ is a record, with its fields in HF$(1) to HF$(5), and the
-29810 REM rest in HF$(0)
-29820 DEF FNFIELDS(A$)
+29800 REM ## Whether A$ is a record of a version HV up to V, with its fields in HF$(1)
+29810 REM to HF$(5), and one more for each version after 1, and the rest in HF$(0)
+29820 DEF FNFIELDS(A$, V)
 29830  LOCAL E, I, P
-29840  IF LEFT$(A$, 3) <> "@1|" THEN = 0
+29840  IF LEFT$(A$, 1) <> "@" OR MID$(A$, 3, 1) <> "|" THEN = 0
+29842  HV = INSTR("12", MID$(A$, 2, 1))
+29844  IF HV = 0 OR HV > V THEN = 0
 29850  P = 4
-29860  FOR I = 1 TO 5
+29860  FOR I = 1 TO 4 + HV
 29870   E = INSTR(A$, "|", P)
 29880   IF E = 0 THEN = 0
 29890   HF$(I) = MID$(A$, P, E - P): P = E + 1
@@ -1360,9 +1402,11 @@
 30640 ENDPROC
 
 30700 REM ## Appends a message with the body of BD$(N, 1) to BD$(N, BN(N)). A$, the
-30710 REM author, has no |. HNO is its number, or 0 with FAIL.
+30710 REM author, has no |. HNO is its number, or 0 with FAIL. A reply to RE(N) has
+30715 REM the header of the version 2, with that number behind the bytes.
 30720 DEF PROCPOST(N, A$, S$)
-30730  LOCAL B, K
+30730  LOCAL B, K, V$
+30735  V$ = "@1|": IF RE(N) > 0 THEN V$ = "@2|": S$ = STR$(RE(N)) + "|" + S$
 30740  HNO = 0
 30750  PROCREADY
 30760  IF FAIL THEN ENDPROC
@@ -1370,7 +1414,7 @@
 30780  DO WHILE K < BN(N)
 30790   K = K + 1: B = B + LEN(BD$(N, K)) + 2
 30800  LOOP
-30810  PROCRECORD(N, "@1|" + STR$(MTOP(FM) + 1) + "|" + TIME$ + "|" + A$ + "|" + STR$(BN(N)) + "|" + STR$(B) + "|" + S$, BN(N))
+30810  PROCRECORD(N, V$ + STR$(MTOP(FM) + 1) + "|" + TIME$ + "|" + A$ + "|" + STR$(BN(N)) + "|" + STR$(B) + "|" + S$, BN(N))
 30820  IF FAIL THEN ENDPROC
 30830  MTOP(FM) = MTOP(FM) + 1: MCNT(FM) = MCNT(FM) + 1: MP%(FM, MTOP(FM)) = HP + 1: HNO = MTOP(FM)
 30840 ENDPROC
@@ -1564,7 +1608,7 @@
 34410 DEF PROCUSER(A$)
 34420  LOCAL I
 34430  UNO = 0
-34440  IF FNFIELDS(A$) = 0 THEN ENDPROC
+34440  IF FNFIELDS(A$, 1) = 0 THEN ENDPROC
 34450  I = FNWHOLE(HF$(4))
 34460  IF HF$(1) = "" OR I < 1 OR HF$(3) <> "U" AND HF$(3) <> "L" THEN ENDPROC
 34470  IF FNHEX(HF$(5), 32) = 0 OR FNHEX(HF$(0), 64) = 0 THEN ENDPROC
