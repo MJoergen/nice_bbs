@@ -5,9 +5,12 @@ Usage: tests/parallel.py CARD JOBS [Class | Class.test ...]
 
 Each test is a run of test_bbs.py of its own, with its own copy of CARD, its
 own niceemu, which takes a whole core of the PC, and a free port. The tests
-in ALONE measure time, and run one by one after the others.
+in ALONE measure time, and run one by one after the others. Those in SPLIT
+have cases, whose parts run side by side. The slowest of the last run, whose
+times are in TIMES, start first.
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -21,7 +24,11 @@ import test_bbs
 PROGRAM = os.path.abspath(test_bbs.__file__)
 ALONE = {"TestCallers.test_who", "TestLogin.test_wrong", "TestLogin.test_others_meanwhile",
          "TestQueue.test_stuck", "TestQueue.test_last_words", "TestSysop.test_new_password"}
+# The parts of a test's cases, at about 15 s each
+SPLIT = {"TestStore.test_damaged": 5, "TestUsers.test_damaged": 5, "TestForums.test_damaged_list": 4,
+         "TestForums.test_list": 3}
 SLOWEST = 5                             # how many are listed at the end
+TIMES = os.path.join(os.path.dirname(PROGRAM), "..", "build", "times.json")
 
 
 def names(suite: unittest.TestSuite) -> Iterator[str]:
@@ -33,10 +40,13 @@ def names(suite: unittest.TestSuite) -> Iterator[str]:
 
 
 def run(card: str, name: str) -> Tuple[str, bool, float, str]:
-    """The test's name, whether it passed, its seconds, and what it printed."""
+    """The test's name, whether it passed, its seconds, and what it printed.
+    A part has its number behind the name, as in TestStore.test_damaged 2/5."""
     start = time.monotonic()
-    res = subprocess.run([sys.executable, PROGRAM, card, name], stdin=subprocess.DEVNULL,
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    test, _, piece = name.partition(" ")
+    env = dict(os.environ, PART=piece) if piece else None
+    res = subprocess.run([sys.executable, PROGRAM, card, test], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
     return name, res.returncode == 0, time.monotonic() - start, res.stdout.decode(errors="replace")
 
 
@@ -52,12 +62,19 @@ def main() -> None:
     if not tests:
         sys.exit("parallel.py: there are no such tests")
     every = set(names(loader.loadTestsFromModule(test_bbs)))
-    if ALONE - every:
-        sys.exit(f"parallel.py: ALONE has tests that are not there: {ALONE - every}")
+    if (ALONE | set(SPLIT)) - every:
+        sys.exit(f"parallel.py: ALONE or SPLIT has tests that are not there: {(ALONE | set(SPLIT)) - every}")
+    tests = [f"{t} {k}/{SPLIT[t]}" if t in SPLIT else t for t in tests for k in range(1, SPLIT.get(t, 1) + 1)]
+    try:
+        with open(TIMES) as f:
+            times = json.load(f)
+    except (OSError, ValueError):
+        times = {}
 
     start = time.monotonic()
     done: List[Tuple[str, bool, float, str]] = []
     for group, workers in (([t for t in tests if t not in ALONE], jobs), ([t for t in tests if t in ALONE], 1)):
+        group.sort(key=lambda name: -times.get(name, 0))
         with ThreadPoolExecutor(workers) as pool:
             for future in as_completed([pool.submit(run, card, name) for name in group]):
                 name, passed, seconds, out = future.result()
@@ -67,6 +84,10 @@ def main() -> None:
                     if line.startswith("free words"):
                         print(" " * 12 + line.rstrip("."), flush=True)
 
+    times.update({name: round(seconds, 1) for name, passed, seconds, _ in done if passed})
+    os.makedirs(os.path.dirname(TIMES), exist_ok=True)
+    with open(TIMES, "w") as f:
+        json.dump(times, f, indent=0, sort_keys=True)
     failed = sorted(result for result in done if not result[1])
     for name, _, _, out in failed:
         print(f"\n{'=' * 70}\n{name}\n{out}")

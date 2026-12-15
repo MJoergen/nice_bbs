@@ -47,6 +47,15 @@ ONE = "@SET NCH = 1\r"                   # one caller at a time, so always chann
 ECHO = LOAD + "@LINE PROCSEND(N, A$ + NL$): ENDPROC\r"
 
 
+def part(cases: tuple) -> tuple:
+    """The cases of a test, or with PART=K/N in the environment the Kth of N
+    parts of them, so that tests/parallel.py can run the parts side by side."""
+    if "PART" not in os.environ:
+        return cases
+    k, n = map(int, os.environ["PART"].split("/"))
+    return cases[k - 1::n]
+
+
 def plain(data: bytes) -> str:
     """The text without telnet's options."""
     return re.sub(rb"\xff[\xfb-\xfe].", b"", data, flags=re.S).decode()
@@ -1976,7 +1985,7 @@ class TestStore(unittest.TestCase):
         """Each message after a damage is found, and one posted after it too."""
         one = b"@1|1|2026-12-13 14:30:00|BO|1|7|one\n first\n"
         two = b"@1|2|2026-12-13 14:31:00|BO|1|8|two\n second\n"
-        for name, wall, left, after in (
+        for name, wall, left, after in part((
                 ("count too small", one.replace(b"|7|", b"|3|") + two, 2, 1),
                 ("count too large", one.replace(b"|7|", b"|9|") + two, 2, 1),
                 ("count past the end", one.replace(b"|7|", b"|999999999|") + two, 2, 1),
@@ -1986,7 +1995,7 @@ class TestStore(unittest.TestCase):
                 ("text between", one + b"\0\xff@1|\n\n" + two, 2, 1),
                 ("CR LF", (one + two).replace(b"\n", b"\r\n"), 2, 1),
                 ("cut in a body", one + two[:-4], 2, 2),
-                ("cut in a header", one + two[:20], 1, 1)):
+                ("cut in a header", one + two[:20], 1, 1))):
             with self.subTest(name):
                 self.put(wall)
                 out = self.run_lines(*self.SHOW, *self.POST, "M = MTOP(FM): PROCFETCH(1, M)", self.SHOW[1])
@@ -2093,13 +2102,13 @@ class TestForums(unittest.TestCase):
 
     def test_list(self) -> None:
         """The last line of a number counts, and no name hides the forum."""
-        for data, shown in (
+        for data, shown in part((
                 ("2|Two\n8|Eight", "1/The wall 2/Two 8/Eight"),
                 ("1|Første\r\n3| A | b \r\n", "1/Første 3/A | b"),
                 ("2|Two\n1|\n3|Old\n3|New\n", "2/Two 3/New"),
                 ("2|Two\n2|\n", "1/The wall"),
                 ("1|\n", "1/The wall"),            # one is left
-                ("2|" + "x" * 30 + "\n", "1/The wall 2/" + "x" * 30)):
+                ("2|" + "x" * 30 + "\n", "1/The wall 2/" + "x" * 30))):
             with self.subTest(data):
                 self.put_file(self.LIST, data.encode("latin-1"))
                 out = self.run_lines(*self.SHOW)
@@ -2109,7 +2118,7 @@ class TestForums(unittest.TestCase):
 
     def test_damaged_list(self) -> None:
         """The lines before and behind the damage count, and the log tells."""
-        for bad in (b"9|Nine", b"0|Zero", b"x", b"4", b"22|Two", b"5|" + b"x" * 31, b"5|\x9b2J", b"|"):
+        for bad in part((b"9|Nine", b"0|Zero", b"x", b"4", b"22|Two", b"5|" + b"x" * 31, b"5|\x9b2J", b"|")):
             with self.subTest(bad):
                 self.put_file(self.LIST, b"2|Two\n" + bad + b"\n" + bad + b"\n3|Three\n")
                 out = self.run_lines(*self.SHOW)
@@ -2245,13 +2254,13 @@ class TestUsers(unittest.TestCase):
     def test_damaged(self) -> None:
         """A bad line is skipped and told, and what comes after it counts."""
         bo = self.record("BO")
-        for name, line in (("no record", b"junk\n"), ("empty", b"\n"), ("no name", self.record("")),
+        for name, line in part((("no record", b"junk\n"), ("empty", b"\n"), ("no name", self.record("")),
                            ("state", self.record("ANNA", "X")), ("no iterations", self.record("ANNA", count=0)),
                            ("short salt", self.record("ANNA", salt=self.SALT[1:])),
                            ("short hash", self.record("ANNA", digest=self.HASH[1:])),
                            ("no hex", self.record("ANNA", digest="G" + self.HASH[1:])),
                            ("a blank", self.record("ANNA", digest=self.HASH[:-1] + " ")),
-                           ("long", b"@1|" + b"x" * 400 + b"\n")):
+                           ("long", b"@1|" + b"x" * 400 + b"\n"))):
             with self.subTest(name):
                 self.put_users(line + bo)
                 out = self.run_lines(*self.SHOW)
