@@ -50,7 +50,7 @@ BBS_PORT = 2323                         # PORT in src/bbs.bas
 WINDOW = 8192                           # the bytes held for a side that reads slowly
 # The program with lines that change its settings, and then the RUN.
 # places.py tells what an @NAME is.
-LOAD_SCREEN = 'IP "10.0.0.9"\rLOAD "BBS/BBS"\r'
+LOAD_SCREEN = 'IP "10.0.0.9"\rLOAD "/BBS/BBS"\r'
 LOAD = LOAD_SCREEN + "@SET SCRN = 0\r"  # the log printed, with no screen
 KEYS = LOAD + "RUN\r"
 SCREEN = 0xFFFF0000                     # 32 rows of 80 words, a character in bits 7..0

@@ -20,7 +20,7 @@ seconds in place of about 7.
    NiceMonMEGA65 beside this one, the network can do it: type `DIR` on the board,
    which mounts the card, and then `make put ETH=IP` on the PC, with the board's
    address in place of `IP`.
-2. On the board, type `RUN "BBS/BBS"`.
+2. On the board, type `RUN "/BBS/BBS"`.
 
 If you used V0.4, read [Move from V0.4](#move-from-v04) first, or for V0.3 [Move from
 V0.3](#move-from-v03).
@@ -122,7 +122,7 @@ minutes is logged off.
 The settings are at the top of the program. To change one for a single run, type
 its line after a `LOAD`:
 
-    LOAD "BBS/BBS"
+    LOAD "/BBS/BBS"
     10120 PORT = 2400
     RUN
 

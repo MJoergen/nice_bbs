@@ -29,7 +29,7 @@ The issue was written before BASIC had TCP. Since then:
 
 | NiceMon | What the BBS uses |
 |---|---|
-| V3.3.1 | What V0.1 to V0.5 need. `RUN "BBS/BBS"` enters the folder `NICE/BBS`, so the program finds its data files beside it. |
+| V3.3.1 | What V0.1 to V0.5 need. `RUN "/BBS/BBS"` enters the folder `NICE/BBS`, so the program finds its data files beside it. |
 | V3.4 | [#211](https://github.com/MJoergen/NiceMonMEGA65/issues/211): a random word at `0xFFFFFF52`, for the passwords' salts, and TCP sequence numbers that cannot be guessed. Needed before the Internet. `COMPILE`, which makes the hash of V0.4 about 12 times as fast. |
 | V3.5 | Not planned yet, so nothing depends on it. |
 

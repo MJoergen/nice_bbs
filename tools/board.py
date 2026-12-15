@@ -28,7 +28,7 @@ TEST_LIST = "TEST.FRM"
 TEST_SEEN = "TEST.SEN"
 TEST_PREFIX = "TEST"
 BREAK = b"\x03"
-LOAD_LINE = 'LOAD "BBS/BBS"\r'
+LOAD_LINE = 'LOAD "/BBS/BBS"\r'
 HIMEM = 121856                          # BASIC's default on the MEGA65
 
 
@@ -69,7 +69,7 @@ class Board:
         keys = numbered(keys)
         load, found, rest = keys.partition(LOAD_LINE)
         self.type(load + found)
-        if found and not self.wait(r'^LOAD "BBS/BBS"\nREADY\.$', 30):
+        if found and not self.wait(r'^LOAD "/BBS/BBS"\nREADY\.$', 30):
             raise RuntimeError("the LOAD did not end: " + self.console)
         self.type(rest)
 

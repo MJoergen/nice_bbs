@@ -29,7 +29,7 @@ help:
 	@echo "make emu                   build niceemu with its window, for both"
 	@echo "make card                  make build/card.img, a card with the BBS alone"
 	@echo "make load ETH=IP           type the BBS into the board, and run it"
-	@echo "make put ETH=IP            copy the BBS to the board's card, for RUN \"BBS/BBS\""
+	@echo "make put ETH=IP            copy the BBS to the board's card, for RUN \"/BBS/BBS\""
 	@echo "make board-test ETH=IP     run the tests on the board; they stop what runs there"
 	@echo "make clean                 delete build/, with the card of make play"
 	@echo "PORT=DEVICE reaches the board over its UART in place of ETH=IP, and"

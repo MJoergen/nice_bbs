@@ -1,5 +1,5 @@
 10000 REM nice_bbs, a bulletin board system for the NICE platform (PLAN.md).
-10010 REM It needs NiceMon V3.3.1 or later. RUN "BBS/BBS" starts it, and Q on
+10010 REM It needs NiceMon V3.3.1 or later. RUN "/BBS/BBS" starts it, and Q on
 10020 REM the keyboard stops it.
 
 10100 REM ## The settings. A line typed after a LOAD changes one for the run.
