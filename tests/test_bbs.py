@@ -387,7 +387,7 @@ class TestSession(Server):
         s = self.call(bbs)
         self.assertEqual(self.enter(s, " søren "), "Welcome, SØREN. There are 0 messages. Type ? for help.\r\n")
         self.assertEqual(self.ask(s, "?"),
-                         "L     List the latest 20 messages\r\nR n   Read message n\r\n"
+                         "L     List the latest 20 messages\r\nL n   List from message n down\r\nR n   Read message n\r\n"
                          "P     Post a message\r\nF     List the forums\r\nF n   Go to forum n\r\nW     Who is on\r\nC     Change your password\r\n?     This help\r\nQ     Quit\r\n")
         self.assertEqual(self.ask(s, "l"), "There are no messages yet. P posts one.\r\n")
         self.assertEqual(self.ask(s, "p", "Subject: "), "")
@@ -411,7 +411,7 @@ class TestSession(Server):
                              ("r 999999999", "There is no message 999999999.\r\n"),
                              ("r", "R needs the number of a message, as in R 1.\r\n"),
                              ("r -1", "R needs the number of a message, as in R 1.\r\n"),
-                             ("list", "There is no such command. Type ? for help.\r\n"),
+                             ("list", "L needs the number of a message, as in L 17.\r\n"),
                              ("", "")):
             self.assertEqual(self.ask(s, line), answer)
         s.sendall(b"q\r\n")
@@ -438,8 +438,8 @@ class TestSession(Server):
         for k in range(1, 26):
             self.assertEqual(self.post(s, f"{k} " + "s" * 70), f"Message {k} is posted.\r\n")
         rows = self.ask(s, "l").split("\r\n")
-        self.assertEqual([int(row.split()[0]) for row in rows[1:-1]], list(range(25, 5, -1)))
-        self.assertEqual({len(row) for row in rows[1:-1]}, {79})
+        self.assertEqual([int(row.split()[0]) for row in rows[1:-2]], list(range(25, 5, -1)))
+        self.assertEqual({len(row) for row in rows[1:-2]}, {79})
 
     def test_post_limits(self) -> None:
         """The 20th line ends a message, and /A and an empty subject drop it."""
@@ -733,6 +733,71 @@ class TestForum(Server):
         s.sendall(name.encode() + b"\r\n" + REGISTER)
         self.assertIn(f"Welcome, {name.upper()}. ", self.until(s, self.ONE))
         return s
+
+    def test_pages(self) -> None:
+        """Lists of 42, 20, 21, and 20 messages to their ends. An empty line goes
+        on right after a list only, and deleted messages do not count."""
+        bbs = self.forums('2|B" + CHR$(10) + "3|C" + CHR$(10) + "4|D', "@SET NCH = 2\r"
+                          '@START FOR FM = 1 TO 4: APPEND#1, FNWALL$\r'
+                          '@START FOR K = 1 TO VAL(MID$("45202121", 2 * FM - 1, 2))\r'
+                          '@START A$ = "|t|BO|0|0|": PRINT#1, "@1|"; STR$(K); A$; "s"; STR$(K)\r'
+                          '@START IF FM = 1 AND (K = 45 OR K = 30 OR K = 7) THEN PRINT#1, "@1|"; STR$(K); A$\r'
+                          '@START IF FM = 4 AND K = 1 THEN PRINT#1, "@1|"; STR$(K); A$\r'
+                          '@START NEXT K: DCLOSE#1: NEXT FM\r')
+        s, other = self.enter_forum(bbs), self.enter_forum(bbs, "bo")
+        one = self.ONE
+        more = "RETURN lists older ones."
+
+        def listed(line: str, prompt: str, *numbers: int, go_on: bool = False, s: socket.socket = s) -> None:
+            rows = self.ask(s, line, prompt).split("\r\n")
+            self.assertEqual(rows.pop(), "")
+            if go_on:
+                self.assertEqual(rows.pop(), more)
+            self.assertEqual(rows.pop(0), "  No  Date              Author            Subject")
+            self.assertEqual([(row.split()[0], row.split()[-1]) for row in rows],
+                             [(str(n), f"s{n}") for n in numbers])
+
+        first = [n for n in range(44, 23, -1) if n != 30]
+        second = [n for n in range(23, 2, -1) if n != 7]
+        self.assertEqual(self.ask(s, "", one), "")
+        listed("l", one, *first, go_on=True)
+        listed("", one, *second, go_on=True)
+        listed("l", one, *first, go_on=True, s=other)   # has a place of its own
+        listed("", one, 2, 1)
+        self.assertEqual(self.ask(s, "", one), "")
+        listed("", one, *second, go_on=True, s=other)
+        for line in ("l 45", "l44", "L 999"):
+            listed(line, one, *first, go_on=True)
+        listed("l 30", one, *range(29, 9, -1), go_on=True)
+        listed("", one, 9, 8, 6, 5, 4, 3, 2, 1)
+        listed("l 1", one, 1)
+        for line in ("w", "r 44", "x", "l x", "l 0"):     # after another command
+            self.ask(s, "l", one)
+            self.ask(s, line, one)
+            self.assertEqual(self.ask(s, "", one), "", line)
+        for line in ("l x", "l -1", "l 1 2"):
+            self.assertEqual(self.ask(s, line, one), "L needs the number of a message, as in L 17.\r\n")
+        self.assertEqual(self.ask(s, "l 0", one), "There are no messages from 0 down.\r\n")
+        # The LF or NUL of RETURN is no empty line, also when it comes late
+        for end in (b"\n", b"\0"):
+            s.sendall(b"l\r")
+            self.until(s, more + "\r\n" + one)
+            s.sendall(end)
+            s.settimeout(0.5)
+            with self.assertRaises(TimeoutError):
+                s.recv(1)
+            s.settimeout(10)
+        self.ask(s, "f 2", "\r\n2 B> ")     # the place is left with the forum
+        self.assertEqual(self.ask(s, "", "\r\n2 B> "), "")
+        listed("l", "\r\n2 B> ", *range(20, 0, -1))
+        self.assertEqual(self.ask(s, "", "\r\n2 B> "), "")
+        self.ask(s, "f 3", "\r\n3 C> ")
+        listed("l", "\r\n3 C> ", *range(21, 1, -1), go_on=True)
+        listed("", "\r\n3 C> ", 1)
+        self.ask(s, "f 4", "\r\n4 D> ")
+        listed("l", "\r\n4 D> ", *range(21, 1, -1))
+        self.assertEqual(self.ask(s, "l 1", "\r\n4 D> "), "There are no messages from 1 down.\r\n")
+        self.assertNotRegex(bbs.console, r" in \d+$")
 
     def test_forums(self) -> None:
         """F, the prompt, and the same numbers in two forums."""
@@ -1699,7 +1764,7 @@ class TestSysop(Server):
         """The sysop's C: the bottom row alone has the password, up to the
         next key, and a caller is served while its hash is made."""
         bbs = self.open("@SET NCH = 2\r@SET ITER = 1\r"
-                        '@COMMAND IF C$ = "SLOW" THEN ITER = 600: ENDPROC\r')
+                        '@COMMAND IF C$ = "SLOW" THEN ITER = 200: ENDPROC\r')
         self.login(bbs).close()
         s = self.login(bbs, "bo")
         self.ask(s, "slow")
@@ -1714,7 +1779,9 @@ class TestSysop(Server):
         asked = time.monotonic()
         self.ask(s, "l")
         self.assertLess(time.monotonic() - asked, 1)
-        time.sleep(4)                   # a look at the screen would slow the hash
+        # A look at the screen slows the hash, and of 600 iterations it then took
+        # longer than the wait below on a loaded PC
+        time.sleep(4)
         pattern = "^ The new password of ANNA is ([a-z2-9]{10}) until the next key.$"
         row = self.shows(bbs, pattern, 31)[31]
         password = cast("re.Match[str]", re.match(pattern, row)).group(1)

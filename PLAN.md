@@ -640,7 +640,8 @@ The rules:
   `@2|18|2026-12-20 14:30:00|BO|2|46|17|Re: Hello world`. Other messages keep `@1`, so a file
   without replies is still one of V0.4. V0.4 takes a reply for damage, and skips it.
 - **Pages**: `L` lists the latest 20 messages, and an empty line right after a list goes on
-  with the next 20 older ones. `L n` starts at message `n`. At other times an empty line does
+  with the next 20 older ones, as the last line of a list tells while there are some. `L n`
+  starts at message `n`. At other times an empty line does
   nothing, as now.
 - **New messages**: each user has a mark in each forum, the number of the last message that
   counts as seen. What is above it and not deleted is new. `N` reads the next new one, and
@@ -733,7 +734,7 @@ Steps, each with its tests:
 3. [x] The sysop's screen: the forum in the title, the list of forums, `S`, and the log
 4. [x] `E`: the editor of a name, and a forum that is added, renamed, or hidden while callers
        are on
-5. [ ] `L n`, and the empty line that goes on with a list
+5. [x] `L n`, and the empty line that goes on with a list
 6. [ ] Replies: the header of version 2, `A`, and the line that tells what is answered
 7. [ ] `SEEN.TXT`, `N`, `N *`, and the counts at the login and in `F`
 8. [ ] A run on the R6 with 8 forums, and names typed on its keyboard: the time of the start,

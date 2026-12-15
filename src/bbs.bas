@@ -72,7 +72,7 @@
 11000 REM ## The sessions. ST: what a line is, 1 the name, 2 a command, 3 a subject,
 11010 REM 4 a line of a body, 0 nothing, as the session is over, and at a login 5
 11020 REM to 9, at PROCYESNO. NA$: the name. UR: the user's number after the login.
-11030 DIM ST(NCH), NA$(NCH), SU$(NCH), UR(NCH), PW$(NCH), SL$(NCH), TR(NCH), HJ(NCH), HW(NCH), CF(NCH)
+11030 DIM ST(NCH), NA$(NCH), SU$(NCH), UR(NCH), PW$(NCH), SL$(NCH), TR(NCH), HJ(NCH), HW(NCH), CF(NCH), LP(NCH)
 
 11100 REM ## The log's latest lines: line K is in LG$(K MOD LGN). LT: the lines so
 11110 REM far, LW: those in the file. WT: the wait from TW, the last write.
@@ -765,7 +765,7 @@
 21970  NEXT I
 21980  UR(N) = K: ST(N) = 2: SI$(N) = RIGHT$(TIME$, 8): TR(N) = 0
 21990  PROCLOG(N, "logged in as " + NA$(N))
-22000  CF(N) = FNFIRST: FM = CF(N)
+22000  CF(N) = FNFIRST: FM = CF(N): LP(N) = 0
 22010  PROCSEND(N, "Welcome, " + NA$(N) + ". ")
 22020  PROCREADY
 22030  IF FAIL THEN PROCNOCARD(N) ELSE PROCSEND(N, FNCOUNT$ + " Type ? for help." + NL$)
@@ -908,12 +908,17 @@
 23980 ENDPROC
 
 24000 REM ## The commands. C$ is in capitals.
+24002 REM LP(N): the message that an empty line goes on with, right after a list
 24010 DEF PROCCOMMAND(N, C$)
+24012  LOCAL M
+24014  M = LP(N): LP(N) = 0
 24020  IF FT$(CF(N)) = "" THEN PROCHIDDEN(N): ENDPROC
+24025  IF C$ = "" AND M > 0 THEN PROCLIST(N, M)
 24030  IF C$ = "" THEN ENDPROC
 24040  LA$(N) = C$
 24050  IF C$ = "?" THEN PROCHELP(N): ENDPROC
-24060  IF C$ = "L" THEN PROCLIST(N): ENDPROC
+24060  IF C$ = "L" THEN PROCLIST(N, NMAX): ENDPROC
+24065  IF LEFT$(C$, 1) = "L" THEN PROCLIST(N, FNWHOLE(TRIM$(MID$(C$, 2)))): ENDPROC
 24070  IF LEFT$(C$, 1) = "R" THEN PROCSHOW(N, FNWHOLE(TRIM$(MID$(C$, 2)))): ENDPROC
 24080  IF LEFT$(C$, 1) = "F" THEN PROCFORUM(N, TRIM$(MID$(C$, 2))): ENDPROC
 24090  IF C$ = "P" THEN PROCCOMPOSE(N): ENDPROC
@@ -926,6 +931,7 @@
 24200 REM ##
 24210 DEF PROCHELP(N)
 24220  PROCSEND(N, "L     List the latest " + STR$(LISTN) + " messages" + NL$)
+24225  PROCSEND(N, "L n   List from message n down" + NL$)
 24230  PROCSEND(N, "R n   Read message n" + NL$)
 24240  PROCSEND(N, "P     Post a message" + NL$)
 24250  PROCSEND(N, "F     List the forums" + NL$)
@@ -943,21 +949,33 @@
 24440  PROCEND(N)
 24450 ENDPROC
 
-24500 REM ## The latest messages, the last first, in rows of up to 79 characters
-24510 DEF PROCLIST(N)
-24520  LOCAL K, M
+24500 REM ## The messages from M down, or -1 for what is no number, in rows of up to
+24505 REM 79 characters
+24510 DEF PROCLIST(N, M)
+24520  LOCAL K, T
+24525  IF M < 0 THEN PROCSEND(N, "L needs the number of a message, as in L 17." + NL$): ENDPROC
 24530  PROCREADY
 24540  IF FAIL THEN PROCNOCARD(N): ENDPROC
 24550  IF MCNT(FM) = 0 THEN PROCSEND(N, "There are no messages yet. P posts one." + NL$): ENDPROC
-24560  PROCSEND(N, "  No  Date              " + FNPAD$("Author", AMAX) + "  Subject" + NL$)
-24570  M = MTOP(FM)
+
+24570  T = M: M = MIN(M, MTOP(FM))
 24580  DO WHILE M > 0 AND K < LISTN
 24590   HNO = 0: FAIL = 0
 24600   IF MP%(FM, M) > 0 THEN PROCHEAD(M)
 24610   IF FAIL THEN PROCNOCARD(N): ENDPROC
-24620   IF HNO > 0 THEN K = K + 1: PROCSEND(N, LEFT$(STR$(M, 4) + "  " + FNPAD$(HT$, 16) + "  " + FNPAD$(HA$, AMAX) + "  " + HS$, 79) + NL$)
+24615   IF HNO > 0 THEN K = K + 1
+24617   IF HNO > 0 AND K = 1 THEN PROCSEND(N, "  No  Date              " + FNPAD$("Author", AMAX) + "  Subject" + NL$)
+24620   IF HNO > 0 THEN PROCSEND(N, LEFT$(STR$(M, 4) + "  " + FNPAD$(HT$, 16) + "  " + FNPAD$(HA$, AMAX) + "  " + HS$, 79) + NL$)
 24630   M = M - 1
 24640  LOOP
+24641  IF K = 0 THEN PROCSEND(N, "There are no messages from " + STR$(T) + " down." + NL$)
+24642  REM The next one that is there
+24643  DO WHILE M > 0
+24644   IF MP%(FM, M) > 0 THEN EXIT
+24645   M = M - 1
+24646  LOOP
+24647  LP(N) = M
+24648  IF M > 0 THEN PROCSEND(N, "RETURN lists older ones." + NL$)
 24650 ENDPROC
 
 24700 REM ## Message M, or -1 for what is no number
