@@ -33,6 +33,7 @@ REPLACE = {
     "MAIN": "REM ## The main loop",             # the main loop
     "SCAN": 'F$ = DIR$("", FNWALL$)',           # the look for a forum's file
     "LIST": 'F$ = DIR$("", FORUM$)',           # the look for the forums' list
+    "SEEN": 'F$ = DIR$("", SEEN$)',             # the look for the marks
     "FORUMS": 'IF FAIL = 0 AND F$ <> "" THEN DOPEN#1, FORUM$',
     "ADDRESS": "A = PEEK(0xFFFFFFB0)",          # the board's address
     "RANDOM": "X = PEEK(0xFFFFFF52)",           # its random word

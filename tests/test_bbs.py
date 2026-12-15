@@ -38,6 +38,8 @@ FULL = b"\r\nThe board is full, with %s. Please try again later.\r\n"
 # tests of the terminal, in place of the session
 # The seconds for a LOAD and what is typed after it, which take 6 on a quiet PC
 START = 90
+# The same for a program that is typed, which takes 70 s on a quiet PC
+TYPED = 2 * START
 # One iteration of the password's hash, so that a login takes no time
 FAST = "@SET ITER = 1\r"
 PASSWORD = "secret password"
@@ -397,7 +399,7 @@ class TestSession(Server):
         self.assertEqual(self.enter(s, " søren "), "Welcome, SØREN. There are 0 messages. Type ? for help.\r\n")
         self.assertEqual(self.ask(s, "?"),
                          "L     List the latest 20 messages\r\nL n   List from message n down\r\nR n   Read message n\r\n"
-                         "P     Post a message\r\nA     Answer the message read last\r\nA n   Answer message n\r\nF     List the forums\r\nF n   Go to forum n\r\nW     Who is on\r\nC     Change your password\r\n?     This help\r\nQ     Quit\r\n")
+                         "P     Post a message\r\nA     Answer the message read last\r\nA n   Answer message n\r\nN     Read the next new message\r\nN *   Mark all messages here as seen\r\nF     List the forums\r\nF n   Go to forum n\r\nW     Who is on\r\nC     Change your password\r\n?     This help\r\nQ     Quit\r\n")
         self.assertEqual(self.ask(s, "l"), "There are no messages yet. P posts one.\r\n")
         self.assertEqual(self.ask(s, "p", "Subject: "), "")
         self.assertEqual(self.ask(s, "Blåbærgrød | æøåÆØÅ", " 1: "),
@@ -429,7 +431,7 @@ class TestSession(Server):
         for event in ("logged in as SØREN", "posted message 2", "read message 1", "quit"):
             self.assertTrue(bbs.wait(f"  {event}$"), bbs.console)
         self.assertNotIn(" in ", bbs.console.split("Port 2323")[1].replace("logged in as", ""))
-        self.assertEqual(self.enter(self.call(bbs), "bo"), "Welcome, BO. There are 2 messages. Type ? for help.\r\n")
+        self.assertEqual(self.enter(self.call(bbs), "bo"), "Welcome, BO. There are 2 messages, 2 of them new. Type ? for help.\r\n")
 
     def test_replies(self) -> None:
         """A and A n, Re: once, the line that tells what is answered, and the log."""
@@ -774,7 +776,7 @@ class TestCallers(Server):
 class TestForum(Server):
     """The callers in the forums of a list, which a first run writes."""
 
-    HEAD = "  No  Forum                           Messages\r\n"
+    HEAD = "  No  Forum                           Messages   New\r\n"
     TWO = "\r\n2 Café Å> "
     ONE = "\r\n1 The wall> "
 
@@ -790,6 +792,47 @@ class TestForum(Server):
         s.sendall(name.encode() + b"\r\n" + REGISTER)
         self.assertIn(f"Welcome, {name.upper()}. ", self.until(s, self.ONE))
         return s
+
+    # Three messages in the wall, and in forum 2 three with the second deleted
+    MESSAGES = ('@START FOR FM = 1 TO 2: APPEND#1, FNWALL$\r'
+                '@START FOR K = 1 TO 3: PRINT#1, "@1|"; STR$(K); "|t|BO|1|3|s"; STR$(K): PRINT#1, " x": NEXT K\r'
+                '@START IF FM = 2 THEN PRINT#1, "@1|2|t|BO|0|0|"\r'
+                '@START DCLOSE#1: NEXT FM\r')
+
+    def test_new_messages(self) -> None:
+        """N over two forums, with a deleted one among the new, N *, a post of
+        one's own, and the counts at the login, in F, and in F n."""
+        bbs = self.forums("2|Two", "@SET NCH = 2\r" + self.MESSAGES)
+        s = self.call(bbs)
+        s.sendall(b"anna\r\n" + REGISTER)
+        self.assertIn("Welcome, ANNA. There are 3 messages, 3 of them new. Type ? for help.\r\n"
+                      "There are 2 new messages in other forums. F lists the forums.\r\n", self.until(s, self.ONE))
+        two = "\r\n2 Two> "
+        for k in (1, 2, 3):
+            self.assertEqual(self.ask(s, "n", self.ONE), f"Message {k}, by BO, t\r\nSubject: s{k}\r\n\r\nx\r\n")
+        self.assertEqual(self.ask(s, "N", two), "There are no new messages in The wall. On to 2 Two.\r\n\r\n"
+                                                "Message 1, by BO, t\r\nSubject: s1\r\n\r\nx\r\n")
+        self.assertIn("Subject: s3\r\n", self.ask(s, "n", two))
+        self.assertEqual(self.ask(s, "n", two), "There are no new messages.\r\n")
+        self.assertEqual(self.ask(s, "a", " 1: "), "Answer to message 3: Re: s3\r\n"
+                         "Up to 20 lines. A line with only . ends the message, /A drops it.\r\n")
+        self.ask(s, ".", two)           # nothing was new, so it is seen
+        self.assertRegex(self.ask(s, "f", two), r"The wall +3 +0\r\n   2  Two +3 +0\r\n$")
+        bo = self.call(bbs)
+        bo.sendall(b"bo\r\n" + REGISTER)
+        self.assertIn("There are 3 messages, 3 of them new. Type ? for help.\r\n"
+                      "There are 3 new messages in other forums.", self.until(bo, self.ONE))
+        self.ask(bo, "p", "Subject: ")
+        self.ask(bo, "four", " 1: ")
+        self.ask(bo, ".", self.ONE)     # new ones were there, so it is not seen
+        self.assertRegex(self.ask(bo, "f", self.ONE), r"The wall +4 +4\r\n")
+        self.assertRegex(self.ask(s, "f", two), r"The wall +4 +1\r\n   2  Two +3 +0\r\n$")
+        self.assertEqual(self.ask(s, "f 1", self.ONE), "The wall: There are 4 messages, 1 of them new.\r\n")
+        self.ask(s, "r 4", self.ONE)    # moves no mark
+        self.assertEqual(self.ask(s, "n  *", self.ONE), "All messages in The wall are marked as seen.\r\n")
+        self.assertEqual(self.ask(s, "f 1", self.ONE), "The wall: There are 4 messages.\r\n")
+        self.assertEqual(self.ask(s, "n", self.ONE), "There are no new messages.\r\n")
+        self.assertNotRegex(bbs.console, r" in \d+$")
 
     def test_pages(self) -> None:
         """Lists of 42, 20, 21, and 20 messages to their ends. An empty line goes
@@ -860,8 +903,8 @@ class TestForum(Server):
         """F, the prompt, and the same numbers in two forums."""
         bbs = self.forums()
         s = self.enter_forum(bbs)
-        self.assertEqual(self.ask(s, "f", self.ONE), self.HEAD + "   1  The wall                               0\r\n"
-                                                                 "   2  Café Å                                 0\r\n")
+        self.assertEqual(self.ask(s, "f", self.ONE), self.HEAD + "   1  The wall                               0     0\r\n"
+                                                                 "   2  Café Å                                 0     0\r\n")
         self.ask(s, "p", "Subject: ")
         self.ask(s, "in one", " 1: ")
         self.assertEqual(self.ask(s, ".", self.ONE), "Message 1 is posted.\r\n")
@@ -874,7 +917,7 @@ class TestForum(Server):
         self.assertIn("  in two\r\n", self.ask(s, "l", self.TWO))
         self.assertEqual(self.ask(s, "F1", self.ONE), "The wall: There is 1 message.\r\n")
         self.assertIn("Subject: in one\r\n", self.ask(s, "r 1", self.ONE))
-        self.assertRegex(self.ask(s, "f", self.ONE), r"The wall +1\r\n   2  Café Å +1\r\n$")
+        self.assertRegex(self.ask(s, "f", self.ONE), r"The wall +1 +0\r\n   2  Café Å +1 +0\r\n$")
         for text in ("posted message 1/1$", "posted message 2/1$", "read message 2/1$", "read message 1/1$"):
             self.assertTrue(bbs.wait(text), bbs.console)
         for bad in ("f 0", "f 3", "f 8", "f 9", "f 999"):
@@ -887,7 +930,7 @@ class TestForum(Server):
         """The wall alone has no name in the prompt."""
         bbs = self.start()
         s = self.login(bbs)
-        self.assertEqual(self.ask(s, "f"), self.HEAD + "   1  The wall                               0\r\n")
+        self.assertEqual(self.ask(s, "f"), self.HEAD + "   1  The wall                               0     0\r\n")
         self.assertEqual(self.ask(s, "f 1"), "The wall: There are 0 messages.\r\n")
         self.assertEqual(self.ask(s, "f 2"), "There is no forum 2.\r\n")
 
@@ -898,8 +941,8 @@ class TestForum(Server):
         s.sendall(b"anna\r\n" + REGISTER)
         self.assertIn("There are 0 messages.", self.until(s, "\r\n3 Three> "))
         self.assertEqual(self.ask(s, "f", "\r\n3 Three> "),
-                         self.HEAD + "   3  Three                                  0\r\n"
-                                     "   5  Five                                   0\r\n")
+                         self.HEAD + "   3  Three                                  0     0\r\n"
+                                     "   5  Five                                   0     0\r\n")
 
     def test_posts_at_once(self) -> None:
         """Two callers write in two forums, line by line, and then in one."""
@@ -937,7 +980,7 @@ class TestForum(Server):
         self.ask(s, ".", self.TWO)
         self.ask(s, "away", self.TWO)
         self.assertEqual(self.ask(s, "r 1", self.TWO), "The messages cannot be read now.\r\n")
-        self.assertRegex(self.ask(s, "f", self.TWO), r"The wall +0\r\n   2  Café Å +\?\r\n$")
+        self.assertRegex(self.ask(s, "f", self.TWO), r"The wall +0 +0\r\n   2  Café Å +\? +\?\r\n$")
         self.assertEqual(self.ask(s, "f 1", self.ONE), "The wall: There are 0 messages.\r\n")
         self.assertEqual(self.ask(s, "f 2", self.TWO), "The messages cannot be read now.\r\n")
         self.ask(s, "back", self.TWO)
@@ -1779,6 +1822,59 @@ class TestSysop(Server):
         self.asks(bbs, "e2\rTwo\r", "Forum 2 is now Two.")
         self.ask(s, "f 2", "\r\n2 Two> ")
 
+    def seen_file(self) -> str:
+        return subprocess.run(["mtype", "-i", self.card, "::NICE/BBS/SEEN.TXT"],
+                              check=True, capture_output=True).stdout.decode("latin-1")
+
+    def test_marks_kept(self) -> None:
+        """After Q, a hang-up, a lost connection, the idle limit, a second login,
+        and a stop of the server, each followed by a restart."""
+        bbs = self.open("@SET NCH = 2\r" + TestForum.MESSAGES.replace("TO 2", "TO 1")
+                        + '@COMMAND IF C$ = "OLD" THEN TL(N) = TI - IDLE * 60000000 - 1: ENDPROC\r')
+        names = ("anna", "bo", "carl", "dan", "eve", "fred")
+        calls = {}
+        for name in names:
+            calls[name] = s = self.call(bbs)
+            self.assertIn("There are 3 messages, 3 of them new.", self.enter(s, name))
+            self.assertEqual(self.ask(s, "n *"), "All messages in The wall are marked as seen.\r\n")
+            if name == "anna":
+                s.sendall(b"q\r\n")
+                self.rest(s)
+            elif name == "bo":
+                s.close()
+                self.event(bbs, r"\d", "10.0.0.2", "hung up")
+            elif name == "carl":
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                s.close()
+                self.event(bbs, r"\d", "10.0.0.2", "lost, error 54")
+            elif name == "dan":
+                again = self.call(bbs)
+                self.assertIn("There are 3 messages. ", self.enter(again, "dan"))
+                self.rest(s)
+                again.sendall(b"q\r\n")
+                self.rest(again)
+            elif name == "eve":
+                s.sendall(b"old\r")       # an LF later would be input, and reset the time
+                self.assertIn("You were idle for too long. Goodbye.", self.rest(s))
+            self.shows(bbs, f"on {int(name == 'fred')} of 2")
+        self.asks(bbs, "q", "Callers are on: 1. Stop the server (Y/N)? _")
+        bbs.type("y")
+        self.assertTrue(bbs.wait(r"^The server is stopped\nREADY\.$"), bbs.console)
+        seen = self.seen_file()
+        self.assertEqual(re.findall(r"^@1\|(\w+)\|[\d: -]+\|(.*)$", seen, re.M),
+                         [(name.upper(), "1:3") for name in names])
+        bbs.console = ""
+        bbs.type("RUN\r")
+        self.shows(bbs, "^" + self.KEYS, 30)
+        for name in names + ("gus",):
+            s = self.call(bbs)
+            welcome = self.enter(s, name)
+            self.assertIn("There are 3 messages, 3 of them new." if name == "gus" else "There are 3 messages. ",
+                          welcome, name)
+            s.sendall(b"q\r\n")
+            self.rest(s)
+        self.no_errors(bbs)
+
     def test_lock(self) -> None:
         """A locked user's call ends, and no password lets them in, also
         after a restart, until they are unlocked."""
@@ -1927,7 +2023,7 @@ class TestSysop(Server):
             source = f.read().replace("\n", "\r")
         bbs = LinkedBbs("", keys='IP "10.0.0.9"\r' + source + ONE + "RUN\r")
         self.addCleanup(bbs.close)
-        self.assertTrue(bbs.wait("^RUN$", START), bbs.console[-500:])
+        self.assertTrue(bbs.wait("^RUN$", TYPED), bbs.console[-500:])
         self.shows(bbs, "^ The messages cannot be read$", self.MESSAGES + 3)
         self.event(bbs, "-", "board", r"BBS\.LOG cannot be written")
         for key in "rd":
@@ -1981,7 +2077,7 @@ class TestStore(unittest.TestCase):
         for k, line in enumerate(lines + ('PRINT "DONE"', "END")):
             keys += f"{60000 + 10 * k} {line}\r"
         with self.boot(keys + "RUN\r", load == LOAD) as bbs:
-            self.assertTrue(bbs.wait("^DONE\nREADY", START), bbs.console)
+            self.assertTrue(bbs.wait("^DONE\nREADY", START if load == LOAD else TYPED), bbs.console)
             return bbs.console.split("\nRUN\n", 1)[1]
 
     def test_address(self) -> None:
@@ -2143,6 +2239,7 @@ class TestForums(unittest.TestCase):
     run_lines = TestStore.run_lines
     put = TestStore.put
     LIST, WALL, SECOND, LAST = "FORUMS.TXT", "WALL.MSG", "F02.MSG", "F08.MSG"
+    USERS, SEEN = "USERS.TXT", "SEEN.TXT"
     SHOW = ('PRINT: FOR FM = 1 TO 8',
             'IF FT$(FM) <> "" THEN PRINT "*"; FM; "/"; FT$(FM); "/"; MCNT(FM); "/"; MDEL(FM); "/"; WOK(FM)',
             'NEXT FM: FM = 1')
@@ -2230,6 +2327,58 @@ class TestForums(unittest.TestCase):
         out = self.run_lines('P$ = FPRE$: FPRE$ = "NONE/"', "FM = 2: PROCHEAD(1): " + state,
                              "FM = 1: PROCHEAD(1): " + state, "FPRE$ = P$: FM = 2: PROCHEAD(1): " + state)
         self.assertRegex(out, r"state 2 1 0 1 0 .*\n(.*\n)*state 1 0 1 1 0 one\nstate 2 0 1 1 1 two\n")
+
+    def test_counts(self) -> None:
+        """A first visit to forums of 150, 45, and 5 messages, more than 99 new,
+        and a mark above the highest number."""
+        self.put_file(self.LIST, b"2|Two\n3|Three\n")
+        for name, n in ((self.WALL, 150), (self.SECOND, 45), (self.SECOND.replace("2", "3"), 5)):
+            self.put_file(name, b"".join(self.message(k, "s") for k in range(1, n + 1)))
+        out = self.run_lines('FOR F = 1 TO 3: PRINT "#"; FNMARK(1, F); " "; FNNEW(1, F); " "; FNNEXT(1, F): NEXT F',
+                             'SN%(1, 1) = 1: PRINT "#"; FNMARK(1, 1); " "; FNNEW(1, 1); " "; FNNEW$(FNNEW(1, 1)); " "; FNNEXT(1, 1)',
+                             'SN%(1, 1) = 51: PRINT "#"; FNNEW$(FNNEW(1, 1)); " "; FNNEXT(1, 1)',
+                             'SN%(1, 2) = 900: PRINT "#"; FNMARK(1, 2); " "; FNNEW(1, 2); " "; FNNEXT(1, 2)')
+        self.assertIn("\n#130 20 131\n#25 20 26\n#0 5 1\n#0 100 99+ 1\n#99+ 51\n#45 0 0\nDONE", out)
+
+    def seen(self, *lines: str, **settings: str) -> str:
+        """What is read of the marks of ANNA and BO, after the lines."""
+        self.put_file(self.USERS, TestUsers.record(cast(TestUsers, TestUsers), "ANNA")
+                      + TestUsers.record(cast(TestUsers, TestUsers), "BO"))
+        return self.run_lines(*lines, 'FOR K = 1 TO 2: PRINT "#"; SN%(K, 1); " "; SN%(K, 2); " "; SN%(K, 3): NEXT K',
+                              **settings)
+
+    def test_seen_file(self) -> None:
+        """The last record of a name counts, and a damaged one, a user who is
+        gone, and an empty line are skipped."""
+        self.put_file(self.SEEN, b"@1|ANNA|t|1:17,2:4\njunk\n@1|GONE|t|1:3\n@1|BO|t|1:2,9:1\n"
+                      b"@1|BO|t|2:5,3:0\n\n@1|ANNA|t|1:7\r\n@1|BO|t|")
+        out = self.seen()
+        self.assertIn(f"\n{self.SEEN} is damaged in line 2\n", out)
+        self.assertEqual(out.count("damaged"), 1, out)
+        self.assertIn("\n#8 0 0\n#0 0 0\nDONE", out)
+        bad = ("@1|BO|t|1:x", "@1|BO|t|1", "@1|BO|t|1:1001", "@1|BO|t|0:1", "@1|BO|t|1:-1", "@1|BO",
+               "@2|BO|t|1:1", "@1|BO|t|1:1,,2:1", "@1|BO|t|:1")
+        out = self.run_lines(*[f'PRINT "#"; FNSEEN("{line}")' for line in bad + ("@1|BO|t|1:1,2:1,",)])
+        self.assertIn("\n#0" * len(bad) + "\n#1\nDONE", out)
+
+    def test_seen_written(self) -> None:
+        """A record for a call that moved a mark, behind a file with no LF at its
+        end. A file that cannot be read gets none, and one that cannot be
+        written stops no one."""
+        self.put_file(self.SEEN, b"@1|BO|t|2:5")
+        put = 'UR(1) = 1: SC(1) = 1: SN%(1, 1) = 4: SN%(1, 3) = 1: PROCPUTSEEN(1): PRINT "put "; FAIL; " "; SC(1)'
+        out = self.seen(put, "UR(1) = 2: PROCPUTSEEN(1)")
+        self.assertIn("\nput 0 0\n", out)
+        self.assertRegex(self.get_file(self.SEEN).decode(), r"^@1\|BO\|t\|2:5\n@1\|ANNA\|[\d: -]+\|1:3,3:0\n$")
+        before = self.get_file(self.SEEN)
+        out = self.seen(put, settings='@SET BAD$ = "NONE"\r@SEEN F$ = DIR$(BAD$, SEEN$)\r')
+        self.assertIn(f"\n{self.SEEN} cannot be read\n", out)
+        self.assertIn("\n#4 0 1\n#0 0 0\nDONE", out)    # BO's are not read, and ANNA's are the line's
+        self.assertEqual(self.get_file(self.SEEN), before)
+        out = self.seen('SEEN$ = "NONE/X"', put)
+        self.assertIn("\nNONE/X cannot be written\nput 1 0\n", out)
+        self.assertEqual(re.findall(r"^(.*) in \d+$", out, re.M), ["File error 21, no such file"])
+        self.assertEqual(self.get_file(self.SEEN), before)
 
     def test_add(self) -> None:
         """Behind a list with no LF at its end, and after a list that could

@@ -23,7 +23,7 @@ import test_bbs
 from test_bbs import LOAD, SOURCE
 
 # test_bbs has put tools/ in the path
-from board import TEST, TEST_LIST, TEST_LOG, TEST_PREFIX, TEST_USERS, Board, sd
+from board import TEST, TEST_LIST, TEST_LOG, TEST_PREFIX, TEST_SEEN, TEST_USERS, Board, sd
 
 HOST = ""
 
@@ -128,6 +128,11 @@ class TestSysop(test_bbs.TestSysop):
 
     def setUp(self) -> None:
         delete_files()
+
+    def seen_file(self) -> str:
+        """As log_file."""
+        self.doCleanups()
+        return get_file(TEST_SEEN).decode("latin-1")
 
     def forum_file(self) -> str:
         """As log_file."""
@@ -259,6 +264,7 @@ class TestStore(test_bbs.TestStore):
 
 class TestForums(test_bbs.TestForums):
     LIST, WALL, SECOND, LAST = TEST_LIST, TEST, TEST_PREFIX + "02.MSG", TEST_PREFIX + "08.MSG"
+    USERS, SEEN = TEST_USERS, TEST_SEEN
     setUp = TestStore.setUp
     boot = TestStore.boot               # type: ignore[assignment]
 

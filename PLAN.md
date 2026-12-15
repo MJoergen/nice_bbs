@@ -736,7 +736,7 @@ Steps, each with its tests:
        are on
 5. [x] `L n`, and the empty line that goes on with a list
 6. [x] Replies: the header of version 2, `A`, and the line that tells what is answered
-7. [ ] `SEEN.TXT`, `N`, `N *`, and the counts at the login and in `F`
+7. [x] `SEEN.TXT`, `N`, `N *`, and the counts at the login and in `F`
 8. [ ] A run on the R6 with 8 forums, and names typed on its keyboard: the time of the start,
        the memory left with three callers on, the longest round during `F` and `N`, and the
        README, also on how to move from V0.4

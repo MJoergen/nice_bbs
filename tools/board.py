@@ -4,7 +4,7 @@
 It is reached over the debug link on Ethernet, whose console types the
 lines and reads what the board prints, and callers connect to its port
 2323. Files go to the card with NiceMonMEGA65's nicemon.py. The files of a
-run are TEST, TEST_LOG, TEST_USERS, TEST_LIST, and those of the forums, which
+run are TEST, TEST_LOG, TEST_USERS, TEST_LIST, TEST_SEEN, and those of the forums, which
 start with TEST_PREFIX, so the board's own files are never touched.
 """
 
@@ -25,6 +25,7 @@ TEST = "TEST.MSG"
 TEST_LOG = "TEST.LOG"
 TEST_USERS = "TEST.USR"
 TEST_LIST = "TEST.FRM"
+TEST_SEEN = "TEST.SEN"
 TEST_PREFIX = "TEST"
 BREAK = b"\x03"
 LOAD_LINE = 'LOAD "BBS/BBS"\r'
@@ -56,7 +57,7 @@ class Board:
         # A lower HIMEM stays after the program that set it
         self.type(f"NEW\rHIMEM = {HIMEM}\r")
         keys = re.sub(r'^IP "[^"]*"\r', "", keys)
-        keys = keys.replace("RUN\r", f'@SET WALL$ = "{TEST}": LOGF$ = "{TEST_LOG}": USER$ = "{TEST_USERS}": '
+        keys = keys.replace("RUN\r", f'@SET WALL$ = "{TEST}": LOGF$ = "{TEST_LOG}": USER$ = "{TEST_USERS}": SEEN$ = "{TEST_SEEN}": '
                             f'FORUM$ = "{TEST_LIST}": FPRE$ = "{TEST_PREFIX}"\rRUN\r', 1)
         # The LOAD reads no keys for some seconds, and the buffer of the keys
         # would be full before its end
