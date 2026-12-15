@@ -767,6 +767,9 @@ Mail between users, chat, files to fetch, and games.
 `make test` runs the real program in niceemu, with a new card's image, and talks
 to it through the bridge with plain sockets. What a real TCP stack cannot be made
 to do, a window of 0 or a peer that vanishes, is a `Script` of `tcppeer.py`.
+It runs 8 tests at a time, each in an emulator of its own, and those that measure time
+one by one after the others (`tests/parallel.py`). `JOBS=1` runs one at a time, for a
+busy PC.
 `make play` starts the same for a person: `telnet localhost 2323`, with no board.
 
 `make board-test ETH=IP` runs the same tests on the board, with its card and real

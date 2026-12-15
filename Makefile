@@ -7,6 +7,8 @@ NICEMON ?= ../NiceMonMEGA65
 PYTHON  ?= python3
 # The PC's port of make play
 PLAYPORT ?= 2323
+# The tests that make test runs at a time, each with a core of the PC to itself
+JOBS ?= 8
 export NICEMON
 
 # How to reach the board: ETH=IP or PORT=DEVICE, as NiceMonMEGA65's tools
@@ -17,7 +19,7 @@ BOARDLINK = $(if $(ETH),--eth $(ETH),$(if $(PORT),--port $(PORT),$(error ETH=IP 
 .DELETE_ON_ERROR:
 
 help:
-	@echo "make test                  run the tests, in niceemu"
+	@echo "make test [JOBS=8]         run the tests, in niceemu, 8 at a time"
 	@echo "make format                write src/bbs.bas as BASIC's LIST shows it"
 	@echo "make renumber              number its lines afresh, with NiceMon V3.4, and write"
 	@echo "                           the README's settings with them"
@@ -45,7 +47,7 @@ $(EMU): $(wildcard $(EMUDIR)/src/*.zig)
 	  --cache-dir $(CURDIR)/build/emu/cache -p $(CURDIR)/build/emu
 
 test: build/card.img $(EMU)
-	$(PYTHON) tests/test_bbs.py build/card.img $(ARGS)
+	$(PYTHON) tests/parallel.py build/card.img $(JOBS) $(ARGS)
 
 format: build/card.img
 	$(PYTHON) tools/format.py build/card.img src/bbs.bas
