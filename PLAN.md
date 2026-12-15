@@ -582,9 +582,8 @@ Steps, each with its tests:
        who is on already
 4. [x] `C`, the change of a password
 5. [x] The sysop's list of users, `K`, and `C`
-6. [ ] A run on the R6 with `telnet`, the longest round of the main loop during a login, and
-       the README, also on how to move from V0.3. All is done but a try by hand on the R6,
-       which is deferred (2026-12-14), and the tag V0.4 waits for it
+6. [x] A run on the R6 with `telnet`, the longest round of the main loop during a login, and
+       the README, also on how to move from V0.3, and a try by hand on the R6 (2026-12-15)
 
 Not in it: limits for each address and for the registrations of a day, which come with the
 Internet in V0.6, a sysop who calls over the network, and deleting a user, whose name could
@@ -737,7 +736,7 @@ Steps, each with its tests:
 5. [x] `L n`, and the empty line that goes on with a list
 6. [x] Replies: the header of version 2, `A`, and the line that tells what is answered
 7. [x] `SEEN.TXT`, `N`, `N *`, and the counts at the login and in `F`
-8. [ ] A run on the R6 with 8 forums, and names typed on its keyboard: the time of the start,
+8. [x] A run on the R6 with 8 forums, and names typed on its keyboard: the time of the start,
        the memory left with three callers on, the longest round during `F` and `N`, and the
        README, also on how to move from V0.4
 
@@ -746,8 +745,8 @@ Steps, each with its tests:
    the new messages in all 8 take 20 ms at a login, at a first visit or with 100 new in each,
    and 0.7 ms with none. The longest round is 23 ms during `F`, and 114 ms during `N`, which
    sends a page, as `R n` does (115 ms for one in Danish). With everything full 8900 words are
-   left. A login takes 0.8 s, and two at once 1.5 s. The names typed on the board's own keyboard
-   wait for a try by hand.
+   left. A login takes 0.8 s, and two at once 1.5 s. The names typed on the board's own keyboard,
+   and the rest of a try by hand, work as they should.
 
 Not in it: the list of forums in another order than by number, a view of a thread, a search,
 moving a message to another forum, and forums that only some users may read or write.
