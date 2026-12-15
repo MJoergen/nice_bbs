@@ -57,8 +57,13 @@ class Board:
         # A lower HIMEM stays after the program that set it
         self.type(f"NEW\rHIMEM = {HIMEM}\r")
         keys = re.sub(r'^IP "[^"]*"\r', "", keys)
-        keys = keys.replace("RUN\r", f'@SET WALL$ = "{TEST}": LOGF$ = "{TEST_LOG}": USER$ = "{TEST_USERS}": SEEN$ = "{TEST_SEEN}": '
-                            f'FORUM$ = "{TEST_LIST}": FPRE$ = "{TEST_PREFIX}"\rRUN\r', 1)
+        # The files of the tests, before the tests' own settings, which may change them
+        files = (f'@SET WALL$ = "{TEST}": LOGF$ = "{TEST_LOG}": USER$ = "{TEST_USERS}": SEEN$ = "{TEST_SEEN}": '
+                 f'FORUM$ = "{TEST_LIST}": FPRE$ = "{TEST_PREFIX}"\r')
+        if LOAD_LINE in keys:
+            keys = keys.replace(LOAD_LINE, LOAD_LINE + files, 1)
+        else:
+            keys = keys.replace("RUN\r", files + "RUN\r", 1)
         # The LOAD reads no keys for some seconds, and the buffer of the keys
         # would be full before its end
         keys = numbered(keys)

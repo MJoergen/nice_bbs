@@ -3,7 +3,7 @@
 10020 REM the keyboard stops it.
 
 10100 REM ## The settings. A line typed after a LOAD changes one for the run.
-10110 VER$ = "V0.4"
+10110 VER$ = "V0.5"
 10120 PORT = 2323
 10130 REM The microseconds that a closing channel gets before it is reset
 10140 TCLOSE = 5000000

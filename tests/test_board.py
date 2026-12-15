@@ -158,7 +158,7 @@ class TestSysop(test_bbs.TestSysop):
             self.post(callers[0], "long", *[letter * 78] * 19)
         print(flush=True)
         for what, line in (("nothing to do", ""), ("a page of ASCII", "r 1"), ("a page of Danish", "r 2"),
-                           ("a list", "l"), ("who is on", "w")):
+                           ("a list", "l"), ("who is on", "w"), ("the forums", "f"), ("the next new", "n")):
             time.sleep(1)               # what came before is drawn and written
             self.ask(callers[0], "t")
             for _ in range(5):
@@ -247,7 +247,7 @@ class TestStore(test_bbs.TestStore):
     def test_times(self) -> None:
         """Prints how long the card holds the loop up, in ms."""
         body = (b" " + b"x" * 60 + b"\n") * 5
-        for count in (10, 100, 1000):
+        for count in (10, 100, 999):          # the 1000th is the post
             self.put(b"".join(b"@1|%d|2026-12-13 14:30:00|BO|5|310|subject\n" % n + body
                               for n in range(1, count + 1)))
             out = self.run_lines(
@@ -273,6 +273,24 @@ class TestForums(test_bbs.TestForums):
 
     def get_file(self, name: str) -> bytes:
         return get_file(name)
+
+    def test_time_of_forums(self) -> None:
+        """Prints how long the start reads 8 forums of 1000 messages, and how
+        long the counts of the new ones take for all 8, at a first visit, with
+        100 new in each, and with a mark at the top, in ms."""
+        self.put_file(self.LIST, "".join(f"{n}|Forum {n}\n" for n in range(1, 9)).encode())
+        data = b"".join(self.message(k, "subject") for k in range(1, 1001))
+        for name in [self.WALL] + [f"{self.SECOND[:-6]}{n:02}.MSG" for n in range(2, 9)]:
+            self.put_file(name, data)
+        count = "T = TI: FOR F = 1 TO 8: C = FNNEW(1, F): NEXT F: T{} = TI - T"
+        out = self.run_lines(count.format(1), "FOR F = 1 TO 8: SN%(1, F) = 1: NEXT F", count.format(2),
+                             "FOR F = 1 TO 8: SN%(1, F) = 1001: NEXT F", count.format(3),
+                             "T = TI: PROCFORUMS: T4 = TI - T",
+                             'PRINT "times "; T1 / 1000; " "; T2 / 1000; " "; T3 / 1000; " "; T4 / 1000; " "; FAIL')
+        times = re.search(r"^times (\S+) (\S+) (\S+) (\S+) 0$", out, re.M)
+        assert times, out
+        print("\n8 forums of 1000: counts at a first visit %s, with 100 new %s, with none %s ms, "
+              "the start's read %s ms" % times.groups(), end="", flush=True)
 
 
 class TestUsers(test_bbs.TestUsers):

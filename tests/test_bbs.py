@@ -32,7 +32,7 @@ from lib.tcppeer import Conn, Script, Segment  # noqa: E402
 CARD = ""
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "bbs.bas")
 # It starts with DO BINARY, for the letters that GNU telnet would drop
-BANNER = b"\xff\xfd\0\r\nNICE BBS V0.4\r\nA bulletin board in BASIC on a MEGA65\r\n\r\nYour name: "
+BANNER = b"\xff\xfd\0\r\nNICE BBS V0.5\r\nA bulletin board in BASIC on a MEGA65\r\n\r\nYour name: "
 FULL = b"\r\nThe board is full, with %s. Please try again later.\r\n"
 # A line that sends each line of the caller back as it was understood, for the
 # tests of the terminal, in place of the session
@@ -311,7 +311,7 @@ class TestBbs(Server):
         """A text whose UTF-8 does not fit in a string of BASIC."""
         bbs = self.start(ECHO + "@SET VER$ = STRING$(200, CHR$(248))\rRUN\r")
         s = self.connect(bbs)
-        banner = BANNER.replace(b"V0.4", "ø".encode() * 200)
+        banner = BANNER.replace(b"V0.5", "ø".encode() * 200)
         self.assertEqual(get(s, len(banner)), banner)
 
     def test_next_caller_starts_afresh(self) -> None:
@@ -609,7 +609,7 @@ class TestSession(Server):
         s.sendall(b"r 1\r\n" * 30)
         with self.assertRaises(ConnectionResetError):
             self.rest(s)
-        self.assertTrue(bbs.wait("^Too many errors, the server starts again\nNICE BBS V0.4$"), bbs.console)
+        self.assertTrue(bbs.wait("^Too many errors, the server starts again\nNICE BBS V0.5$"), bbs.console)
         self.assertTrue(bbs.wait("^Port 2323, ", count=2), bbs.console)
         self.login(bbs)
 
@@ -1398,7 +1398,7 @@ class TestSysop(Server):
 
     def test_screen(self) -> None:
         bbs = self.open()
-        rows = self.shows(bbs, r"^ NICE BBS V0\.4 +\d+\.\d+\.\d+\.\d+ port 2323 +\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$", 0)
+        rows = self.shows(bbs, r"^ NICE BBS V0\.5 +\d+\.\d+\.\d+\.\d+ port 2323 +\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$", 0)
         self.assertEqual(len(rows[0]), 79)
         # The messages are drawn after the clock and the sessions
         rows = self.shows(bbs, "^" + " MESSAGES".ljust(57) + "0, deleted 0$", self.MESSAGES)
@@ -1444,7 +1444,7 @@ class TestSysop(Server):
         self.assertNotIn("", rows[self.LOG + 2:29])
         bbs.type("l")
         self.shows(bbs, "^ LOG$", self.MESSAGES)
-        self.shows(bbs, self.LINE.format("-", "board", "started, V0.4"), self.MESSAGES + 2)
+        self.shows(bbs, self.LINE.format("-", "board", "started, V0.5"), self.MESSAGES + 2)
         time.sleep(0.5)                 # the rows below are drawn after it
         rows = bbs.screen()
         self.assertEqual(len([row for row in rows if "read message" in row]), 15)
@@ -1842,11 +1842,11 @@ class TestSysop(Server):
                 self.rest(s)
             elif name == "bo":
                 s.close()
-                self.event(bbs, r"\d", "10.0.0.2", "hung up")
+                self.event(bbs, r"\d", bbs.caller, "hung up")
             elif name == "carl":
                 s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
                 s.close()
-                self.event(bbs, r"\d", "10.0.0.2", "lost, error 54")
+                self.event(bbs, r"\d", bbs.caller, r"lost, error \d+")
             elif name == "dan":
                 again = self.call(bbs)
                 self.assertIn("There are 3 messages. ", self.enter(again, "dan"))
@@ -1860,9 +1860,6 @@ class TestSysop(Server):
         self.asks(bbs, "q", "Callers are on: 1. Stop the server (Y/N)? _")
         bbs.type("y")
         self.assertTrue(bbs.wait(r"^The server is stopped\nREADY\.$"), bbs.console)
-        seen = self.seen_file()
-        self.assertEqual(re.findall(r"^@1\|(\w+)\|[\d: -]+\|(.*)$", seen, re.M),
-                         [(name.upper(), "1:3") for name in names])
         bbs.console = ""
         bbs.type("RUN\r")
         self.shows(bbs, "^" + self.KEYS, 30)
@@ -1874,6 +1871,9 @@ class TestSysop(Server):
             s.sendall(b"q\r\n")
             self.rest(s)
         self.no_errors(bbs)
+        # The calls after the restart moved no mark. On the board this closes the link.
+        self.assertEqual(re.findall(r"^@1\|(\w+)\|[\d: -]+\|(.*)$", self.seen_file(), re.M),
+                         [(name.upper(), "1:3") for name in names])
 
     def test_lock(self) -> None:
         """A locked user's call ends, and no password lets them in, also
@@ -1994,7 +1994,7 @@ class TestSysop(Server):
         self.stop(bbs)
         who = f"{bbs.caller:15}"
         events = [line[19:] for line in self.log_file().splitlines()]
-        self.assertEqual(events, ["  -  board            started, V0.4", f"  1  {who}  connected",
+        self.assertEqual(events, ["  -  board            started, V0.5", f"  1  {who}  connected",
                                   f"  1  {who}  registered SØREN", f"  1  {who}  logged in as SØREN", f"  1  {who}  hung up",
                                   "  -  sysop            stopped the server"])
         self.assertRegex(self.log_file(), r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  -")

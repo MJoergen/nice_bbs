@@ -741,6 +741,14 @@ Steps, each with its tests:
        the memory left with three callers on, the longest round during `F` and `N`, and the
        README, also on how to move from V0.4
 
+   On the R6 (2026-12-15, with a build of NiceMon dev-V3.4): the board's 121 tests pass, after
+   three fixes of the tests. The start reads 8 forums of 1000 messages in 8.6 s. The counts of
+   the new messages in all 8 take 20 ms at a login, at a first visit or with 100 new in each,
+   and 0.7 ms with none. The longest round is 23 ms during `F`, and 114 ms during `N`, which
+   sends a page, as `R n` does (115 ms for one in Danish). With everything full 8900 words are
+   left. A login takes 0.8 s, and two at once 1.5 s. The names typed on the board's own keyboard
+   wait for a try by hand.
+
 Not in it: the list of forums in another order than by number, a view of a thread, a search,
 moving a message to another forum, and forums that only some users may read or write.
 

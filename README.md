@@ -2,9 +2,11 @@
 
 A bulletin board system in BASIC for the MEGA65 R6 with
 [NiceMon](https://github.com/MJoergen/NiceMonMEGA65). Callers reach it with
-`telnet`, and read and post messages on a wall that is kept on the SD card.
+`telnet`, and read, post, and answer messages in up to 8 forums that are kept on the SD
+card.
 
-This is V0.4: three callers at once, and each has an account with a password.
+This is V0.5: three callers at once, each with an account and a password, forums that the
+sysop names on the board, replies, and the messages that are new for each user.
 **Keep it on your own network**: it is not ready for the Internet, and `telnet` sends
 passwords in the clear.
 
@@ -20,7 +22,8 @@ seconds in place of about 7.
    address in place of `IP`.
 2. On the board, type `RUN "BBS/BBS"`.
 
-If you used V0.3, read [Move from V0.3](#move-from-v03) first.
+If you used V0.4, read [Move from V0.4](#move-from-v04) first, or for V0.3 [Move from
+V0.3](#move-from-v03).
 
 The BBS asks the network for an address if the board has none. `IP`, typed
 before the start, shows the address.
@@ -40,6 +43,7 @@ what happens. These keys work on the board's keyboard:
 | `R`, a number, RETURN | Reads that message. Any key goes back, or on if it is longer than the screen |
 | `T`, a channel, RETURN | Throws out the caller on that channel, the number in the column `CH` |
 | `N`, `P` | Older and newer messages |
+| `F` | The forums, and back |
 | `U` | The users, and back |
 | `L` | The log on more rows, and back |
 | `Q` | Stops the BBS, after a `Y` if someone is on. CTRL-C stops it at once, and leaves the screen as it is, so type `CLS` before another command |
@@ -56,6 +60,18 @@ these keys work there in place of `D` and `R`:
 |---|---|
 | `K`, a number, RETURN | Locks that user, and ends their call, or unlocks them |
 | `C`, a number, RETURN | Gives that user a new password, after a `Y`, if they forgot theirs. The bottom row shows it until the next key, so write it down. The user can change it with their own `C` |
+
+The messages are those of one forum at a time, whose name is in their title, and `D` and `R`
+are about that one. `F` shows the forums in place of the messages, and these keys work there:
+
+| Key | What it does |
+|---|---|
+| `S`, a number, RETURN | Shows the messages of that forum |
+| `E`, a number, RETURN | Edits the name of that forum in the bottom row. RETURN saves it, and ESC drops the change. A number with no forum makes a new one, and an empty name hides the forum, after a `Y` |
+
+A change counts at once, while the callers are on. A caller in a forum that is hidden is told
+so at their next command, and goes on in the first forum. A hidden forum keeps its messages,
+and gets them back with a new name, so do not use its number again for another subject.
 
 The log is also written to `NICE/BBS/BBS.LOG`, with the dates. The file only grows, so
 delete it now and then while the BBS is stopped.
@@ -77,13 +93,24 @@ These are the commands:
 
 | Command | What it does |
 |---|---|
-| `L` | Lists the latest 20 messages |
+| `L` | Lists the latest 20 messages. RETURN right after a list goes on with the older ones |
+| `L n` | Lists 20 from message `n` down |
 | `R n` | Reads message `n` |
 | `P` | Posts a message: a subject, then up to 20 lines. `.` ends it, and `/A` drops it |
+| `A`, `A n` | Answers the message read last, or message `n`. The subject is the old one behind `Re: ` |
+| `N` | Reads the next new message, here or in the next forum that has one |
+| `N *` | Marks all messages in this forum as seen |
+| `F` | Lists the forums, with their messages and the new ones |
+| `F n` | Goes to forum `n` |
 | `W` | Who is on |
 | `C` | Changes your password |
 | `?` | Help |
 | `Q` | Quits |
+
+You are in the first forum after the login, and the prompt has its name when there are more.
+A message is new until `N` has shown it, or `N *` marked it. `R n` does not count, as you
+have not seen the ones before it. On your first visit to a forum its latest 20 messages are
+new. Counts stop at `99+`.
 
 The terminal must use UTF-8. Danish letters and the rest of ISO 8859-1 work, and
 any other character becomes a `?`. A line holds 78 characters. A
@@ -104,8 +131,9 @@ its line after a `LOAD`:
 | 10120 | `PORT`, the port |
 | 10170 | `NCH`, the callers at once, 1 to 3 |
 | 10220 | `SCRN`, 1 for the sysop's screen, or 0 for a log that scrolls, where `Q` is the only key |
+| 10290 | `USER$`, the users' file, `UMAX`, the most users, and `SEEN$`, the file of what they have seen |
+| 10300 | `WALL$`, the wall's file, `NMAX`, the highest number of a message in a forum, `BMAX`, the most lines of a message, `FORUM$`, the forums' list, `FMAX`, the most forums, and `FPRE$`, what the other forums' files start with |
 | 10310 | `LOGF$`, the log file, or `""` for none |
-| 10290 | `USER$`, the users' file, and `UMAX`, the most users |
 | 10340 | `ITER`, the work in a password's hash, where a login takes longer with more. A change counts for new passwords only. `PWAIT`, the microseconds after a wrong password, `AMAX`, the characters of a name, and `LISTN`, the messages that `L` lists |
 | 10360 | `IDLE`, the minutes without input before a caller is logged off |
 
@@ -113,8 +141,14 @@ To keep a change, edit the file on the card.
 
 ## The messages
 
-They are in `NICE/BBS/WALL.MSG`. Copy that file to back them up, and delete it
-while the BBS is stopped to start afresh. It has room for 5000 messages.
+Forum 1, the wall, is in `NICE/BBS/WALL.MSG`, and forums 2 to 8 are in `F02.MSG` to
+`F08.MSG`. Copy those files to back them up, and delete one while the BBS is stopped to
+start that forum afresh. Each has room for 1000 messages. A board with few forums may
+have a lower `FMAX` and a higher `NMAX`, such as 1 and 5000.
+
+The forums' names are in `NICE/BBS/FORUMS.TXT`, with lines `NUMBER|NAME`, which `E` writes.
+The last line of a number counts, and one with no name hides the forum. Without the file
+there is only the wall. An editor on the PC works too, while the BBS is stopped.
 
 It is a text file, but an editor must keep its encoding, ISO 8859-1, and its line
 ends, LF. Each message's header also counts the bytes of its text, so a changed
@@ -131,6 +165,23 @@ whoever has a copy can try many passwords on a PC, and will find the short and c
 
 To delete a user, stop the BBS and remove all the lines with that name. Anyone can then
 register the name.
+
+What each user has seen is in `NICE/BBS/SEEN.TXT`, a line for each call that changed it,
+of which the last of a name counts. It is written when a call ends, so if the BBS stops
+without its `Q`, the calls that were on lose theirs, and those messages are new again. Delete
+the file while the BBS is stopped, and everything counts as unseen.
+
+## Move from V0.4
+
+Nothing needs a conversion: the wall stays forum 1, and the users stay as they are.
+
+1. Stop the BBS, and copy the new `bbs.bas` to the card, as in [Set it up](#set-it-up).
+2. Start it, and make the forums with `F` and `E`.
+
+The wall's room shrinks from 5000 messages to 1000. Older ones above that number are not
+shown, and the log calls them damage; with so many, set `FMAX` to fewer forums and `NMAX`
+higher. V0.4 cannot read replies, so go back to it only with a copy of the files from
+before.
 
 ## Move from V0.3
 
