@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+"""A run of hours on the board, with callers from this PC who log in, read,
+post, and hang up at random (V0.6, step 5).
+
+Usage: tools/soak.py HOST HOURS [REPORT] [SEED]
+
+The BBS is copied to the card and run with the files of the tests, as
+tools/board.py starts it, and with its own limits, but AREG, as every caller
+comes from this one address. The log scrolls on the board's screen
+(SCRN = 0), so that the console can be read, and the words that are free are
+printed once a minute while no caller is on. Two callers are on at most, as
+ASES allows. Each does what a caller does, with a pause before each line, and
+some never quit and are logged off after IDLE. What any caller got that it
+did not expect, a line that took more than a minute, and an error that BASIC
+trapped, are written to REPORT, with a line of counts every ten minutes, and
+at the end the counts of the log file's kinds of lines. The board is left at
+READY., with the files of the run on its card.
+"""
+
+import collections
+import os
+import random
+import re
+import socket
+import sys
+import tempfile
+import threading
+import time
+from typing import Counter, Dict, List, Optional, Set, Tuple
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from board import TEST_LOG, Board, sd  # noqa: E402
+
+SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "bbs.bas")
+PORT = 2323
+PROMPT = "\r\n> "
+PASSWORD = "a soak of the board"
+USERS = [f"caller {k}" for k in range(1, 9)]
+UPOST = 10                              # as on the board
+WORDS = ("the board of BASIC runs a day long and all callers read what others "
+         "post here, også æøå, with a line of 78 characters at most").split()
+# The free words, printed once a minute while no caller is on, with those of
+# the log's latest lines, whose length depends on what happened
+MEMORY = ('@START TQ = 0\r'
+          '@ROUND IF TI > TQ AND UP(1) + UP(2) + UP(3) = 0 THEN TQ = TI + 6E7: M9 = FRE(0): '
+          'FOR K9 = 0 TO LGN - 1: M9 += LEN(LG$(K9)): NEXT K9: PRINT "free"; M9\r')
+KEYS = 'LOAD "/BBS/BBS"\r' + MEMORY + "@SET SCRN = 0: AREG = 10\rRUN\r"
+REFUSED = {"full": "The board is full", "connections": "Too many connections",
+           "sessions": "callers from your address already"}
+
+
+def plain(data: bytes) -> str:
+    """The text without telnet's options."""
+    return re.sub(rb"\xff[\xfb-\xfe].", b"", data, flags=re.S).decode("utf-8", "replace")
+
+
+class Unexpected(Exception):
+    pass
+
+
+class Soak:
+    def __init__(self, host: str, report: str, seed: int) -> None:
+        self.host = host
+        self.out = open(report, "a", encoding="utf-8")
+        self.rnd = random.Random(seed)
+        self.lock = threading.Lock()
+        self.stop = threading.Event()
+        self.count: Counter[str] = collections.Counter()
+        self.slowest = 0.0
+        self.registered: Set[str] = set()
+        self.posts: Dict[str, List[float]] = collections.defaultdict(list)
+        self.top = 0                    # the highest message seen in a list
+        self.busy: Set[str] = set()          # the users who are on
+        self.start = time.monotonic()
+
+    def note(self, line: str) -> None:
+        with self.lock:
+            stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+            self.out.write(f"{stamp}  {line}\n")
+            self.out.flush()
+            print(f"{stamp}  {line}", flush=True)
+
+    def add(self, what: str, n: int = 1) -> None:
+        with self.lock:
+            self.count[what] += n
+
+    # One caller
+
+    def until(self, s: socket.socket, *ends: str, timed: bool = True) -> Tuple[str, str]:
+        """The text up to one of ends, and which; '' when the board closed.
+        timed: whether the wait counts as the time of an answer."""
+        data = b""
+        start = time.monotonic()
+        while True:
+            text = plain(data)
+            for end in ends:
+                if text.endswith(end):
+                    if timed:
+                        self.slow(time.monotonic() - start)
+                    return text[:-len(end)], end
+            try:
+                part = s.recv(4096)
+            except socket.timeout:
+                raise Unexpected(f"no answer in {s.gettimeout():.0f} s after: {text[-300:]!r}")
+            except ConnectionResetError:
+                part = b""
+            if not part:
+                if timed:
+                    self.slow(time.monotonic() - start)
+                return text, ""
+            data += part
+
+    def slow(self, seconds: float) -> None:
+        with self.lock:
+            self.slowest = max(self.slowest, seconds)
+        if seconds > 10:
+            self.add("answers over 10 s")
+
+    def ask(self, s: socket.socket, line: str, *ends: str) -> Tuple[str, str]:
+        time.sleep(self.rnd.uniform(0.5, 15))
+        s.sendall(line.encode() + b"\r\n")
+        text, end = self.until(s, *(ends or (PROMPT,)))
+        if not end:
+            raise Unexpected(f"closed after {line!r}: {text[-300:]!r}")
+        return text, end
+
+    def pick_user(self) -> Optional[str]:
+        with self.lock:
+            free = [u for u in USERS if u not in self.busy]
+            if not free:
+                return None
+            user = self.rnd.choice(free)
+            self.busy.add(user)
+            return user
+
+    def call(self) -> None:
+        user = self.pick_user()
+        if user is None:
+            return
+        try:
+            with socket.create_connection((self.host, PORT), timeout=90) as s:
+                self.session(s, user)
+        except (ConnectionRefusedError, ConnectionResetError, socket.timeout) as e:
+            # NiceMon drops a SYN that finds no channel that listens
+            self.add(f"connect: {type(e).__name__}")
+        finally:
+            with self.lock:
+                self.busy.discard(user)
+
+    def session(self, s: socket.socket, user: str) -> None:
+        self.add("calls")
+        text, end = self.until(s, "Your name: ")
+        if not end:
+            for kind, words in REFUSED.items():
+                if words in text:
+                    self.add(f"refused: {kind}")
+                    time.sleep(60)      # and so the minute of ACON ends
+                    return
+            raise Unexpected(f"no banner: {text!r}")
+        if self.rnd.random() < 0.01:    # one who never logs in
+            self.add("no login")
+            text, end = self.until(s, "\0\0", timed=False)  # up to the close
+            if "did not log in in time" not in text:
+                raise Unexpected(f"not logged off: {text[-300:]!r}")
+            return
+        text, end = self.ask(s, user, "Password: ", "(Y/N)? ")
+        if end == "(Y/N)? ":
+            self.ask(s, "y", "Password: ")
+            self.ask(s, PASSWORD, "Again: ")
+            self.registered.add(user)
+            self.add("registered")
+        text, end = self.ask(s, PASSWORD)
+        if f"Welcome, {user.upper()}. " not in text:
+            raise Unexpected(f"no welcome for {user}: {text!r}")
+        self.add("logins")
+        for _ in range(self.rnd.randint(1, 10)):
+            self.command(s, user)
+        way = self.rnd.random()
+        if way < 0.6:
+            time.sleep(self.rnd.uniform(0.5, 15))
+            s.sendall(b"q\r\n")
+            text, end = self.until(s, "\0\0")  # up to the close
+            if "Goodbye" not in text:
+                raise Unexpected(f"no goodbye: {text[-300:]!r}")
+            self.add("quit")
+        elif way < 0.98:
+            self.add("hung up")         # with the socket's close
+        else:
+            self.add("idle")
+            s.settimeout(7 * 60)
+            text, end = self.until(s, "\0\0", timed=False)
+            if "idle for too long" not in text:
+                raise Unexpected(f"not logged off when idle: {text[-300:]!r}")
+
+    def command(self, s: socket.socket, user: str) -> None:
+        kind = self.rnd.choices(["l", "r", "n", "w", "?", "f", "p", "a"], [3, 4, 2, 1, 1, 1, 2, 1])[0]
+        if kind in ("p", "a"):
+            self.post(s, user, kind)
+            return
+        line = kind
+        if kind == "r":
+            line = f"r {self.rnd.randint(1, max(1, self.top))}"
+        if kind == "l" and self.top > 20 and self.rnd.random() < 0.3:
+            line = f"l {self.rnd.randint(1, self.top)}"
+        text, _ = self.ask(s, line)
+        numbers = [int(n) for n in re.findall(r"^ *(\d+)  ", text, re.M)]
+        if kind == "l" and numbers:
+            self.top = max(self.top, *numbers)
+        self.add(f"command {kind}")
+
+    def post(self, s: socket.socket, user: str, kind: str) -> None:
+        now = time.monotonic()
+        recent = [t for t in self.posts[user] if now - t < 3600]
+        self.posts[user] = recent
+        if kind == "a":
+            line = f"a {self.rnd.randint(1, self.top)}" if self.top else "a"
+            text, end = self.ask(s, line, " 1: ", PROMPT)
+        else:
+            text, end = self.ask(s, "p", "Subject: ", PROMPT)
+            if end == "Subject: ":
+                subject = " ".join(self.rnd.choices(WORDS, k=self.rnd.randint(1, 6)))
+                text, end = self.ask(s, subject, " 1: ")
+        if end == PROMPT:
+            if "You may post" in text:
+                if len(recent) < UPOST:
+                    raise Unexpected(f"refused after {len(recent)} posts: {text!r}")
+                self.add("posts refused")
+            elif "There is no message" in text or "No message was read" in text:
+                self.add("answers to no message")
+            else:
+                raise Unexpected(f"no subject or body after {kind}: {text!r}")
+            return
+        if len(recent) >= UPOST:
+            raise Unexpected(f"a post was allowed after {len(recent)} in an hour")
+        lines = self.rnd.randint(1, 5)
+        for k in range(2, lines + 2):
+            self.ask(s, " ".join(self.rnd.choices(WORDS, k=self.rnd.randint(1, 12))), f"{k:2}: ")
+        if self.rnd.random() < 0.05:
+            text, _ = self.ask(s, "/a")
+            self.add("posts dropped")
+            return
+        text, _ = self.ask(s, ".")
+        found = re.search(r"Message (\d+) is posted", text)
+        if not found:
+            raise Unexpected(f"not posted: {text!r}")
+        self.top = max(self.top, int(found.group(1)))
+        self.posts[user].append(time.monotonic())
+        self.add("posts")
+
+    def caller(self) -> None:
+        while not self.stop.is_set():
+            self.stop.wait(self.rnd.uniform(5, 90))
+            if self.stop.is_set():
+                return
+            try:
+                self.call()
+            except Unexpected as e:
+                self.add("unexpected")
+                self.note(f"UNEXPECTED {e}")
+            except OSError as e:
+                self.add("unexpected")
+                self.note(f"UNEXPECTED {type(e).__name__}: {e}")
+
+    # The run
+
+    def summary(self, free: List[int]) -> str:
+        with self.lock:
+            counts = ", ".join(f"{k} {v}" for k, v in sorted(self.count.items()))
+            hours = (time.monotonic() - self.start) / 3600
+            return (f"{hours:.2f} h: {counts}; slowest answer {self.slowest:.1f} s; "
+                    f"free {free[0] if free else '?'} first, {min(free) if free else '?'} least, "
+                    f"{free[-1] if free else '?'} last; top message {self.top}")
+
+    def run(self, hours: float) -> None:
+        with Board(self.host, "DIR\r") as board:  # mounts the card, as sd needs
+            if not board.wait("^Files: .*\nREADY"):
+                raise RuntimeError(board.console)
+        res = sd(self.host, "mkdir", "BBS")
+        res = sd(self.host, "put", SOURCE, "BBS/BBS.BAS")
+        if res.returncode:
+            raise RuntimeError(res.stderr.decode())
+        for name in re.findall(r"\bTEST\w*\.\w+", sd(self.host, "ls", "BBS").stdout.decode("latin-1")):
+            sd(self.host, "del", "BBS/" + name)
+        self.note(f"start, {hours} h, on {self.host}")
+        free: List[int] = []
+        with Board(self.host, KEYS) as board:
+            if not board.wait("^Port 2323, ", 120):
+                raise RuntimeError("no start: " + board.console)
+            threads = [threading.Thread(target=self.caller, daemon=True) for _ in range(2)]
+            for t in threads:
+                t.start()
+            end = self.start + hours * 3600
+            report = time.monotonic() + 600
+            seen = 0
+            while time.monotonic() < end:
+                board.wait("^$a", 1)    # reads the console for a second
+                lines = board.console.split("\n")
+                board.console = lines[-1]
+                for line in lines[:-1]:
+                    found = re.match(r"^free ?(\d+)$", line)
+                    if found:
+                        free.append(int(found.group(1)))
+                        with self.lock:
+                            self.out.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  free {free[-1]}, "
+                                           f"{self.count['posts']} posts, {self.count['logins']} logins\n")
+                    elif re.search(r" in \d+$|error", line, re.I):
+                        self.add("errors on the board")
+                        self.note(f"BOARD {line}")
+                    seen += 1
+                if time.monotonic() > report:
+                    report += 600
+                    self.note(self.summary(free))
+            self.stop.set()
+            for t in threads:
+                t.join(8 * 60)
+            board.wait("^$a", 70)       # a free line once all are gone
+            for line in board.console.split("\n"):
+                found = re.match(r"^free ?(\d+)$", line)
+                if found:
+                    free.append(int(found.group(1)))
+        self.note("end, " + self.summary(free))
+        self.log()
+
+    def log(self) -> None:
+        """The kinds of lines in the log file, with its size."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "log")
+            res = sd(self.host, "get", "BBS/" + TEST_LOG, path)
+            if res.returncode:
+                self.note("no log file: " + res.stderr.decode())
+                return
+            with open(path, "rb") as f:
+                data = f.read()
+        kinds: Counter[str] = collections.Counter()
+        for line in data.decode("latin-1").splitlines():
+            # the date, the time, the channel, and the address go
+            text = re.sub(r"^[\d\-: ]+\s+\d\s+[\d.]+\s+", "", line)
+            kinds[re.sub(r"\d+", "n", text)] += 1
+        self.note(f"the log file: {len(data)} bytes, {sum(kinds.values())} lines")
+        for kind, n in kinds.most_common():
+            self.note(f"  {n:6}  {kind}")
+
+
+def main(argv: List[str]) -> None:
+    if len(argv) < 3:
+        sys.exit(__doc__)
+    report = argv[3] if len(argv) > 3 else "soak.txt"
+    seed = int(argv[4]) if len(argv) > 4 else 1
+    Soak(argv[1], report, seed).run(float(argv[2]))
+
+
+if __name__ == "__main__":
+    main(sys.argv)
