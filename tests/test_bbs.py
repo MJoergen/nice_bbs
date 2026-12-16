@@ -26,7 +26,7 @@ from typing import List, cast
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 from bridge import KEYS, LOAD, LOAD_SCREEN, Bbs, LinkedBbs  # noqa: E402
 from format import listed  # noqa: E402
-from places import readme  # noqa: E402
+from places import layers, readme  # noqa: E402
 from lib.tcppeer import Conn, Script, Segment  # noqa: E402
 
 CARD = ""
@@ -239,6 +239,11 @@ class TestBbs(Server):
         with open(os.path.join(os.path.dirname(os.path.dirname(SOURCE)), "README.md"), encoding="utf-8") as f:
             text = f.read()
         self.assertEqual(text, readme(text), "make renumber writes them so")
+
+    def test_plan_has_the_layers(self) -> None:
+        with open(os.path.join(os.path.dirname(os.path.dirname(SOURCE)), "PLAN.md"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertEqual(text, layers(text), "make renumber writes them so")
 
     def check(self, s: socket.socket, data: bytes, answer: bytes) -> None:
         """The BBS understands data as the lines of answer, and no more: a
@@ -2533,13 +2538,11 @@ class TestUsers(unittest.TestCase):
         self.assertIn("put 0 1\nusers 0 0\n", out)
 
     def test_salt(self) -> None:
-        """Of the random word, and of RND where the word reads 0."""
-        for settings in ("", "@RANDOM X = 0\r"):
-            with self.subTest(settings):
-                out = self.run_lines(*['PRINT "salt "; FNSALT$'] * 3, settings=settings)
-                salts = re.findall("^salt ([0-9A-F]{32})$", out, re.M)
-                self.assertEqual(len(set(salts)), 3, out)
-                self.assertEqual(len({salt[k:k + 8] for salt in salts for k in range(0, 32, 8)}), 12, out)
+        """Of the random word."""
+        out = self.run_lines(*['PRINT "salt "; FNSALT$'] * 3)
+        salts = re.findall("^salt ([0-9A-F]{32})$", out, re.M)
+        self.assertEqual(len(set(salts)), 3, out)
+        self.assertEqual(len({salt[k:k + 8] for salt in salts for k in range(0, 32, 8)}), 12, out)
 
 
 class TestHash(unittest.TestCase):
@@ -2548,7 +2551,7 @@ class TestHash(unittest.TestCase):
     setUp = TestStore.setUp
     boot = TestStore.boot
     run_lines = TestStore.run_lines
-    LINES = "@COMPILE REM\r"                # no COMPILE, as before V3.4
+    LINES = "@COMPILE REM\r"                # the hash as lines
 
     def hash(self, n: int, password: bytes, salt: bytes, count: int) -> List[str]:
         """The lines that start it, in row n. A typed line is ASCII, so the
@@ -2602,6 +2605,13 @@ class TestHash(unittest.TestCase):
         lines.append("FOR N = 0 TO 3: PRINT FNDIGEST$(N): NEXT N")
         self.assertEqual(self.both(*lines).split("\n")[:4],
                          [self.digest(password, salt, count) for _, password, count in jobs])
+
+    def test_no_compile(self) -> None:
+        """A NiceMon before V3.4, where COMPILE is a name, and the line a Syntax error."""
+        keys = LOAD + "@COMPILE COMPILE2 FNSHA\rRUN\r"
+        with self.boot(keys, True) as bbs:
+            self.assertTrue(bbs.wait("^The BBS needs NiceMon V3.4 or later\nREADY", START), bbs.console)
+        self.assertNotIn("Port ", bbs.console)
 
     def test_not_compiled(self) -> None:
         """What COMPILE does not take is told, and runs as lines."""

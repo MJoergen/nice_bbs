@@ -1,6 +1,6 @@
 10000 REM nice_bbs, a bulletin board system for the NICE platform (PLAN.md).
-10010 REM It needs NiceMon V3.3.1 or later. RUN "/BBS/BBS" starts it, and Q on
-10020 REM the keyboard stops it.
+10010 REM It needs NiceMon V3.4 or later. RUN "/BBS/BBS" starts it, and Q on the
+10020 REM keyboard stops it.
 
 10100 REM ## The settings. A line typed after a LOAD changes one for the run.
 10110 VER$ = "V0.5"
@@ -21,15 +21,15 @@
 10260 REM most lines of a body. The forums' list, the most of them, 8 at most, and
 10270 REM what their files start with: forum 2 is in F02.MSG, and forum 1 is the
 10280 REM wall. The users' file, the most users, the file of the messages that they
-10285 REM have seen, and the log file, or "" for none.
-10290 USER$ = "USERS.TXT": UMAX = 100: SEEN$ = "SEEN.TXT"
-10300 WALL$ = "WALL.MSG": NMAX = 1000: BMAX = 20: FORUM$ = "FORUMS.TXT": FMAX = 8: FPRE$ = "F"
-10310 LOGF$ = "BBS.LOG"
-10320 REM The iterations of a password's hash, the microseconds after a wrong
-10330 REM one, the characters of a name, and the messages that L lists
-10340 ITER = 300: PWAIT = 3000000: AMAX = 16: LISTN = 20
-10350 REM The minutes without input after which a caller is logged off
-10360 IDLE = 5
+10290 REM have seen, and the log file, or "" for none.
+10300 USER$ = "USERS.TXT": UMAX = 100: SEEN$ = "SEEN.TXT"
+10310 WALL$ = "WALL.MSG": NMAX = 1000: BMAX = 20: FORUM$ = "FORUMS.TXT": FMAX = 8: FPRE$ = "F"
+10320 LOGF$ = "BBS.LOG"
+10330 REM The iterations of a password's hash, the microseconds after a wrong
+10340 REM one, the characters of a name, and the messages that L lists
+10350 ITER = 300: PWAIT = 3000000: AMAX = 16: LISTN = 20
+10360 REM The minutes without input after which a caller is logged off
+10370 IDLE = 5
 
 10400 REM ## UP: 1 while the channel has a caller. AD$: the caller's address.
 10410 REM TC: when the close began. TL: when the last input came.
@@ -74,11 +74,11 @@
 11010 REM 4 a line of a body, 0 nothing, as the session is over, and at a login 5
 11020 REM to 9, at PROCYESNO. NA$: the name. UR: the user's number after the login.
 11030 DIM ST(NCH), NA$(NCH), SU$(NCH), UR(NCH), PW$(NCH), SL$(NCH), TR(NCH), HJ(NCH), HW(NCH), CF(NCH), LP(NCH)
-11035 REM LR: the message read last, RE: the one that the post being written answers
-11036 DIM LR(NCH), RE(NCH)
-11037 REM SN%(K, F): 1 more than the mark of user K in forum F, the last message that
-11038 REM counts as seen, or 0 for none. SC: 1 when a call moved a mark.
-11039 DIM SN%(UMAX, FMAX), SC(NCH)
+11040 REM LR: the message read last, RE: the one that the post being written answers
+11050 DIM LR(NCH), RE(NCH)
+11060 REM SN%(K, F): 1 more than the mark of user K in forum F, the last message that
+11070 REM counts as seen, or 0 for none. SC: 1 when a call moved a mark.
+11080 DIM SN%(UMAX, FMAX), SC(NCH)
 
 11100 REM ## The log's latest lines: line K is in LG$(K MOD LGN). LT: the lines so
 11110 REM far, LW: those in the file. WT: the wait from TW, the last write.
@@ -97,7 +97,7 @@
 11320 PRINT "NICE BBS "; VER$
 11330 IF PEEK(0xFFFFFFB0) = 0 THEN DHCP
 11340 IF PEEK(0xFFFFFFB0) = 0 THEN PRINT "The BBS needs an IP address": END
-11350 TRAP 36000
+11350 TRAP 38000
 11360 PROCSTARTHASH: PROCSTARTLOG: PROCFORUMS: PROCUSERS: PROCSEENS
 11370 IF SCRN THEN PROCFRAME: GOTO 11420
 11380 IF WOK(FM) THEN PRINT "Messages: "; MCNT(FM) ELSE PRINT "The messages cannot be read"
@@ -115,13 +115,13 @@
 11490  IF PU > 0 THEN PROCRESET
 11500  PROCSAVELOG(WT)
 11510 LOOP
-11515 FOR N = 1 TO NCH: PROCPUTSEEN(N): NEXT N
-11520 TCP CLOSE
-11530 PROCLOG(0, "stopped the server")
-11540 PROCSAVELOG(0)
-11550 IF SCRN THEN CLS: CURSOR ON
-11560 PRINT "The server is stopped"
-11570 END
+11520 FOR N = 1 TO NCH: PROCPUTSEEN(N): NEXT N
+11530 TCP CLOSE
+11540 PROCLOG(0, "stopped the server")
+11550 PROCSAVELOG(0)
+11560 IF SCRN THEN CLS: CURSOR ON
+11570 PRINT "The server is stopped"
+11580 END
 
 12000 REM ### The sysop's list of users, when VW is 3, in the rows of the messages.
 12010 REM UG: the users before the first row. PU: the user who gets a new
@@ -129,7 +129,7 @@
 12030 DEF PROCUSERKEY(K$)
 12040  ON INSTR("NPQTKC", K$) GOTO 12060, 12080, 12100, 12110, 12110, 12110
 12050 ENDPROC
-12060 IF UG + MROWS < UCNT THEN UG = UG + MROWS: RS = 1
+12060 IF UG + MROWS < UCNT THEN UG += MROWS: RS = 1
 12070 ENDPROC
 12080 UG = MAX(0, UG - MROWS): RS = 1
 12090 ENDPROC
@@ -140,8 +140,8 @@
 12210 DEF PROCUSERROWS
 12220  LOCAL K, S, S$
 12230  DO WHILE K < UCNT
-12240   K = K + 1
-12250   IF UF$(K) = "L" THEN S = S + 1
+12240   K += 1
+12250   IF UF$(K) = "L" THEN S += 1
 12260  LOOP
 12270  PROCROW(MR, FNPAD$(" USERS", 57) + STR$(UCNT) + " of " + STR$(UMAX) + ", locked " + STR$(S))
 12280  FOR K = 1 TO MROWS
@@ -268,7 +268,7 @@
 13960  ENDPROC
 13970 ENDIF
 13980 IF (C = 8 OR C = 127) AND KD$ <> "" THEN KD$ = LEFT$(KD$, LEN(KD$) - 1)
-13990 IF (C AND 127) >= 32 AND C <> 127 AND LEN(KD$) < 30 THEN KD$ = KD$ + K$
+13990 IF (C AND 127) >= 32 AND C <> 127 AND LEN(KD$) < 30 THEN KD$ += K$
 14000 IF C = 13 OR C = 10 THEN KM$ = "": PROCNAMED(KM, TRIM$(KD$))
 14010 ENDPROC
 
@@ -347,7 +347,7 @@
 15610   IF A$ = "H" THEN PROCNAMEFORUM(KM, "")
 15620  ENDPROC
 15630 ENDIF
-15640 IF C >= 48 AND C <= 57 AND LEN(KD$) < 5 THEN KD$ = KD$ + K$
+15640 IF C >= 48 AND C <= 57 AND LEN(KD$) < 5 THEN KD$ += K$
 15650 IF (C = 8 OR C = 127) AND KD$ <> "" THEN KD$ = LEFT$(KD$, LEN(KD$) - 1)
 15660 IF C <> 13 AND C <> 10 THEN ENDPROC
 15670 A$ = KM$: KM$ = ""
@@ -365,7 +365,7 @@
 15800 REM ##
 15810 DEF PROCQUERYSTOP
 15820  LOCAL I, K
-15830  FOR I = 1 TO NCH: K = K + UP(I): NEXT I
+15830  FOR I = 1 TO NCH: K += UP(I): NEXT I
 15840  IF K = 0 THEN DONE = 1 ELSE KM$ = "X": KQ$ = "Callers are on: " + STR$(K) + ". Stop the server"
 15850 ENDPROC
 
@@ -414,8 +414,8 @@
 16430  IF VW <> 0 OR PG = 0 THEN ENDPROC
 16440  RM = 1
 16450  DO WHILE K < MROWS AND PG < MTOP(FM)
-16460   PG = PG + 1
-16470   IF MP%(FM, PG) <> 0 THEN K = K + 1
+16460   PG += 1
+16470   IF MP%(FM, PG) <> 0 THEN K += 1
 16480  LOOP
 16490  IF PG >= MTOP(FM) THEN PG = 0
 16500 ENDPROC
@@ -424,7 +424,7 @@
 16610 DEF FNBELOW(M)
 16620  DO WHILE M > 0
 16630   IF MP%(FM, M) <> 0 THEN = M
-16640   M = M - 1
+16640   M -= 1
 16650  LOOP
 16660 = 0
 
@@ -434,148 +434,155 @@
 16730  PROCFETCH(0, M)
 16740  IF FNNONE(M) THEN ENDPROC
 16750  V1$ = " MESSAGE " + STR$(M) + ", by " + HA$ + ", " + LEFT$(HT$, 16)
-16755  IF HR > 0 THEN V1$ = V1$ + ", a reply to " + STR$(HR)
-16760  V2$ = " Subject: " + HS$
-16770  VW = 1: VB = 0
-16780  PROCPAGE
-16790 ENDPROC
-
-16800 REM ##
-16810 DEF PROCPAGE
-16820  LOCAL R
-16830  PROCROW(MR, V1$): PROCROW(MR + 1, LEFT$(V2$, 79))
-16840  FOR R = MR + 2 TO 28
-16850   VB = VB + 1
-16860   IF VB <= BN(0) THEN PROCROW(R, " " + BD$(0, VB)) ELSE PROCROW(R, "")
-16870  NEXT R
-16880 ENDPROC
+16760  IF HR > 0 THEN V1$ += ", a reply to " + STR$(HR)
+16770  V2$ = " Subject: " + HS$
+16780  VW = 1: VB = 0
+16790  PROCPAGE
+16800 ENDPROC
 
 16900 REM ##
-16910 DEF PROCMORE
-16920  IF VB < BN(0) THEN PROCPAGE ELSE VW = 0: PROCFRAME
-16930 ENDPROC
+16910 DEF PROCPAGE
+16920  LOCAL R
+16930  PROCROW(MR, V1$): PROCROW(MR + 1, LEFT$(V2$, 79))
+16940  FOR R = MR + 2 TO 28
+16950   VB += 1
+16960   IF VB <= BN(0) THEN PROCROW(R, " " + BD$(0, VB)) ELSE PROCROW(R, "")
+16970  NEXT R
+16980 ENDPROC
 
-17000 REM ## The whole screen. GR: the row of the log's title.
-17010 DEF PROCFRAME
-17020  LOCAL R
-17030  CURSOR OFF
-17040  MR = 6 + NCH: GR = MR
-17050  IF VW <> 2 THEN GR = MR + FNROWS + 4
-17060  PROCROW(0, FNPAD$(" NICE BBS " + VER$, 26) + FNIP$ + " port " + STR$(PORT))
-17070  PROCROW(1, "")
-17080  PROCROW(3, " CH STATE      NAME             ADDRESS          SINCE     IDLE   LAST")
-17090  PROCRULE(4): PROCROW(5 + NCH, "")
-17100  IF VW <> 2 THEN
-17110   IF VW = 0 THEN PROCROW(MR + 1, "   NO  DATE             AUTHOR           LINES  SUBJECT")
-17120   IF VW = 3 THEN PROCROW(MR + 1, "   NO  NAME             REGISTERED        STATE    WRONG")
-17130   IF VW = 4 THEN PROCROW(MR + 1, "   NO  NAME                            MESSAGES  DELETED  FILE")
-17140   PROCRULE(MR + 2): PROCROW(GR - 1, "")
-17150  ENDIF
-17160  PROCROW(GR, " LOG"): PROCRULE(GR + 1)
-17170  PROCRULE(29)
-17180  IF VW = 0 OR VW = 2 THEN PROCROW(30, " D Delete  R Read  T Throw out  N/P Page  F Forums  U Users  L Log  Q Quit")
-17190  IF VW = 3 THEN PROCROW(30, " K Lock/unlock  C Password  T Throw out  N/P Page  U Messages  L Log  Q Quit")
-17200  IF VW = 4 THEN PROCROW(30, " S Show  E Name  T Throw out  F Messages  U Users  L Log  Q Quit")
-17210  CK$ = "": TS = 0: RS = 1: RM = 1: RL = 1: RB = 1
-17220 ENDPROC
+17000 REM ##
+17010 DEF PROCMORE
+17020  IF VB < BN(0) THEN PROCPAGE ELSE VW = 0: PROCFRAME
+17030 ENDPROC
 
-17300 REM ##
-17310 DEF FNROWS
-17320  IF VW = 4 THEN = FMAX
-17330 = MROWS
+17100 REM ## The whole screen. GR: the row of the log's title.
+17110 DEF PROCFRAME
+17120  LOCAL R
+17130  CURSOR OFF
+17140  MR = 6 + NCH: GR = MR
+17150  IF VW <> 2 THEN GR = MR + FNROWS + 4
+17160  PROCROW(0, FNPAD$(" NICE BBS " + VER$, 26) + FNIP$ + " port " + STR$(PORT))
+17170  PROCROW(1, "")
+17180  PROCROW(3, " CH STATE      NAME             ADDRESS          SINCE     IDLE   LAST")
+17190  PROCRULE(4): PROCROW(5 + NCH, "")
+17200  IF VW <> 2 THEN
+17210   IF VW = 0 THEN PROCROW(MR + 1, "   NO  DATE             AUTHOR           LINES  SUBJECT")
+17220   IF VW = 3 THEN PROCROW(MR + 1, "   NO  NAME             REGISTERED        STATE    WRONG")
+17230   IF VW = 4 THEN PROCROW(MR + 1, "   NO  NAME                            MESSAGES  DELETED  FILE")
+17240   PROCRULE(MR + 2): PROCROW(GR - 1, "")
+17250  ENDIF
+17260  PROCROW(GR, " LOG"): PROCRULE(GR + 1)
+17270  PROCRULE(29)
+17280  IF VW = 0 OR VW = 2 THEN PROCROW(30, " D Delete  R Read  T Throw out  N/P Page  F Forums  U Users  L Log  Q Quit")
+17290  IF VW = 3 THEN PROCROW(30, " K Lock/unlock  C Password  T Throw out  N/P Page  U Messages  L Log  Q Quit")
+17300  IF VW = 4 THEN PROCROW(30, " S Show  E Name  T Throw out  F Messages  U Users  L Log  Q Quit")
+17310  CK$ = "": TS = 0: RS = 1: RM = 1: RL = 1: RB = 1: LD = -1
+17320 ENDPROC
 
 17400 REM ##
-17410 DEF PROCRULE(R): CHAR 0, R, STRING$(80, "-"): ENDPROC
-17420 DEF PROCROW(R, A$): CHAR 0, R, FNPAD$(A$, 80): ENDPROC
+17410 DEF FNROWS
+17420  IF VW = 4 THEN = FMAX
+17430 = MROWS
 
-17500 REM ## Draws what changed. The clock is looked at 5 times a second.
-17510 DEF PROCDRAW
-17520  IF TI - TS > 200000 THEN PROCTICK
-17530  IF RS THEN PROCSESSIONS
-17540  IF RS AND VW = 4 THEN PROCFORUMROWS
-17550  IF RS AND VW = 3 THEN PROCUSERROWS
-17560  RS = 0
-17570  IF RM AND VW = 0 THEN RM = 0: PROCMESSAGES
-17580  IF RL AND VW <> 1 THEN RL = 0: PROCLOGROWS
-17590  IF RB THEN RB = 0: PROCBOTTOM
-17600 ENDPROC
+17500 REM ##
+17510 DEF PROCRULE(R): CHAR 0, R, STRING$(80, "-"): ENDPROC
+17520 DEF PROCROW(R, A$): CHAR 0, R, FNPAD$(A$, 80): ENDPROC
 
-17700 REM ##
-17710 DEF PROCTICK
-17720  LOCAL A$
-17730  TS = TI: A$ = TIME$
-17740  IF A$ = CK$ THEN ENDPROC
-17750  IF LEFT$(A$, 10) <> LEFT$(CK$, 10) AND CK$ <> "" THEN TODAY = 0
-17760  CK$ = A$: RS = 1
-17770  CHAR 60, 0, A$
-17780 ENDPROC
+17600 REM ## Draws what changed. The clock is looked at 5 times a second.
+17610 DEF PROCDRAW
+17620  IF TI - TS > 200000 THEN PROCTICK
+17630  IF RS THEN PROCSESSIONS
+17640  IF RS AND VW = 4 THEN PROCFORUMROWS
+17650  IF RS AND VW = 3 THEN PROCUSERROWS
+17660  RS = 0
+17670  IF RM AND VW = 0 THEN RM = 0: PROCMESSAGES
+17680  IF RL AND VW <> 1 THEN RL = 0: PROCLOGROWS
+17690  IF RB THEN RB = 0: PROCBOTTOM
+17700 ENDPROC
 
 17800 REM ##
-17810 DEF PROCSESSIONS
-17820  LOCAL I, K, S$
-17830  FOR I = 1 TO NCH
-17840   S$ = " " + FNPAD$(STR$(I), 3)
-17850   IF UP(I) THEN
-17860    K = K + 1
-17870    S$ = S$ + FNPAD$(FNSTATE$(I), 11) + FNPAD$(NA$(I), 17) + FNPAD$(AD$(I), 17)
-17880    S$ = S$ + FNPAD$(SI$(I), 10) + FNPAD$(FNIDLE$(I), 7) + LEFT$(LA$(I), 13)
-17890   ELSE
-17900    S$ = S$ + "free"
-17910   ENDIF
-17920   PROCROW(4 + I, S$)
-17930  NEXT I
-17940  PROCROW(2, FNPAD$(" SESSIONS", 57) + "on " + STR$(K) + " of " + STR$(NCH) + ", today " + STR$(TODAY))
-17950 ENDPROC
+17810 DEF PROCTICK
+17820  LOCAL A$
+17830  TS = TI: A$ = TIME$
+17840  IF A$ = CK$ THEN ENDPROC
+17850  IF LEFT$(A$, 10) <> LEFT$(CK$, 10) AND CK$ <> "" THEN TODAY = 0
+17860  CK$ = A$: RS = 1
+17870  CHAR 60, 0, A$
+17880 ENDPROC
 
-18000 REM ## Without the messages it does not try the card, which a command does
-18010 DEF PROCMESSAGES
-18020  LOCAL K, M, S$
-18030  M = PG: PB = 0
-18040  IF M = 0 THEN M = MTOP(FM)
-18050  FOR K = 1 TO MROWS
-18060   M = FNBELOW(M): S$ = ""
-18070   IF WOK(FM) AND M > 0 THEN PROCHEAD(M): S$ = FNMESSAGE$: PB = M
-18080   IF WOK(FM) = 0 AND K = 1 THEN S$ = " The messages cannot be read"
-18090   PROCROW(MR + 2 + K, S$): M = M - 1
-18100  NEXT K
-18110  S$ = " MESSAGES"
-18120  IF FCNT > 1 THEN S$ = S$ + " in " + FNFORUM$(FM)
-18130  PROCROW(MR, FNPAD$(S$, 57) + STR$(MCNT(FM) + MDEL(FM)) + ", deleted " + STR$(MDEL(FM)))
-18140 ENDPROC
+17900 REM ##
+17910 DEF PROCSESSIONS
+17920  LOCAL I, K, S$
+17930  FOR I = 1 TO NCH
+17940   S$ = " " + FNPAD$(STR$(I), 3)
+17950   IF UP(I) THEN
+17960    K += 1
+17970    S$ += FNPAD$(FNSTATE$(I), 11) + FNPAD$(NA$(I), 17) + FNPAD$(AD$(I), 17)
+17980    S$ += FNPAD$(SI$(I), 10) + FNPAD$(FNIDLE$(I), 7) + LEFT$(LA$(I), 13)
+17990   ELSE
+18000    S$ += "free"
+18010   ENDIF
+18020   PROCROW(4 + I, S$)
+18030  NEXT I
+18040  PROCROW(2, FNPAD$(" SESSIONS", 57) + "on " + STR$(K) + " of " + STR$(NCH) + ", today " + STR$(TODAY))
+18050 ENDPROC
 
-18200 REM ##
-18210 DEF FNMESSAGE$
-18220  IF HNO = 0 THEN = " (this message cannot be read)"
-18230  IF HD THEN HS$ = "(deleted)"
-18240 = " " + STR$(HNO, 4) + "  " + FNPAD$(HT$, 16) + " " + FNPAD$(HA$, 17) + STR$(HL, 5) + "  " + LEFT$(HS$, 31)
+18100 REM ## Without the messages it does not try the card, which a command does
+18110 DEF PROCMESSAGES
+18120  LOCAL K, M, S$
+18130  M = PG: PB = 0
+18140  IF M = 0 THEN M = MTOP(FM)
+18150  FOR K = 1 TO MROWS
+18160   M = FNBELOW(M): S$ = ""
+18170   IF WOK(FM) AND M > 0 THEN PROCHEAD(M): S$ = FNMESSAGE$: PB = M
+18180   IF WOK(FM) = 0 AND K = 1 THEN S$ = " The messages cannot be read"
+18190   PROCROW(MR + 2 + K, S$): M -= 1
+18200  NEXT K
+18210  S$ = " MESSAGES"
+18220  IF FCNT > 1 THEN S$ += " in " + FNFORUM$(FM)
+18230  PROCROW(MR, FNPAD$(S$, 57) + STR$(MCNT(FM) + MDEL(FM)) + ", deleted " + STR$(MDEL(FM)))
+18240 ENDPROC
 
 18300 REM ##
-18310 DEF PROCBOTTOM
-18320  LOCAL A$
-18330  A$ = KT$
-18340  IF VW = 1 THEN A$ = "Any key goes back to the messages."
-18350  IF VW = 1 AND VB < BN(0) THEN A$ = "Any key shows the rest of the message."
-18360  IF KM$ <> "" THEN A$ = KQ$ + " (Y/N)? _"
-18370  IF KM$ = "D" THEN A$ = "Delete message: " + KD$ + "_"
-18380  IF KM$ = "K" THEN A$ = "Lock or unlock user: " + KD$ + "_"
-18390  IF KM$ = "R" THEN A$ = "Read message: " + KD$ + "_"
-18400  IF KM$ = "C" THEN A$ = "New password for user: " + KD$ + "_"
-18410  IF KM$ = "T" THEN A$ = "Throw out channel: " + KD$ + "_"
-18420  IF KM$ = "S" THEN A$ = "Show forum: " + KD$ + "_"
-18430  IF KM$ = "E" THEN A$ = "Name of forum number: " + KD$ + "_"
-18440  IF KM$ = "N" THEN A$ = "Name of forum " + STR$(KM) + ": " + KD$ + "_"
-18450  PROCROW(31, " " + A$)
-18460 ENDPROC
+18310 DEF FNMESSAGE$
+18320  IF HNO = 0 THEN = " (this message cannot be read)"
+18330  IF HD THEN HS$ = "(deleted)"
+18340 = " " + STR$(HNO, 4) + "  " + FNPAD$(HT$, 16) + " " + FNPAD$(HA$, 17) + STR$(HL, 5) + "  " + LEFT$(HS$, 31)
 
-18500 REM ##
-18510 DEF PROCLOGROWS
-18520  LOCAL H, J, K
-18530  H = 27 - GR: J = LT - H
-18540  IF J < 0 THEN J = 0
-18550  FOR K = 1 TO H
-18560   IF J + K <= LT THEN PROCROW(GR + 1 + K, " " + MID$(LG$((J + K) MOD LGN), 12)) ELSE PROCROW(GR + 1 + K, "")
-18570  NEXT K
-18580 ENDPROC
+18400 REM ##
+18410 DEF PROCBOTTOM
+18420  LOCAL A$
+18430  A$ = KT$
+18440  IF VW = 1 THEN A$ = "Any key goes back to the messages."
+18450  IF VW = 1 AND VB < BN(0) THEN A$ = "Any key shows the rest of the message."
+18460  IF KM$ <> "" THEN A$ = KQ$ + " (Y/N)? _"
+18470  IF KM$ = "D" THEN A$ = "Delete message: " + KD$ + "_"
+18480  IF KM$ = "K" THEN A$ = "Lock or unlock user: " + KD$ + "_"
+18490  IF KM$ = "R" THEN A$ = "Read message: " + KD$ + "_"
+18500  IF KM$ = "C" THEN A$ = "New password for user: " + KD$ + "_"
+18510  IF KM$ = "T" THEN A$ = "Throw out channel: " + KD$ + "_"
+18520  IF KM$ = "S" THEN A$ = "Show forum: " + KD$ + "_"
+18530  IF KM$ = "E" THEN A$ = "Name of forum number: " + KD$ + "_"
+18540  IF KM$ = "N" THEN A$ = "Name of forum " + STR$(KM) + ": " + KD$ + "_"
+18550  PROCROW(31, " " + A$)
+18560 ENDPROC
+
+18600 REM ## The log's rows, from GR + 2 to 28. LD: the latest line that they show, or
+18610 REM -1 when all are to be drawn. A few new lines scroll the full rows up.
+18620 DEF PROCLOGROWS
+18630  LOCAL H, J, K
+18640  H = 27 - GR
+18650  IF LD >= H AND LT - LD <= 3 THEN
+18660   DO WHILE LD < LT
+18670    LD += 1: SCROLL 0, GR + 2, 79, 28: PROCROW(28, " " + MID$(LG$(LD MOD LGN), 12))
+18680   LOOP
+18690  ELSE
+18700   J = MAX(0, LT - H): LD = LT
+18710   FOR K = 1 TO H
+18720    IF J + K <= LT THEN PROCROW(GR + 1 + K, " " + MID$(LG$((J + K) MOD LGN), 12)) ELSE PROCROW(GR + 1 + K, "")
+18730   NEXT K
+18740  ENDIF
+18750 ENDPROC
 
 19000 REM ### Connections: what channel N needs in its TCPSTATE
 19010 DEF PROCCHAN(N)
@@ -626,7 +633,7 @@
 19500 REM ##
 19510 DEF PROCOPEN(N)
 19520  UP(N) = 1: AD$(N) = TCPIP$(N): TL(N) = TI
-19530  SI$(N) = RIGHT$(TIME$, 8): LA$(N) = "": TODAY = TODAY + 1: RS = 1
+19530  SI$(N) = RIGHT$(TIME$, 8): LA$(N) = "": TODAY += 1: RS = 1
 19540  PROCLOG(N, "connected")
 19550  PROCFRESH(N)
 19560  PROCBANNER(N)
@@ -634,10 +641,10 @@
 
 19600 REM ##
 19610 DEF PROCCLOSE(N)
-19615  PROCPUTSEEN(N)
-19620  UP(N) = 0: TC(N) = TI: RS = 1: OH(N) = 0: OT(N) = 0: PW$(N) = ""
-19630  TCP CLOSE#N
-19640 ENDPROC
+19620  PROCPUTSEEN(N)
+19630  UP(N) = 0: TC(N) = TI: RS = 1: OH(N) = 0: OT(N) = 0: PW$(N) = ""
+19640  TCP CLOSE#N
+19650 ENDPROC
 
 19700 REM ## The session is over, and the channel closes when the queue is sent
 19710 DEF PROCEND(N)
@@ -785,12 +792,12 @@
 
 22100 REM ##
 22110 DEF FNCOUNT$(K)
-22115  LOCAL C
-22117  C = FNNEW(K, FM)
-22120  IF MCNT(FM) = 1 AND C = 1 THEN = "There is 1 message, and it is new."
-22125  IF MCNT(FM) = 1 THEN = "There is 1 message."
-22127  IF C > 0 THEN = "There are " + STR$(MCNT(FM)) + " messages, " + FNNEW$(C) + " of them new."
-22130 = "There are " + STR$(MCNT(FM)) + " messages."
+22120  LOCAL C
+22130  C = FNNEW(K, FM)
+22140  IF MCNT(FM) = 1 AND C = 1 THEN = "There is 1 message, and it is new."
+22150  IF MCNT(FM) = 1 THEN = "There is 1 message."
+22160  IF C > 0 THEN = "There are " + STR$(MCNT(FM)) + " messages, " + FNNEW$(C) + " of them new."
+22170 = "There are " + STR$(MCNT(FM)) + " messages."
 
 22200 REM ##
 22210 DEF PROCREPLACED(I)
@@ -903,7 +910,7 @@
 
 23800 REM ##
 23810 DEF PROCWRONG(N, K)
-23820  WR(K) = WR(K) + 1: TR(N) = TR(N) + 1
+23820  WR(K) += 1: TR(N) += 1
 23830  PROCLOG(N, "wrong password for " + NA$(N))
 23840  IF TR(N) > 2 THEN PROCSEND(N, "That is not the password. Goodbye." + NL$): PROCEND(N): ENDPROC
 23850  PROCSEND(N, "That is not the password." + NL$)
@@ -921,1093 +928,1076 @@
 23980 ENDPROC
 
 24000 REM ## The commands. C$ is in capitals.
-24002 REM LP(N): the message that an empty line goes on with, right after a list
-24010 DEF PROCCOMMAND(N, C$)
-24012  LOCAL M
-24014  M = LP(N): LP(N) = 0
-24020  IF FT$(CF(N)) = "" THEN PROCHIDDEN(N): ENDPROC
-24025  IF C$ = "" AND M > 0 THEN PROCLIST(N, M)
-24030  IF C$ = "" THEN ENDPROC
-24040  LA$(N) = C$
-24050  IF C$ = "?" THEN PROCHELP(N): ENDPROC
-24060  IF C$ = "L" THEN PROCLIST(N, NMAX): ENDPROC
-24065  IF LEFT$(C$, 1) = "L" THEN PROCLIST(N, FNWHOLE(TRIM$(MID$(C$, 2)))): ENDPROC
-24070  IF LEFT$(C$, 1) = "R" THEN PROCSHOW(N, FNWHOLE(TRIM$(MID$(C$, 2)))): ENDPROC
-24080  IF LEFT$(C$, 1) = "F" THEN PROCFORUM(N, TRIM$(MID$(C$, 2))): ENDPROC
-24090  IF C$ = "P" THEN PROCCOMPOSE(N): ENDPROC
-24092  IF C$ = "N" THEN PROCNEXT(N): ENDPROC
-24093  IF LEFT$(C$, 1) = "N" AND TRIM$(MID$(C$, 2)) = "*" THEN PROCSEENALL(N): ENDPROC
-24095  IF LEFT$(C$, 1) = "A" THEN PROCANSWER(N, TRIM$(MID$(C$, 2))): ENDPROC
-24100  IF C$ = "Q" THEN PROCQUIT(N): ENDPROC
-24110  IF C$ = "W" THEN PROCWHO(N): ENDPROC
-24120  IF C$ = "C" THEN ST(N) = 6: ENDPROC
-24130  PROCSEND(N, "There is no such command. Type ? for help." + NL$)
-24140 ENDPROC
+24010 REM LP(N): the message that an empty line goes on with, right after a list
+24020 DEF PROCCOMMAND(N, C$)
+24030  LOCAL M
+24040  M = LP(N): LP(N) = 0
+24050  IF FT$(CF(N)) = "" THEN PROCHIDDEN(N): ENDPROC
+24060  IF C$ = "" AND M > 0 THEN PROCLIST(N, M)
+24070  IF C$ = "" THEN ENDPROC
+24080  LA$(N) = C$
+24090  IF C$ = "?" THEN PROCHELP(N): ENDPROC
+24100  IF C$ = "L" THEN PROCLIST(N, NMAX): ENDPROC
+24110  IF LEFT$(C$, 1) = "L" THEN PROCLIST(N, FNWHOLE(TRIM$(MID$(C$, 2)))): ENDPROC
+24120  IF LEFT$(C$, 1) = "R" THEN PROCSHOW(N, FNWHOLE(TRIM$(MID$(C$, 2)))): ENDPROC
+24130  IF LEFT$(C$, 1) = "F" THEN PROCFORUM(N, TRIM$(MID$(C$, 2))): ENDPROC
+24140  IF C$ = "P" THEN PROCCOMPOSE(N): ENDPROC
+24150  IF C$ = "N" THEN PROCNEXT(N): ENDPROC
+24160  IF LEFT$(C$, 1) = "N" AND TRIM$(MID$(C$, 2)) = "*" THEN PROCSEENALL(N): ENDPROC
+24170  IF LEFT$(C$, 1) = "A" THEN PROCANSWER(N, TRIM$(MID$(C$, 2))): ENDPROC
+24180  IF C$ = "Q" THEN PROCQUIT(N): ENDPROC
+24190  IF C$ = "W" THEN PROCWHO(N): ENDPROC
+24200  IF C$ = "C" THEN ST(N) = 6: ENDPROC
+24210  PROCSEND(N, "There is no such command. Type ? for help." + NL$)
+24220 ENDPROC
 
-24200 REM ##
-24210 DEF PROCHELP(N)
-24220  PROCSEND(N, "L     List the latest " + STR$(LISTN) + " messages" + NL$)
-24225  PROCSEND(N, "L n   List from message n down" + NL$)
-24230  PROCSEND(N, "R n   Read message n" + NL$)
-24240  PROCSEND(N, "P     Post a message" + NL$)
-24242  PROCSEND(N, "A     Answer the message read last" + NL$)
-24244  PROCSEND(N, "A n   Answer message n" + NL$)
-24246  PROCSEND(N, "N     Read the next new message" + NL$)
-24248  PROCSEND(N, "N *   Mark all messages here as seen" + NL$)
-24250  PROCSEND(N, "F     List the forums" + NL$)
-24260  PROCSEND(N, "F n   Go to forum n" + NL$)
-24270  PROCSEND(N, "W     Who is on" + NL$)
-24280  PROCSEND(N, "C     Change your password" + NL$)
-24290  PROCSEND(N, "?     This help" + NL$)
-24300  PROCSEND(N, "Q     Quit" + NL$)
-24310 ENDPROC
+24300 REM ##
+24310 DEF PROCHELP(N)
+24320  PROCSEND(N, "L     List the latest " + STR$(LISTN) + " messages" + NL$)
+24330  PROCSEND(N, "L n   List from message n down" + NL$)
+24340  PROCSEND(N, "R n   Read message n" + NL$)
+24350  PROCSEND(N, "P     Post a message" + NL$)
+24360  PROCSEND(N, "A     Answer the message read last" + NL$)
+24370  PROCSEND(N, "A n   Answer message n" + NL$)
+24380  PROCSEND(N, "N     Read the next new message" + NL$)
+24390  PROCSEND(N, "N *   Mark all messages here as seen" + NL$)
+24400  PROCSEND(N, "F     List the forums" + NL$)
+24410  PROCSEND(N, "F n   Go to forum n" + NL$)
+24420  PROCSEND(N, "W     Who is on" + NL$)
+24430  PROCSEND(N, "C     Change your password" + NL$)
+24440  PROCSEND(N, "?     This help" + NL$)
+24450  PROCSEND(N, "Q     Quit" + NL$)
+24460 ENDPROC
 
-24400 REM ##
-24410 DEF PROCQUIT(N)
-24420  PROCSEND(N, "Goodbye, " + NA$(N) + "." + NL$)
-24430  PROCLOG(N, "quit")
-24440  PROCEND(N)
-24450 ENDPROC
+24500 REM ##
+24510 DEF PROCQUIT(N)
+24520  PROCSEND(N, "Goodbye, " + NA$(N) + "." + NL$)
+24530  PROCLOG(N, "quit")
+24540  PROCEND(N)
+24550 ENDPROC
 
-24500 REM ## The messages from M down, or -1 for what is no number, in rows of up to
-24505 REM 79 characters
-24510 DEF PROCLIST(N, M)
-24520  LOCAL K, T
-24525  IF M < 0 THEN PROCSEND(N, "L needs the number of a message, as in L 17." + NL$): ENDPROC
-24530  PROCREADY
-24540  IF FAIL THEN PROCNOCARD(N): ENDPROC
-24550  IF MCNT(FM) = 0 THEN PROCSEND(N, "There are no messages yet. P posts one." + NL$): ENDPROC
+24600 REM ## The messages from M down, or -1 for what is no number, in rows of up to
+24610 REM 79 characters
+24620 DEF PROCLIST(N, M)
+24630  LOCAL K, T
+24640  IF M < 0 THEN PROCSEND(N, "L needs the number of a message, as in L 17." + NL$): ENDPROC
+24650  PROCREADY
+24660  IF FAIL THEN PROCNOCARD(N): ENDPROC
+24670  IF MCNT(FM) = 0 THEN PROCSEND(N, "There are no messages yet. P posts one." + NL$): ENDPROC
+24680  T = M: M = MIN(M, MTOP(FM))
+24690  DO WHILE M > 0 AND K < LISTN
+24700   HNO = 0: FAIL = 0
+24710   IF MP%(FM, M) > 0 THEN PROCHEAD(M)
+24720   IF FAIL THEN PROCNOCARD(N): ENDPROC
+24730   IF HNO > 0 THEN K += 1
+24740   IF HNO > 0 AND K = 1 THEN PROCSEND(N, "  No  Date              " + FNPAD$("Author", AMAX) + "  Subject" + NL$)
+24750   IF HNO > 0 THEN PROCSEND(N, LEFT$(STR$(M, 4) + "  " + FNPAD$(HT$, 16) + "  " + FNPAD$(HA$, AMAX) + "  " + HS$, 79) + NL$)
+24760   M -= 1
+24770  LOOP
+24780  IF K = 0 THEN PROCSEND(N, "There are no messages from " + STR$(T) + " down." + NL$)
+24790  REM The next one that is there
+24800  DO WHILE M > 0
+24810   IF MP%(FM, M) > 0 THEN EXIT
+24820   M -= 1
+24830  LOOP
+24840  LP(N) = M
+24850  IF M > 0 THEN PROCSEND(N, "RETURN lists older ones." + NL$)
+24860 ENDPROC
 
-24570  T = M: M = MIN(M, MTOP(FM))
-24580  DO WHILE M > 0 AND K < LISTN
-24590   HNO = 0: FAIL = 0
-24600   IF MP%(FM, M) > 0 THEN PROCHEAD(M)
-24610   IF FAIL THEN PROCNOCARD(N): ENDPROC
-24615   IF HNO > 0 THEN K = K + 1
-24617   IF HNO > 0 AND K = 1 THEN PROCSEND(N, "  No  Date              " + FNPAD$("Author", AMAX) + "  Subject" + NL$)
-24620   IF HNO > 0 THEN PROCSEND(N, LEFT$(STR$(M, 4) + "  " + FNPAD$(HT$, 16) + "  " + FNPAD$(HA$, AMAX) + "  " + HS$, 79) + NL$)
-24630   M = M - 1
-24640  LOOP
-24641  IF K = 0 THEN PROCSEND(N, "There are no messages from " + STR$(T) + " down." + NL$)
-24642  REM The next one that is there
-24643  DO WHILE M > 0
-24644   IF MP%(FM, M) > 0 THEN EXIT
-24645   M = M - 1
-24646  LOOP
-24647  LP(N) = M
-24648  IF M > 0 THEN PROCSEND(N, "RETURN lists older ones." + NL$)
-24650 ENDPROC
-
-24700 REM ## Message M, or -1 for what is no number
-24710 DEF PROCSHOW(N, M)
-24720  LOCAL K
-24730  IF M < 0 THEN PROCSEND(N, "R needs the number of a message, as in R 1." + NL$): ENDPROC
-24740  PROCFETCH(N, M)
-24750  IF FAIL THEN PROCNOCARD(N): ENDPROC
-24760  IF HNO = 0 THEN PROCSEND(N, "There is no message " + STR$(M) + "." + NL$): ENDPROC
-24770  PROCLOG(N, "read message " + FNNUMBER$(M)): LR(N) = M
-24780  PROCSEND(N, "Message " + STR$(M) + ", by " + HA$ + ", " + LEFT$(HT$, 16) + NL$)
-24790  PROCSEND(N, "Subject: " + HS$ + NL$)
-24792  IF HR > 0 THEN PROCREPLYTO(N, HR)
-24794  PROCSEND(N, NL$)
-24800  DO WHILE K < BN(N)
-24810   K = K + 1: PROCSEND(N, BD$(N, K) + NL$)
-24820  LOOP
-24830 ENDPROC
-
-24840 REM ## The line of a reply that tells what it answers. The body stays in BD$.
-24841 DEF PROCREPLYTO(N, M)
-24842  LOCAL A$
-24843  A$ = "Reply to message " + STR$(M)
-24844  PROCHEAD(M)
-24845  IF HNO > 0 AND HD = 0 THEN A$ = A$ + ", by " + HA$
-24846  FAIL = 0
-24847  PROCSEND(N, A$ + NL$)
-24848 ENDPROC
-
-24850 REM ## N: the next new message, here or in the next forum that has one, which
-24851 REM moves the mark to it
-24852 DEF PROCNEXT(N)
-24853  LOCAL F, I, M
-24854  PROCREADY
-24855  IF FAIL THEN PROCNOCARD(N): ENDPROC
-24856  M = FNNEXT(UR(N), FM): F = FM
-24857  DO WHILE M = 0 AND I < FMAX - 1
-24858   I = I + 1: F = (FM + I - 1) MOD FMAX + 1
-24859   IF FT$(F) <> "" THEN M = FNNEXT(UR(N), F)
-24860  LOOP
-24861  IF M = 0 THEN PROCSEND(N, "There are no new messages." + NL$): ENDPROC
-24862  IF F <> FM THEN
-24863   PROCSEND(N, "There are no new messages in " + FT$(FM) + ". On to " + FNFORUM$(F) + "." + NL$ + NL$)
-24864   CF(N) = F: FM = F: LP(N) = 0
-24865  ENDIF
-24866  LR(N) = 0
-24867  PROCSHOW(N, M)
-24868  IF LR(N) = M THEN PROCMARK(N, FM, M)
-24869 ENDPROC
-
-24870 REM ## N *
-24871 DEF PROCSEENALL(N)
-24872  PROCREADY
-24873  IF FAIL THEN PROCNOCARD(N): ENDPROC
-24874  PROCMARK(N, FM, MTOP(FM))
-24875  PROCSEND(N, "All messages in " + FT$(FM) + " are marked as seen." + NL$)
-24876 ENDPROC
-
-24880 REM ## The new messages in the other forums, at the login
-24881 DEF PROCOTHERS(N)
-24882  LOCAL C, F
-24883  FOR F = 1 TO FMAX
-24884   IF F <> FM AND FT$(F) <> "" THEN C = MIN(100, C + FNNEW(UR(N), F))
-24885  NEXT F
-24886  IF C = 1 THEN PROCSEND(N, "There is 1 new message in another forum. F lists the forums." + NL$)
-24887  IF C > 1 THEN PROCSEND(N, "There are " + FNNEW$(C) + " new messages in other forums. F lists the forums." + NL$)
-24888 ENDPROC
-
-24900 REM ## The hash of a new password, for a registration or a change
-24910 DEF PROCNEWHASH(N, H$)
+24900 REM ## Message M, or -1 for what is no number
+24910 DEF PROCSHOW(N, M)
 24920  LOCAL K
-24930  IF UR(N) = 0 THEN PROCREGISTER(N, H$): ENDPROC
-24940  PROCUREADY
-24950  IF FAIL = 0 THEN K = FNUSER(NA$(N))
-24960  IF K > 0 THEN PROCPUTUSER(NA$(N), UD$(K), UF$(K), ITER, SL$(N), H$)
-24970  IF K = 0 OR FAIL THEN PROCSEND(N, "The password cannot be changed now." + NL$): PROCNONAME(N): ENDPROC
-24980  ST(N) = 2: PROCLOG(N, "changed the password")
-24990  PROCSEND(N, "The password is changed." + NL$)
-25000 ENDPROC
+24930  IF M < 0 THEN PROCSEND(N, "R needs the number of a message, as in R 1." + NL$): ENDPROC
+24940  PROCFETCH(N, M)
+24950  IF FAIL THEN PROCNOCARD(N): ENDPROC
+24960  IF HNO = 0 THEN PROCSEND(N, "There is no message " + STR$(M) + "." + NL$): ENDPROC
+24970  PROCLOG(N, "read message " + FNNUMBER$(M)): LR(N) = M
+24980  PROCSEND(N, "Message " + STR$(M) + ", by " + HA$ + ", " + LEFT$(HT$, 16) + NL$)
+24990  PROCSEND(N, "Subject: " + HS$ + NL$)
+25000  IF HR > 0 THEN PROCREPLYTO(N, HR)
+25010  PROCSEND(N, NL$)
+25020  DO WHILE K < BN(N)
+25030   K += 1: PROCSEND(N, BD$(N, K) + NL$)
+25040  LOOP
+25050 ENDPROC
 
-25100 REM ## Who is on, without those who did not log in yet, and without addresses
-25110 DEF PROCWHO(N)
-25120  LOCAL I
-25130  PROCSEND(N, FNPAD$("Name", AMAX) + "  Since     Idle   State" + NL$)
-25140  FOR I = 1 TO NCH
-25150   IF UP(I) AND ST(I) > 0 AND UR(I) > 0 THEN PROCSEND(N, FNPAD$(NA$(I), AMAX) + "  " + FNPAD$(SI$(I), 10) + FNPAD$(FNIDLE$(I), 7) + FNSTATE$(I) + NL$)
-25160  NEXT I
-25170 ENDPROC
+25100 REM ## The line of a reply that tells what it answers. The body stays in BD$.
+25110 DEF PROCREPLYTO(N, M)
+25120  LOCAL A$
+25130  A$ = "Reply to message " + STR$(M)
+25140  PROCHEAD(M)
+25150  IF HNO > 0 AND HD = 0 THEN A$ += ", by " + HA$
+25160  FAIL = 0
+25170  PROCSEND(N, A$ + NL$)
+25180 ENDPROC
 
-25200 REM ## What the caller on channel I does, also for the sysop's screen
-25210 DEF FNSTATE$(I)
-25220  IF ST(I) > 4 THEN IF UR(I) > 0 THEN = "menu" ELSE = "name"
-25230 = TRIM$(MID$("leavingname   menu   writingwriting", 7 * ST(I) + 1, 7))
+25200 REM ## N: the next new message, here or in the next forum that has one, which
+25210 REM moves the mark to it
+25220 DEF PROCNEXT(N)
+25230  LOCAL F, I, M
+25240  PROCREADY
+25250  IF FAIL THEN PROCNOCARD(N): ENDPROC
+25260  M = FNNEXT(UR(N), FM): F = FM
+25270  DO WHILE M = 0 AND I < FMAX - 1
+25280   I += 1: F = (FM + I - 1) MOD FMAX + 1
+25290   IF FT$(F) <> "" THEN M = FNNEXT(UR(N), F)
+25300  LOOP
+25310  IF M = 0 THEN PROCSEND(N, "There are no new messages." + NL$): ENDPROC
+25320  IF F <> FM THEN
+25330   PROCSEND(N, "There are no new messages in " + FT$(FM) + ". On to " + FNFORUM$(F) + "." + NL$ + NL$)
+25340   CF(N) = F: FM = F: LP(N) = 0
+25350  ENDIF
+25360  LR(N) = 0
+25370  PROCSHOW(N, M)
+25380  IF LR(N) = M THEN PROCMARK(N, FM, M)
+25390 ENDPROC
 
-25300 REM ## The minutes and seconds since the last input
-25310 DEF FNIDLE$(I)
-25320  LOCAL D
-25330  D = INT((TI - TL(I)) / 1000000)
-25340 = STR$(D DIV 60) + ":" + RIGHT$("0" + STR$(D MOD 60), 2)
+25400 REM ## N *
+25410 DEF PROCSEENALL(N)
+25420  PROCREADY
+25430  IF FAIL THEN PROCNOCARD(N): ENDPROC
+25440  PROCMARK(N, FM, MTOP(FM))
+25450  PROCSEND(N, "All messages in " + FT$(FM) + " are marked as seen." + NL$)
+25460 ENDPROC
 
-25400 REM ## The number and name of forum F, or "" if there is no other
-25410 DEF FNFORUM$(F)
-25420  IF FCNT < 2 THEN = ""
-25430 = STR$(F) + " " + FT$(F)
+25500 REM ## The new messages in the other forums, at the login
+25510 DEF PROCOTHERS(N)
+25520  LOCAL C, F
+25530  FOR F = 1 TO FMAX
+25540   IF F <> FM AND FT$(F) <> "" THEN C = MIN(100, C + FNNEW(UR(N), F))
+25550  NEXT F
+25560  IF C = 1 THEN PROCSEND(N, "There is 1 new message in another forum. F lists the forums." + NL$)
+25570  IF C > 1 THEN PROCSEND(N, "There are " + FNNEW$(C) + " new messages in other forums. F lists the forums." + NL$)
+25580 ENDPROC
 
-25500 REM ## A message's number for the log
-25510 DEF FNNUMBER$(M)
-25520  IF FCNT < 2 THEN = STR$(M)
-25530 = STR$(FM) + "/" + STR$(M)
+25600 REM ## The hash of a new password, for a registration or a change
+25610 DEF PROCNEWHASH(N, H$)
+25620  LOCAL K
+25630  IF UR(N) = 0 THEN PROCREGISTER(N, H$): ENDPROC
+25640  PROCUREADY
+25650  IF FAIL = 0 THEN K = FNUSER(NA$(N))
+25660  IF K > 0 THEN PROCPUTUSER(NA$(N), UD$(K), UF$(K), ITER, SL$(N), H$)
+25670  IF K = 0 OR FAIL THEN PROCSEND(N, "The password cannot be changed now." + NL$): PROCNONAME(N): ENDPROC
+25680  ST(N) = 2: PROCLOG(N, "changed the password")
+25690  PROCSEND(N, "The password is changed." + NL$)
+25700 ENDPROC
 
-25600 REM ## The first forum that has a name
-25610 DEF FNFIRST
-25620  LOCAL F
-25630  DO WHILE F < FMAX
-25640   F = F + 1
-25650   IF FT$(F) <> "" THEN = F
-25660  LOOP
-25670 = 1
+25800 REM ## Who is on, without those who did not log in yet, and without addresses
+25810 DEF PROCWHO(N)
+25820  LOCAL I
+25830  PROCSEND(N, FNPAD$("Name", AMAX) + "  Since     Idle   State" + NL$)
+25840  FOR I = 1 TO NCH
+25850   IF UP(I) AND ST(I) > 0 AND UR(I) > 0 THEN PROCSEND(N, FNPAD$(NA$(I), AMAX) + "  " + FNPAD$(SI$(I), 10) + FNPAD$(FNIDLE$(I), 7) + FNSTATE$(I) + NL$)
+25860  NEXT I
+25870 ENDPROC
 
-25700 REM ## A caller whose forum the sysop has hidden goes on in the first one
-25710 DEF PROCHIDDEN(N)
-25720  IF FT$(CF(N)) <> "" THEN ENDPROC
-25730  CF(N) = FNFIRST: LR(N) = 0
-25740  PROCSEND(N, "The sysop has hidden this forum. You are in " + FT$(CF(N)) + " now." + NL$)
-25750 ENDPROC
+25900 REM ## What the caller on channel I does, also for the sysop's screen
+25910 DEF FNSTATE$(I)
+25920  IF ST(I) > 4 THEN IF UR(I) > 0 THEN = "menu" ELSE = "name"
+25930 = TRIM$(MID$("leavingname   menu   writingwriting", 7 * ST(I) + 1, 7))
 
-25800 REM ## F, with the number A$ of a forum to go to
-25810 DEF PROCFORUM(N, A$)
-25820  LOCAL F
-25830  IF A$ = "" THEN PROCFORUMLIST(N): ENDPROC
-25840  F = FNWHOLE(A$)
-25850  IF F < 0 THEN PROCSEND(N, "F needs the number of a forum, as in F 1." + NL$): ENDPROC
-25860  IF F > 0 AND F <= FMAX THEN A$ = FT$(F) ELSE A$ = ""
-25870  IF A$ = "" THEN PROCSEND(N, "There is no forum " + STR$(F) + "." + NL$): ENDPROC
-25880  CF(N) = F: FM = F: LR(N) = 0
-25890  PROCREADY
-25900  IF FAIL THEN PROCNOCARD(N) ELSE PROCSEND(N, A$ + ": " + FNCOUNT$(UR(N)) + NL$)
-25910 ENDPROC
+26000 REM ## The minutes and seconds since the last input
+26010 DEF FNIDLE$(I)
+26020  LOCAL D
+26030  D = INT((TI - TL(I)) / 1000000)
+26040 = STR$(D DIV 60) + ":" + RIGHT$("0" + STR$(D MOD 60), 2)
 
-26000 REM ##
-26010 DEF PROCFORUMLIST(N)
-26020  LOCAL F, S$
-26030  PROCSEND(N, "  No  Forum                           Messages   New" + NL$)
-26040  FOR F = 1 TO FMAX
-26050   IF WOK(F) THEN S$ = STR$(MCNT(F), 8) ELSE S$ = "       ?"
-26055   IF WOK(F) THEN S$ = S$ + RIGHT$("     " + FNNEW$(FNNEW(UR(N), F)), 6) ELSE S$ = S$ + "     ?"
-26060   IF FT$(F) <> "" THEN PROCSEND(N, STR$(F, 4) + "  " + FNPAD$(FT$(F), 32) + S$ + NL$)
-26070  NEXT F
-26080 ENDPROC
+26100 REM ## The number and name of forum F, or "" if there is no other
+26110 DEF FNFORUM$(F)
+26120  IF FCNT < 2 THEN = ""
+26130 = STR$(F) + " " + FT$(F)
 
-26100 REM ## A post. The card is tried first, before the caller writes the text.
-26110 DEF PROCCOMPOSE(N)
-26120  PROCREADY
-26130  IF FAIL THEN PROCNOCARD(N): ENDPROC
-26140  IF MTOP(FM) >= NMAX THEN PROCSEND(N, FT$(FM) + " is full." + NL$): ENDPROC
-26150  ST(N) = 3
-26160 ENDPROC
+26200 REM ## A message's number for the log
+26210 DEF FNNUMBER$(M)
+26220  IF FCNT < 2 THEN = STR$(M)
+26230 = STR$(FM) + "/" + STR$(M)
 
-26170 REM ## A reply to message A$, or with "" to the one read last. Its subject is
-26171 REM the old one behind Re:, which is not put there twice.
-26172 DEF PROCANSWER(N, A$)
-26173  LOCAL M
-26174  IF A$ = "" THEN M = LR(N) ELSE M = FNWHOLE(A$)
-26175  IF A$ = "" AND M = 0 THEN PROCSEND(N, "No message was read yet. A n answers message n." + NL$): ENDPROC
-26176  IF M < 0 THEN PROCSEND(N, "A needs the number of a message, as in A 17." + NL$): ENDPROC
-26177  PROCHEAD(M)
-26178  IF FAIL THEN PROCNOCARD(N): ENDPROC
-26179  IF HNO > 0 THEN IF HD THEN HNO = 0
-26180  IF HNO = 0 THEN PROCSEND(N, "There is no message " + STR$(M) + "." + NL$): ENDPROC
-26181  IF MTOP(FM) >= NMAX THEN PROCSEND(N, FT$(FM) + " is full." + NL$): ENDPROC
-26182  IF UPPER$(LEFT$(HS$, 4)) <> "RE: " THEN HS$ = "Re: " + HS$
-26183  HS$ = LEFT$(HS$, 78)
-26184  PROCSEND(N, "Answer to message " + STR$(M) + ": " + HS$ + NL$)
-26185  PROCSUBJECT(N, HS$): RE(N) = M
-26186 ENDPROC
+26300 REM ## The first forum that has a name
+26310 DEF FNFIRST
+26320  LOCAL F
+26330  DO WHILE F < FMAX
+26340   F += 1
+26350   IF FT$(F) <> "" THEN = F
+26360  LOOP
+26370 = 1
 
-26200 REM ##
-26210 DEF PROCSUBJECT(N, A$)
-26220  IF A$ = "" OR UPPER$(A$) = "/A" THEN PROCDROP(N): ENDPROC
-26230  SU$(N) = A$: BN(N) = 0: ST(N) = 4: RE(N) = 0
-26240  PROCSEND(N, "Up to " + STR$(BMAX) + " lines. A line with only . ends the message, /A drops it." + NL$)
-26250 ENDPROC
+26400 REM ## A caller whose forum the sysop has hidden goes on in the first one
+26410 DEF PROCHIDDEN(N)
+26420  IF FT$(CF(N)) <> "" THEN ENDPROC
+26430  CF(N) = FNFIRST: LR(N) = 0
+26440  PROCSEND(N, "The sysop has hidden this forum. You are in " + FT$(CF(N)) + " now." + NL$)
+26450 ENDPROC
 
-26300 REM ##
-26310 DEF PROCDROP(N)
-26320  ST(N) = 2
-26330  PROCSEND(N, "The message is dropped." + NL$)
-26340 ENDPROC
+26500 REM ## F, with the number A$ of a forum to go to
+26510 DEF PROCFORUM(N, A$)
+26520  LOCAL F
+26530  IF A$ = "" THEN PROCFORUMLIST(N): ENDPROC
+26540  F = FNWHOLE(A$)
+26550  IF F < 0 THEN PROCSEND(N, "F needs the number of a forum, as in F 1." + NL$): ENDPROC
+26560  IF F > 0 AND F <= FMAX THEN A$ = FT$(F) ELSE A$ = ""
+26570  IF A$ = "" THEN PROCSEND(N, "There is no forum " + STR$(F) + "." + NL$): ENDPROC
+26580  CF(N) = F: FM = F: LR(N) = 0
+26590  PROCREADY
+26600  IF FAIL THEN PROCNOCARD(N) ELSE PROCSEND(N, A$ + ": " + FNCOUNT$(UR(N)) + NL$)
+26610 ENDPROC
 
-26400 REM ## The last line that has room ends the message too. After a failure of
-26410 REM the card the text is kept.
-26420 DEF PROCBODY(N, A$)
-26430  LOCAL C$, S
-26440  C$ = UPPER$(TRIM$(A$))
-26450  IF C$ = "/A" THEN PROCDROP(N): ENDPROC
-26460  IF C$ <> "." THEN
-26470   IF BN(N) >= BMAX THEN ENDPROC
-26480   BN(N) = BN(N) + 1: BD$(N, BN(N)) = A$
-26490   IF BN(N) < BMAX THEN ENDPROC
-26500  ENDIF
-26505  REM A post of one's own counts as seen when nothing was new before it
-26507  S = FNNEXT(UR(N), FM)
-26510  PROCPOST(N, NA$(N), SU$(N))
-26520  IF FAIL THEN PROCSEND(N, "The message cannot be saved now. A . tries again, /A drops it." + NL$): ENDPROC
-26530  ST(N) = 2
-26540  A$ = "posted message " + FNNUMBER$(HNO)
-26545  IF RE(N) > 0 THEN A$ = A$ + ", a reply to " + STR$(RE(N))
-26547  PROCLOG(N, A$)
-26548  IF S = 0 THEN PROCMARK(N, FM, HNO)
-26550  PROCSEND(N, "Message " + STR$(HNO) + " is posted." + NL$)
-26560 ENDPROC
+26700 REM ##
+26710 DEF PROCFORUMLIST(N)
+26720  LOCAL F, S$
+26730  PROCSEND(N, "  No  Forum                           Messages   New" + NL$)
+26740  FOR F = 1 TO FMAX
+26750   IF WOK(F) THEN S$ = STR$(MCNT(F), 8) ELSE S$ = "       ?"
+26760   IF WOK(F) THEN S$ += RIGHT$("     " + FNNEW$(FNNEW(UR(N), F)), 6) ELSE S$ += "     ?"
+26770   IF FT$(F) <> "" THEN PROCSEND(N, STR$(F, 4) + "  " + FNPAD$(FT$(F), 32) + S$ + NL$)
+26780  NEXT F
+26790 ENDPROC
 
-27000 REM ### The terminal: the input of a new caller
-27010 DEF PROCFRESH(N)
-27020  IB$(N) = "": LN$(N) = "": CR(N) = 0: TN(N) = 0: UL(N) = 0
-27030 ENDPROC
+26800 REM ## A post. The card is tried first, before the caller writes the text.
+26810 DEF PROCCOMPOSE(N)
+26820  PROCREADY
+26830  IF FAIL THEN PROCNOCARD(N): ENDPROC
+26840  IF MTOP(FM) >= NMAX THEN PROCSEND(N, FT$(FM) + " is full." + NL$): ENDPROC
+26850  ST(N) = 3
+26860 ENDPROC
 
-27100 REM ## Takes bytes up to the end of a line. GOT: there were some.
-27110 REM WHOLE: 1 when LN$(N) is a whole line, which the caller of this empties.
-27120 DEF PROCREAD(N)
-27130  LOCAL A$, I
-27140  WHOLE = 0
-27150  IF IB$(N) = "" THEN IB$(N) = TCP$(N)
-27160  A$ = IB$(N): GOT = LEN(A$) > 0
-27170  DO WHILE I < LEN(A$) AND WHOLE = 0
-27180   I = I + 1
-27190   PROCTELNET(N, ASC(MID$(A$, I, 1)))
-27200  LOOP
-27210  IB$(N) = MID$(A$, I + 1)
-27220 ENDPROC
+26900 REM ## A reply to message A$, or with "" to the one read last. Its subject is
+26910 REM the old one behind Re:, which is not put there twice.
+26920 DEF PROCANSWER(N, A$)
+26930  LOCAL M
+26940  IF A$ = "" THEN M = LR(N) ELSE M = FNWHOLE(A$)
+26950  IF A$ = "" AND M = 0 THEN PROCSEND(N, "No message was read yet. A n answers message n." + NL$): ENDPROC
+26960  IF M < 0 THEN PROCSEND(N, "A needs the number of a message, as in A 17." + NL$): ENDPROC
+26970  PROCHEAD(M)
+26980  IF FAIL THEN PROCNOCARD(N): ENDPROC
+26990  IF HNO > 0 THEN IF HD THEN HNO = 0
+27000  IF HNO = 0 THEN PROCSEND(N, "There is no message " + STR$(M) + "." + NL$): ENDPROC
+27010  IF MTOP(FM) >= NMAX THEN PROCSEND(N, FT$(FM) + " is full." + NL$): ENDPROC
+27020  IF UPPER$(LEFT$(HS$, 4)) <> "RE: " THEN HS$ = "Re: " + HS$
+27030  HS$ = LEFT$(HS$, 78)
+27040  PROCSEND(N, "Answer to message " + STR$(M) + ": " + HS$ + NL$)
+27050  PROCSUBJECT(N, HS$): RE(N) = M
+27060 ENDPROC
 
-27300 REM ## The telnet filter. TN: 0 text, 1 after IAC (255), 2 before the option
-27310 REM of WILL, WONT, or DONT, 3 in a subnegotiation, 4 after IAC in it,
-27320 REM 5 before the option of DO
-27330 DEF PROCTELNET(N, C)
-27340  ON TN(N) GOTO 27370, 27420, 27440, 27460, 27490
-27350  IF C = 255 THEN TN(N) = 1 ELSE PROCDECODE(N, C)
-27360 ENDPROC
-27370 TN(N) = 0
-27380 IF C = 250 THEN TN(N) = 3
-27390 IF C > 250 AND C < 255 THEN TN(N) = 2
-27400 IF C = 253 THEN TN(N) = 5
-27410 ENDPROC
-27420 TN(N) = 0
-27430 ENDPROC
-27440 IF C = 255 THEN TN(N) = 4
-27450 ENDPROC
-27460 IF C = 240 THEN TN(N) = 0 ELSE TN(N) = 3
-27470 ENDPROC
-27480 REM After a Ctrl-C, telnet shows nothing until DO TIMING-MARK has its WONT
-27490 TN(N) = 0
-27500 IF C = 6 THEN PROCRAW(N, CHR$(255) + CHR$(252) + CHR$(6))
+27100 REM ##
+27110 DEF PROCSUBJECT(N, A$)
+27120  IF A$ = "" OR UPPER$(A$) = "/A" THEN PROCDROP(N): ENDPROC
+27130  SU$(N) = A$: BN(N) = 0: ST(N) = 4: RE(N) = 0
+27140  PROCSEND(N, "Up to " + STR$(BMAX) + " lines. A line with only . ends the message, /A drops it." + NL$)
+27150 ENDPROC
+
+27200 REM ##
+27210 DEF PROCDROP(N)
+27220  ST(N) = 2
+27230  PROCSEND(N, "The message is dropped." + NL$)
+27240 ENDPROC
+
+27300 REM ## The last line that has room ends the message too. After a failure of
+27310 REM the card the text is kept.
+27320 DEF PROCBODY(N, A$)
+27330  LOCAL C$, S
+27340  C$ = UPPER$(TRIM$(A$))
+27350  IF C$ = "/A" THEN PROCDROP(N): ENDPROC
+27360  IF C$ <> "." THEN
+27370   IF BN(N) >= BMAX THEN ENDPROC
+27380   BN(N) += 1: BD$(N, BN(N)) = A$
+27390   IF BN(N) < BMAX THEN ENDPROC
+27400  ENDIF
+27410  REM A post of one's own counts as seen when nothing was new before it
+27420  S = FNNEXT(UR(N), FM)
+27430  PROCPOST(N, NA$(N), SU$(N))
+27440  IF FAIL THEN PROCSEND(N, "The message cannot be saved now. A . tries again, /A drops it." + NL$): ENDPROC
+27450  ST(N) = 2
+27460  A$ = "posted message " + FNNUMBER$(HNO)
+27470  IF RE(N) > 0 THEN A$ += ", a reply to " + STR$(RE(N))
+27480  PROCLOG(N, A$)
+27490  IF S = 0 THEN PROCMARK(N, FM, HNO)
+27500  PROCSEND(N, "Message " + STR$(HNO) + " is posted." + NL$)
 27510 ENDPROC
 
-27600 REM ## UTF-8 to ISO 8859-1. A character that has no code there is one ?, and
-27610 REM a byte that is no UTF-8 is dropped.
-27620 DEF PROCDECODE(N, C)
-27630  IF C < 128 THEN UL(N) = 0: PROCEDIT(N, C): ENDPROC
-27640  IF C < 192 THEN
-27650   IF UL(N) = 0 THEN ENDPROC
-27660   UL(N) = UL(N) - 1
-27670   IF UL(N) > 0 THEN ENDPROC
-27680   IF UB(N) < 0 THEN PROCEDIT(N, 63) ELSE PROCEDIT(N, C + UB(N))
-27690  ENDPROC
-27700 ENDIF
-27710 UL(N) = 0: UB(N) = -1
-27720 IF C = 194 THEN UL(N) = 1: UB(N) = 0
-27730 IF C = 195 THEN UL(N) = 1: UB(N) = 64
-27740 IF C >= 196 AND C < 224 THEN UL(N) = 1
-27750 IF C >= 224 AND C < 240 THEN UL(N) = 2
-27760 IF C >= 240 AND C < 245 THEN UL(N) = 3
-27770 ENDPROC
+28000 REM ### The terminal: the input of a new caller
+28010 DEF PROCFRESH(N)
+28020  IB$(N) = "": LN$(N) = "": CR(N) = 0: TN(N) = 0: UL(N) = 0
+28030 ENDPROC
 
-27800 REM ## The line editor. A line ends in CR, LF, CR LF, or CR NUL.
-27810 DEF PROCEDIT(N, C)
-27820  LOCAL P
-27830  P = CR(N): CR(N) = 0
-27840  IF C = 13 THEN CR(N) = 1: WHOLE = 1: ENDPROC
-27850  IF C = 10 THEN WHOLE = 1 - P: ENDPROC
-27860  IF C = 8 OR C = 127 THEN
-27870   IF LN$(N) <> "" THEN LN$(N) = LEFT$(LN$(N), LEN(LN$(N)) - 1)
-27880  ENDPROC
-27890 ENDIF
-27900 REM The controls, also 128 to 159, could be escape sequences
-27910 IF C < 32 OR C > 127 AND C < 160 THEN ENDPROC
-27920 IF LEN(LN$(N)) < LMAX THEN LN$(N) = LN$(N) + CHR$(C)
-27930 ENDPROC
+28100 REM ## Takes bytes up to the end of a line. GOT: there were some.
+28110 REM WHOLE: 1 when LN$(N) is a whole line, which the caller of this empties.
+28120 DEF PROCREAD(N)
+28130  LOCAL A$, I
+28140  WHOLE = 0
+28150  IF IB$(N) = "" THEN IB$(N) = TCP$(N)
+28160  A$ = IB$(N): GOT = LEN(A$) > 0
+28170  DO WHILE I < LEN(A$) AND WHOLE = 0
+28180   I += 1
+28190   PROCTELNET(N, ASC(MID$(A$, I, 1)))
+28200  LOOP
+28210  IB$(N) = MID$(A$, I + 1)
+28220 ENDPROC
 
-28000 REM ## Adds the bytes of B$ to the queue, joined to its last string if they fit
-28010 DEF PROCRAW(N, B$)
-28020  IF OT(N) > OH(N) THEN
-28030   IF LEN(OQ$(N, OT(N))) + LEN(B$) < 256 THEN OQ$(N, OT(N)) = OQ$(N, OT(N)) + B$: ENDPROC
-28040  ENDIF
-28050  OT(N) = OT(N) + 1: OQ$(N, OT(N)) = B$
-28060 ENDPROC
-
-28100 REM ## Sends what the channel takes now. The queue is empty when OT is 0.
-28110 DEF PROCFLUSH(N)
-28120  LOCAL A$, K
-28130  DO WHILE OH(N) < OT(N)
-28140   A$ = OQ$(N, OH(N) + 1)
-28150   TCP SEND#N, A$, K
-28160   IF K < LEN(A$) THEN OQ$(N, OH(N) + 1) = MID$(A$, K + 1): ENDPROC
-28170   OH(N) = OH(N) + 1
-28180  LOOP
-28190  OH(N) = 0: OT(N) = 0
-28200 ENDPROC
-
-28300 REM ## Sends A$ in UTF-8, in parts that fit in a string with 2 bytes a letter
-28310 DEF PROCSEND(N, A$)
-28320  LOCAL B$, C, I, P
-28330  IF A$ = "" THEN ENDPROC
-28340  IF LEN(A$) > 127 THEN PROCSEND(N, LEFT$(A$, 127)): PROCSEND(N, MID$(A$, 128)): ENDPROC
-28350  P = 1
-28360  FOR I = 1 TO LEN(A$)
-28370   C = ASC(MID$(A$, I, 1))
-28380   IF C >= 160 THEN B$ = B$ + MID$(A$, P, I - P) + CHR$(192 + C DIV 64) + CHR$(128 + C MOD 64): P = I + 1
-28390  NEXT I
-28400  PROCRAW(N, B$ + MID$(A$, P))
+28300 REM ## The telnet filter. TN: 0 text, 1 after IAC (255), 2 before the option
+28310 REM of WILL, WONT, or DONT, 3 in a subnegotiation, 4 after IAC in it,
+28320 REM 5 before the option of DO
+28330 DEF PROCTELNET(N, C)
+28340  ON TN(N) GOTO 28370, 28420, 28440, 28460, 28490
+28350  IF C = 255 THEN TN(N) = 1 ELSE PROCDECODE(N, C)
+28360 ENDPROC
+28370 TN(N) = 0
+28380 IF C = 250 THEN TN(N) = 3
+28390 IF C > 250 AND C < 255 THEN TN(N) = 2
+28400 IF C = 253 THEN TN(N) = 5
 28410 ENDPROC
+28420 TN(N) = 0
+28430 ENDPROC
+28440 IF C = 255 THEN TN(N) = 4
+28450 ENDPROC
+28460 IF C = 240 THEN TN(N) = 0 ELSE TN(N) = 3
+28470 ENDPROC
+28480 REM After a Ctrl-C, telnet shows nothing until DO TIMING-MARK has its WONT
+28490 TN(N) = 0
+28500 IF C = 6 THEN PROCRAW(N, CHR$(255) + CHR$(252) + CHR$(6))
+28510 ENDPROC
 
-29000 REM ### The store, of forum FM. FAIL is 1 after a procedure that the card did
-29010 REM not let end. PROCSCAN reads the headers of its file into MP%. MTOP: the
-29020 REM highest number, MDEL: the deleted ones, MCNT: the others, WOK: 1 when
-29030 REM all were read, TORN: 1 when the file does not end in a LF
-29040 DEF PROCSCAN
-29050  LOCAL C, F$, H$, J, K, P, Q, S, D
-29060  WOK(FM) = 0: MTOP(FM) = 0: MCNT(FM) = 0: MDEL(FM) = 0: TORN(FM) = 0: FAIL = 0: RM = 1
-29070  FOR K = 1 TO NMAX: MP%(FM, K) = 0: NEXT K
-29080  F$ = DIR$("", FNWALL$)
-29090  DCLOSE
-29100  IF FAIL THEN ENDPROC
-29110  IF F$ = "" THEN WOK(FM) = 1: ENDPROC
-29120  DOPEN#1, FNWALL$
-29130  IF FAIL THEN ENDPROC
-29140  S = LOF(1)
-29150  REM Q: the last header, J: 1 when its bytes led to P
-29160  DO WHILE P < S AND FAIL = 0
-29170   SEEK#1, P
-29180   LINE INPUT#1, H$
-29190   PROCHEADER(H$)
-29200   IF HNO > 0 THEN
-29210    IF MP%(FM, HNO) > 0 THEN MCNT(FM) = MCNT(FM) - 1
-29220    IF MP%(FM, HNO) < 0 THEN MDEL(FM) = MDEL(FM) - 1
-29230    IF HD THEN MDEL(FM) = MDEL(FM) + 1: MP%(FM, HNO) = -P - 1 ELSE MCNT(FM) = MCNT(FM) + 1: MP%(FM, HNO) = P + 1
-29240    IF HNO > MTOP(FM) THEN MTOP(FM) = HNO
-29250    Q = P: P = P + LEN(H$) + 1 + HB: J = 1
-29260   ELSE
-29270    IF J = 0 THEN Q = P
-29280    P = S + 1
-29290   ENDIF
-29300   IF P > S THEN
-29310    IF D = 0 THEN PROCNOTE(FNWALL$ + " is damaged after message " + STR$(MTOP(FM)))
-29320    D = 1: J = 0
-29330    PROCFIND(Q + 1)
-29340   ENDIF
-29350  LOOP
-29360  IF FAIL = 0 AND S > 0 THEN SEEK#1, S - 1: TORN(FM) = BGET(1) <> 10
-29370  DCLOSE#1
-29380  IF FAIL = 0 THEN WOK(FM) = 1
-29390 ENDPROC
+28600 REM ## UTF-8 to ISO 8859-1. A character that has no code there is one ?, and
+28610 REM a byte that is no UTF-8 is dropped.
+28620 DEF PROCDECODE(N, C)
+28630  IF C < 128 THEN UL(N) = 0: PROCEDIT(N, C): ENDPROC
+28640  IF C < 192 THEN
+28650   IF UL(N) = 0 THEN ENDPROC
+28660   UL(N) -= 1
+28670   IF UL(N) > 0 THEN ENDPROC
+28680   IF UB(N) < 0 THEN PROCEDIT(N, 63) ELSE PROCEDIT(N, C + UB(N))
+28690  ENDPROC
+28700 ENDIF
+28710 UL(N) = 0: UB(N) = -1
+28720 IF C = 194 THEN UL(N) = 1: UB(N) = 0
+28730 IF C = 195 THEN UL(N) = 1: UB(N) = 64
+28740 IF C >= 196 AND C < 224 THEN UL(N) = 1
+28750 IF C >= 224 AND C < 240 THEN UL(N) = 2
+28760 IF C >= 240 AND C < 245 THEN UL(N) = 3
+28770 ENDPROC
 
-29400 REM ## Sets P to the next @ that starts a line, from byte F on, or to S. It
-29410 REM goes by bytes, as lines do not tell whether they ended in CR LF.
-29420 DEF PROCFIND(F)
-29430  P = F: C = 0
-29440  SEEK#1, P
-29450  DO WHILE P < S AND FAIL = 0
-29460   K = C: C = BGET(1)
-29470   IF C = 64 AND K = 10 THEN ENDPROC
-29480   P = P + 1
-29490  LOOP
-29500 ENDPROC
+28800 REM ## The line editor. A line ends in CR, LF, CR LF, or CR NUL.
+28810 DEF PROCEDIT(N, C)
+28820  LOCAL P
+28830  P = CR(N): CR(N) = 0
+28840  IF C = 13 THEN CR(N) = 1: WHOLE = 1: ENDPROC
+28850  IF C = 10 THEN WHOLE = 1 - P: ENDPROC
+28860  IF C = 8 OR C = 127 THEN
+28870   IF LN$(N) <> "" THEN LN$(N) = LEFT$(LN$(N), LEN(LN$(N)) - 1)
+28880  ENDPROC
+28890 ENDIF
+28900 REM The controls, also 128 to 159, could be escape sequences
+28910 IF C < 32 OR C > 127 AND C < 160 THEN ENDPROC
+28920 IF LEN(LN$(N)) < LMAX THEN LN$(N) += CHR$(C)
+28930 ENDPROC
 
-29600 REM ## Takes a header apart: HNO, its number, or 0 when it is none, HT$, the
-29610 REM time, HA$, the author, HL and HB, the body's lines and bytes, and HS$
-29620 REM HD: 1 for the record of a deleted message, which has no subject. HR: the
-29625 REM message that a reply, of the version 2, answers, or 0.
-29630 DEF PROCHEADER(H$)
-29640  LOCAL I
-29650  HNO = 0: HR = 0
-29660  IF FNFIELDS(H$, 2) = 0 THEN ENDPROC
-29665  IF HV = 2 THEN HR = FNWHOLE(HF$(6)): IF HR < 1 OR HR > NMAX THEN ENDPROC
-29670  HT$ = HF$(2): HA$ = HF$(3): HS$ = HF$(0)
-29680  HL = FNWHOLE(HF$(4)): HB = FNWHOLE(HF$(5)): I = FNWHOLE(HF$(1))
-29690  IF HL = 0 AND HS$ = "" THEN HD = 1 ELSE HD = 0
-29700  IF HL >= 0 AND HB >= 0 AND I <= NMAX AND I > 0 THEN HNO = I
-29710 ENDPROC
+29000 REM ## Adds the bytes of B$ to the queue, joined to its last string if they fit
+29010 DEF PROCRAW(N, B$)
+29020  IF OT(N) > OH(N) THEN
+29030   IF LEN(OQ$(N, OT(N))) + LEN(B$) < 256 THEN OQ$(N, OT(N)) += B$: ENDPROC
+29040  ENDIF
+29050  OT(N) += 1: OQ$(N, OT(N)) = B$
+29060 ENDPROC
 
-29800 REM ## Whether A$ is a record of a version HV up to V, with its fields in HF$(1)
-29810 REM to HF$(5), and one more for each version after 1, and the rest in HF$(0)
-29820 DEF FNFIELDS(A$, V)
-29830  LOCAL E, I, P
-29840  IF LEFT$(A$, 1) <> "@" OR MID$(A$, 3, 1) <> "|" THEN = 0
-29842  HV = INSTR("12", MID$(A$, 2, 1))
-29844  IF HV = 0 OR HV > V THEN = 0
-29850  P = 4
-29860  FOR I = 1 TO 4 + HV
-29870   E = INSTR(A$, "|", P)
-29880   IF E = 0 THEN = 0
-29890   HF$(I) = MID$(A$, P, E - P): P = E + 1
-29900  NEXT I
-29910  HF$(0) = MID$(A$, P)
-29920 = 1
+29100 REM ## Sends what the channel takes now. The queue is empty when OT is 0.
+29110 DEF PROCFLUSH(N)
+29120  LOCAL A$, K
+29130  DO WHILE OH(N) < OT(N)
+29140   A$ = OQ$(N, OH(N) + 1)
+29150   TCP SEND#N, A$, K
+29160   IF K < LEN(A$) THEN OQ$(N, OH(N) + 1) = MID$(A$, K + 1): ENDPROC
+29170   OH(N) += 1
+29180  LOOP
+29190  OH(N) = 0: OT(N) = 0
+29200 ENDPROC
 
-30000 REM ## The whole number that A$ is, or -1
-30010 DEF FNWHOLE(A$)
-30020  LOCAL I
-30030  IF A$ = "" OR LEN(A$) > 9 THEN = -1
-30040  FOR I = 1 TO LEN(A$)
-30050   IF INSTR("0123456789", MID$(A$, I, 1)) = 0 THEN = -1
-30060  NEXT I
-30070 = VAL(A$)
+29300 REM ## Sends A$ in UTF-8, in parts that fit in a string with 2 bytes a letter
+29310 DEF PROCSEND(N, A$)
+29320  LOCAL B$, C, I, P
+29330  IF A$ = "" THEN ENDPROC
+29340  IF LEN(A$) > 127 THEN PROCSEND(N, LEFT$(A$, 127)): PROCSEND(N, MID$(A$, 128)): ENDPROC
+29350  P = 1
+29360  FOR I = 1 TO LEN(A$)
+29370   C = ASC(MID$(A$, I, 1))
+29380   IF C >= 160 THEN B$ += MID$(A$, P, I - P) + CHR$(192 + C DIV 64) + CHR$(128 + C MOD 64): P = I + 1
+29390  NEXT I
+29400  PROCRAW(N, B$ + MID$(A$, P))
+29410 ENDPROC
 
-30100 REM ## The header of message M, also when it is deleted. HNO is 0 when there
-30110 REM is none, or with FAIL.
-30120 DEF PROCHEAD(M)
-30130  PROCOPENAT(M)
-30140  DCLOSE#1
-30150 ENDPROC
+30000 REM ### The store, of forum FM. FAIL is 1 after a procedure that the card did
+30010 REM not let end. PROCSCAN reads the headers of its file into MP%. MTOP: the
+30020 REM highest number, MDEL: the deleted ones, MCNT: the others, WOK: 1 when
+30030 REM all were read, TORN: 1 when the file does not end in a LF
+30040 DEF PROCSCAN
+30050  LOCAL C, F$, H$, J, K, P, Q, S, D
+30060  WOK(FM) = 0: MTOP(FM) = 0: MCNT(FM) = 0: MDEL(FM) = 0: TORN(FM) = 0: FAIL = 0: RM = 1
+30070  FOR K = 1 TO NMAX: MP%(FM, K) = 0: NEXT K
+30080  F$ = DIR$("", FNWALL$)
+30090  DCLOSE
+30100  IF FAIL THEN ENDPROC
+30110  IF F$ = "" THEN WOK(FM) = 1: ENDPROC
+30120  DOPEN#1, FNWALL$
+30130  IF FAIL THEN ENDPROC
+30140  S = LOF(1)
+30150  REM Q: the last header, J: 1 when its bytes led to P
+30160  DO WHILE P < S AND FAIL = 0
+30170   SEEK#1, P
+30180   LINE INPUT#1, H$
+30190   PROCHEADER(H$)
+30200   IF HNO > 0 THEN
+30210    IF MP%(FM, HNO) > 0 THEN MCNT(FM) -= 1
+30220    IF MP%(FM, HNO) < 0 THEN MDEL(FM) -= 1
+30230    IF HD THEN MDEL(FM) += 1: MP%(FM, HNO) = -P - 1 ELSE MCNT(FM) += 1: MP%(FM, HNO) = P + 1
+30240    IF HNO > MTOP(FM) THEN MTOP(FM) = HNO
+30250    Q = P: P += LEN(H$) + 1 + HB: J = 1
+30260   ELSE
+30270    IF J = 0 THEN Q = P
+30280    P = S + 1
+30290   ENDIF
+30300   IF P > S THEN
+30310    IF D = 0 THEN PROCNOTE(FNWALL$ + " is damaged after message " + STR$(MTOP(FM)))
+30320    D = 1: J = 0
+30330    PROCFIND(Q + 1)
+30340   ENDIF
+30350  LOOP
+30360  IF FAIL = 0 AND S > 0 THEN SEEK#1, S - 1: TORN(FM) = BGET(1) <> 10
+30370  DCLOSE#1
+30380  IF FAIL = 0 THEN WOK(FM) = 1
+30390 ENDPROC
 
-30200 REM ## The header, and the body into BD$(N, 1) to BD$(N, BN(N)). A deleted
-30210 REM message is none.
-30220 DEF PROCFETCH(N, M)
-30230  LOCAL A$
-30240  BN(N) = 0
-30250  PROCOPENAT(M)
-30260  IF HNO > 0 THEN IF HD THEN HNO = 0
-30270  IF HNO = 0 THEN DCLOSE#1: ENDPROC
-30280  DO WHILE BN(N) < HL AND BN(N) < BMAX AND FAIL = 0
-30290   IF EOF(1) THEN EXIT
-30300   LINE INPUT#1, A$
-30310   IF LEFT$(A$, 1) <> " " THEN EXIT
-30320   BN(N) = BN(N) + 1: BD$(N, BN(N)) = MID$(A$, 2)
-30330  LOOP
-30340  DCLOSE#1
-30350  IF FAIL THEN WOK(FM) = 0
-30360 ENDPROC
+30400 REM ## Sets P to the next @ that starts a line, from byte F on, or to S. It
+30410 REM goes by bytes, as lines do not tell whether they ended in CR LF.
+30420 DEF PROCFIND(F)
+30430  P = F: C = 0
+30440  SEEK#1, P
+30450  DO WHILE P < S AND FAIL = 0
+30460   K = C: C = BGET(1)
+30470   IF C = 64 AND K = 10 THEN ENDPROC
+30480   P += 1
+30490  LOOP
+30500 ENDPROC
 
-30400 REM ## Leaves the file open after the header of message M
-30410 DEF PROCOPENAT(M)
-30420  LOCAL H$
-30430  HNO = 0
-30440  PROCREADY
-30450  IF M < 1 OR M > MTOP(FM) THEN ENDPROC
-30460  IF MP%(FM, M) = 0 THEN ENDPROC
-30470  DOPEN#1, FNWALL$
-30480  IF FAIL THEN WOK(FM) = 0: ENDPROC
-30490  SEEK#1, ABS(MP%(FM, M)) - 1
-30500  LINE INPUT#1, H$
-30510  PROCHEADER(H$)
-30520  REM Another message there: the file is not the one that was read
-30530  IF HNO <> M THEN FAIL = 1
-30540  IF FAIL THEN HNO = 0: WOK(FM) = 0
-30550 ENDPROC
+30600 REM ## Takes a header apart: HNO, its number, or 0 when it is none, HT$, the
+30610 REM time, HA$, the author, HL and HB, the body's lines and bytes, and HS$
+30620 REM HD: 1 for the record of a deleted message, which has no subject. HR: the
+30630 REM message that a reply, of the version 2, answers, or 0.
+30640 DEF PROCHEADER(H$)
+30650  LOCAL I
+30660  HNO = 0: HR = 0
+30670  IF FNFIELDS(H$, 2) = 0 THEN ENDPROC
+30680  IF HV = 2 THEN HR = FNWHOLE(HF$(6)): IF HR < 1 OR HR > NMAX THEN ENDPROC
+30690  HT$ = HF$(2): HA$ = HF$(3): HS$ = HF$(0)
+30700  HL = FNWHOLE(HF$(4)): HB = FNWHOLE(HF$(5)): I = FNWHOLE(HF$(1))
+30710  IF HL = 0 AND HS$ = "" THEN HD = 1 ELSE HD = 0
+30720  IF HL >= 0 AND HB >= 0 AND I <= NMAX AND I > 0 THEN HNO = I
+30730 ENDPROC
 
-30600 REM ## Reads the wall again after a failure, or with another card
-30610 DEF PROCREADY
-30620  FAIL = 0
-30630  IF WOK(FM) = 0 THEN PROCSCAN
-30640 ENDPROC
+30800 REM ## Whether A$ is a record of a version HV up to V, with its fields in HF$(1)
+30810 REM to HF$(5), and one more for each version after 1, and the rest in HF$(0)
+30820 DEF FNFIELDS(A$, V)
+30830  LOCAL E, I, P
+30840  IF LEFT$(A$, 1) <> "@" OR MID$(A$, 3, 1) <> "|" THEN = 0
+30850  HV = INSTR("12", MID$(A$, 2, 1))
+30860  IF HV = 0 OR HV > V THEN = 0
+30870  P = 4
+30880  FOR I = 1 TO 4 + HV
+30890   E = INSTR(A$, "|", P)
+30900   IF E = 0 THEN = 0
+30910   HF$(I) = MID$(A$, P, E - P): P = E + 1
+30920  NEXT I
+30930  HF$(0) = MID$(A$, P)
+30940 = 1
 
-30700 REM ## Appends a message with the body of BD$(N, 1) to BD$(N, BN(N)). A$, the
-30710 REM author, has no |. HNO is its number, or 0 with FAIL. A reply to RE(N) has
-30715 REM the header of the version 2, with that number behind the bytes.
-30720 DEF PROCPOST(N, A$, S$)
-30730  LOCAL B, K, V$
-30735  V$ = "@1|": IF RE(N) > 0 THEN V$ = "@2|": S$ = STR$(RE(N)) + "|" + S$
-30740  HNO = 0
-30750  PROCREADY
-30760  IF FAIL THEN ENDPROC
-30770  IF MTOP(FM) >= NMAX THEN FAIL = 1: PROCNOTE(FNWALL$ + " is full"): ENDPROC
-30780  DO WHILE K < BN(N)
-30790   K = K + 1: B = B + LEN(BD$(N, K)) + 2
-30800  LOOP
-30810  PROCRECORD(N, V$ + STR$(MTOP(FM) + 1) + "|" + TIME$ + "|" + A$ + "|" + STR$(BN(N)) + "|" + STR$(B) + "|" + S$, BN(N))
-30820  IF FAIL THEN ENDPROC
-30830  MTOP(FM) = MTOP(FM) + 1: MCNT(FM) = MCNT(FM) + 1: MP%(FM, MTOP(FM)) = HP + 1: HNO = MTOP(FM)
-30840 ENDPROC
+31000 REM ## The whole number that A$ is, or -1
+31010 DEF FNWHOLE(A$)
+31020  LOCAL I
+31030  IF A$ = "" OR LEN(A$) > 9 THEN = -1
+31040  FOR I = 1 TO LEN(A$)
+31050   IF INSTR("0123456789", MID$(A$, I, 1)) = 0 THEN = -1
+31060  NEXT I
+31070 = VAL(A$)
 
-30900 REM ## Appends the header H$ and L lines of row N at the offset HP
-30910 DEF PROCRECORD(N, H$, L)
-30920  LOCAL K
-30930  RM = 1
-30940  APPEND#1, FNWALL$
-30950  IF FAIL THEN WOK(FM) = 0: ENDPROC
-30960  IF TORN(FM) THEN PRINT#1
-30970  TORN(FM) = 0: HP = LOF(1)
-30980  PRINT#1, H$
-30990  DO WHILE K < L AND FAIL = 0
-31000   K = K + 1
-31010   PRINT#1, " "; BD$(N, K)
-31020  LOOP
-31030  DCLOSE#1
-31040  REM A part of it may be in the file, so the next use reads the file again
-31050  IF FAIL THEN WOK(FM) = 0
-31060 ENDPROC
+31100 REM ## The header of message M, also when it is deleted. HNO is 0 when there
+31110 REM is none, or with FAIL.
+31120 DEF PROCHEAD(M)
+31130  PROCOPENAT(M)
+31140  DCLOSE#1
+31150 ENDPROC
 
-31100 REM ## Deletes message M, by a record that has its date and author, and no
-31110 REM text. HNO is 0 when there is none, or with FAIL.
-31120 DEF PROCDELETE(M)
-31130  PROCHEAD(M)
-31140  IF HNO > 0 THEN IF HD THEN HNO = 0
-31150  IF HNO = 0 THEN ENDPROC
-31160  PROCRECORD(0, "@1|" + STR$(M) + "|" + HT$ + "|" + HA$ + "|0|0|", 0)
-31170  IF FAIL THEN HNO = 0: ENDPROC
-31180  MCNT(FM) = MCNT(FM) - 1: MDEL(FM) = MDEL(FM) + 1: MP%(FM, M) = -HP - 1
-31190 ENDPROC
+31200 REM ## The header, and the body into BD$(N, 1) to BD$(N, BN(N)). A deleted
+31210 REM message is none.
+31220 DEF PROCFETCH(N, M)
+31230  LOCAL A$
+31240  BN(N) = 0
+31250  PROCOPENAT(M)
+31260  IF HNO > 0 THEN IF HD THEN HNO = 0
+31270  IF HNO = 0 THEN DCLOSE#1: ENDPROC
+31280  DO WHILE BN(N) < HL AND BN(N) < BMAX AND FAIL = 0
+31290   IF EOF(1) THEN EXIT
+31300   LINE INPUT#1, A$
+31310   IF LEFT$(A$, 1) <> " " THEN EXIT
+31320   BN(N) += 1: BD$(N, BN(N)) = MID$(A$, 2)
+31330  LOOP
+31340  DCLOSE#1
+31350  IF FAIL THEN WOK(FM) = 0
+31360 ENDPROC
 
-31200 REM ## Reads the forums' list, NUMBER|NAME, whose last line of a number counts,
-31210 REM and then all their messages. Without the list there is only the wall.
-31220 REM FOK: 1 when it was read, FTORN: 1 when it does not end in a LF.
-31230 DEF PROCFORUMS
-31240  LOCAL A$, D, F$, I, K, S
-31250  FAIL = 0: FOK = 0: FTORN = 0: FT$(1) = "The wall"
-31260  F$ = DIR$("", FORUM$)
-31270  DCLOSE
-31280  IF FAIL = 0 AND F$ <> "" THEN DOPEN#1, FORUM$
-31290  DO WHILE FAIL = 0 AND F$ <> ""
-31300   IF EOF(1) THEN EXIT
-31310   K = K + 1: I = 1
-31320   LINE INPUT#1, A$
-31330   IF FAIL = 0 THEN I = FNFORUM(A$)
-31340   IF I = 0 AND D = 0 THEN D = 1: PROCNOTE(FORUM$ + " is damaged in line " + STR$(K))
-31350  LOOP
-31360  IF FAIL = 0 AND F$ <> "" THEN S = LOF(1)
-31370  IF FAIL = 0 AND S > 0 THEN SEEK#1, S - 1: FTORN = BGET(1) <> 10
-31380  DCLOSE
-31390  IF FAIL THEN PROCNOTE(FORUM$ + " cannot be read") ELSE FOK = 1
-31400  K = 0
-31410  FOR I = 1 TO FMAX
-31420   IF FAIL THEN FT$(I) = ""
-31430   IF FT$(I) <> "" THEN K = K + 1
-31440  NEXT I
-31450  IF K = 0 THEN FT$(1) = "The wall": K = 1
-31460  FOR FM = FMAX TO 1 STEP -1
-31470   IF FT$(FM) <> "" THEN PROCSCAN
-31480  NEXT FM
-31490  FCNT = K: FM = FNFIRST: SF = FM
-31500 ENDPROC
+31400 REM ## Leaves the file open after the header of message M
+31410 DEF PROCOPENAT(M)
+31420  LOCAL H$
+31430  HNO = 0
+31440  PROCREADY
+31450  IF M < 1 OR M > MTOP(FM) THEN ENDPROC
+31460  IF MP%(FM, M) = 0 THEN ENDPROC
+31470  DOPEN#1, FNWALL$
+31480  IF FAIL THEN WOK(FM) = 0: ENDPROC
+31490  SEEK#1, ABS(MP%(FM, M)) - 1
+31500  LINE INPUT#1, H$
+31510  PROCHEADER(H$)
+31520  REM Another message there: the file is not the one that was read
+31530  IF HNO <> M THEN FAIL = 1
+31540  IF FAIL THEN HNO = 0: WOK(FM) = 0
+31550 ENDPROC
 
-31600 REM ## Reads the list again if that failed. Until then it is not written.
-31610 DEF PROCFREADY
-31620  IF FOK = 0 THEN PROCFORUMS
-31630  IF FOK THEN FAIL = 0 ELSE FAIL = 1
+31600 REM ## Reads the wall again after a failure, or with another card
+31610 DEF PROCREADY
+31620  FAIL = 0
+31630  IF WOK(FM) = 0 THEN PROCSCAN
 31640 ENDPROC
 
-31700 REM ## Names forum F, or hides it for "", with a new line of the list. A forum
-31710 REM that comes back has its file read.
-31720 DEF PROCPUTFORUM(F, A$)
-31730  PROCFREADY
-31740  IF FAIL = 0 THEN APPEND#1, FORUM$
-31750  IF FAIL THEN ENDPROC
-31760  IF FTORN THEN PRINT#1
-31770  FTORN = 0
-31780  PRINT#1, STR$(F); "|"; A$
-31790  DCLOSE#1
-31800  IF FAIL THEN FTORN = 1: ENDPROC
-31810  IF A$ = "" THEN FT$(F) = "": FCNT = FCNT - 1: ENDPROC
-31820  IF FT$(F) = "" THEN FCNT = FCNT + 1: FM = F: PROCSCAN: FM = SF: FAIL = 0
-31830  FT$(F) = A$
-31840 ENDPROC
+31700 REM ## Appends a message with the body of BD$(N, 1) to BD$(N, BN(N)). A$, the
+31710 REM author, has no |. HNO is its number, or 0 with FAIL. A reply to RE(N) has
+31720 REM the header of the version 2, with that number behind the bytes.
+31730 DEF PROCPOST(N, A$, S$)
+31740  LOCAL B, K, V$
+31750  V$ = "@1|": IF RE(N) > 0 THEN V$ = "@2|": S$ = STR$(RE(N)) + "|" + S$
+31760  HNO = 0
+31770  PROCREADY
+31780  IF FAIL THEN ENDPROC
+31790  IF MTOP(FM) >= NMAX THEN FAIL = 1: PROCNOTE(FNWALL$ + " is full"): ENDPROC
+31800  DO WHILE K < BN(N)
+31810   K += 1: B += LEN(BD$(N, K)) + 2
+31820  LOOP
+31830  PROCRECORD(N, V$ + STR$(MTOP(FM) + 1) + "|" + TIME$ + "|" + A$ + "|" + STR$(BN(N)) + "|" + STR$(B) + "|" + S$, BN(N))
+31840  IF FAIL THEN ENDPROC
+31850  MTOP(FM) += 1: MCNT(FM) += 1: MP%(FM, MTOP(FM)) = HP + 1: HNO = MTOP(FM)
+31860 ENDPROC
 
-31900 REM ## Takes a line of the list, and is 0 for a damaged one
-31910 DEF FNFORUM(A$)
-31920  LOCAL F, I
-31930  IF TRIM$(A$) = "" THEN = 1
-31940  F = FNWHOLE(LEFT$(A$, 1)): A$ = TRIM$(MID$(A$, 2))
-31950  IF F < 1 OR F > FMAX OR LEFT$(A$, 1) <> "|" THEN = 0
-31960  A$ = TRIM$(MID$(A$, 2))
-31970  IF LEN(A$) > 30 THEN = 0
-31980  DO WHILE I < LEN(A$)
-31990   I = I + 1
-32000   IF (ASC(MID$(A$, I, 1)) AND 127) < 32 THEN = 0
-32010  LOOP
-32020  FT$(F) = A$
-32030 = 1
+31900 REM ## Appends the header H$ and L lines of row N at the offset HP
+31910 DEF PROCRECORD(N, H$, L)
+31920  LOCAL K
+31930  RM = 1
+31940  APPEND#1, FNWALL$
+31950  IF FAIL THEN WOK(FM) = 0: ENDPROC
+31960  IF TORN(FM) THEN PRINT#1
+31970  TORN(FM) = 0: HP = LOF(1)
+31980  PRINT#1, H$
+31990  DO WHILE K < L AND FAIL = 0
+32000   K += 1
+32010   PRINT#1, " "; BD$(N, K)
+32020  LOOP
+32030  DCLOSE#1
+32040  REM A part of it may be in the file, so the next use reads the file again
+32050  IF FAIL THEN WOK(FM) = 0
+32060 ENDPROC
 
-32100 REM ## The file of forum FM
-32110 DEF FNWALL$
-32120  IF FM = 1 THEN = WALL$
-32130 = FPRE$ + "0" + STR$(FM) + ".MSG"
+32100 REM ## Deletes message M, by a record that has its date and author, and no
+32110 REM text. HNO is 0 when there is none, or with FAIL.
+32120 DEF PROCDELETE(M)
+32130  PROCHEAD(M)
+32140  IF HNO > 0 THEN IF HD THEN HNO = 0
+32150  IF HNO = 0 THEN ENDPROC
+32160  PROCRECORD(0, "@1|" + STR$(M) + "|" + HT$ + "|" + HA$ + "|0|0|", 0)
+32170  IF FAIL THEN HNO = 0: ENDPROC
+32180  MCNT(FM) -= 1: MDEL(FM) += 1: MP%(FM, M) = -HP - 1
+32190 ENDPROC
 
-33000 REM ### The log: the time, the channel, the caller. N is 0 for the sysop.
-33010 DEF PROCLOG(N, A$)
-33020  IF N = 0 THEN PROCADD("-  " + FNPAD$("sysop", 15) + "  " + A$) ELSE PROCADD(STR$(N) + "  " + FNPAD$(AD$(N), 15) + "  " + A$)
-33030  IF SCRN = 0 AND N > 0 THEN PRINT MID$(LG$(LT MOD LGN), 12)
-33040 ENDPROC
+32200 REM ## Reads the forums' list, NUMBER|NAME, whose last line of a number counts,
+32210 REM and then all their messages. Without the list there is only the wall.
+32220 REM FOK: 1 when it was read, FTORN: 1 when it does not end in a LF.
+32230 DEF PROCFORUMS
+32240  LOCAL A$, D, F$, I, K, S
+32250  FAIL = 0: FOK = 0: FTORN = 0: FT$(1) = "The wall"
+32260  F$ = DIR$("", FORUM$)
+32270  DCLOSE
+32280  IF FAIL = 0 AND F$ <> "" THEN DOPEN#1, FORUM$
+32290  DO WHILE FAIL = 0 AND F$ <> ""
+32300   IF EOF(1) THEN EXIT
+32310   K += 1: I = 1
+32320   LINE INPUT#1, A$
+32330   IF FAIL = 0 THEN I = FNFORUM(A$)
+32340   IF I = 0 AND D = 0 THEN D = 1: PROCNOTE(FORUM$ + " is damaged in line " + STR$(K))
+32350  LOOP
+32360  IF FAIL = 0 AND F$ <> "" THEN S = LOF(1)
+32370  IF FAIL = 0 AND S > 0 THEN SEEK#1, S - 1: FTORN = BGET(1) <> 10
+32380  DCLOSE
+32390  IF FAIL THEN PROCNOTE(FORUM$ + " cannot be read") ELSE FOK = 1
+32400  K = 0
+32410  FOR I = 1 TO FMAX
+32420   IF FAIL THEN FT$(I) = ""
+32430   IF FT$(I) <> "" THEN K += 1
+32440  NEXT I
+32450  IF K = 0 THEN FT$(1) = "The wall": K = 1
+32460  FOR FM = FMAX TO 1 STEP -1
+32470   IF FT$(FM) <> "" THEN PROCSCAN
+32480  NEXT FM
+32490  FCNT = K: FM = FNFIRST: SF = FM
+32500 ENDPROC
 
-33100 REM ## A remark of the server's own
-33110 DEF PROCNOTE(A$)
-33120  PROCADD("-  " + FNPAD$("board", 15) + "  " + A$)
-33130  IF SCRN = 0 THEN PRINT A$
-33140 ENDPROC
+32600 REM ## Reads the list again if that failed. Until then it is not written.
+32610 DEF PROCFREADY
+32620  IF FOK = 0 THEN PROCFORUMS
+32630  IF FOK THEN FAIL = 0 ELSE FAIL = 1
+32640 ENDPROC
 
-33200 REM ##
-33210 DEF PROCADD(A$)
-33220  LT = LT + 1: LG$(LT MOD LGN) = FNPAD$(TIME$, 19) + "  " + A$: RL = 1
-33230 ENDPROC
+32700 REM ## Names forum F, or hides it for "", with a new line of the list. A forum
+32710 REM that comes back has its file read.
+32720 DEF PROCPUTFORUM(F, A$)
+32730  PROCFREADY
+32740  IF FAIL = 0 THEN APPEND#1, FORUM$
+32750  IF FAIL THEN ENDPROC
+32760  IF FTORN THEN PRINT#1
+32770  FTORN = 0
+32780  PRINT#1, STR$(F); "|"; A$
+32790  DCLOSE#1
+32800  IF FAIL THEN FTORN = 1: ENDPROC
+32810  IF A$ = "" THEN FT$(F) = "": FCNT -= 1: ENDPROC
+32820  IF FT$(F) = "" THEN FCNT += 1: FM = F: PROCSCAN: FM = SF: FAIL = 0
+32830  FT$(F) = A$
+32840 ENDPROC
 
-33300 REM ##
-33310 DEF PROCSTARTLOG: PROCADD("-  " + FNPAD$("board", 15) + "  started, " + VER$): ENDPROC
+32900 REM ## Takes a line of the list, and is 0 for a damaged one
+32910 DEF FNFORUM(A$)
+32920  LOCAL F, I
+32930  IF TRIM$(A$) = "" THEN = 1
+32940  F = FNWHOLE(LEFT$(A$, 1)): A$ = TRIM$(MID$(A$, 2))
+32950  IF F < 1 OR F > FMAX OR LEFT$(A$, 1) <> "|" THEN = 0
+32960  A$ = TRIM$(MID$(A$, 2))
+32970  IF LEN(A$) > 30 THEN = 0
+32980  DO WHILE I < LEN(A$)
+32990   I += 1
+33000   IF (ASC(MID$(A$, I, 1)) AND 127) < 32 THEN = 0
+33010  LOOP
+33020  FT$(F) = A$
+33030 = 1
 
-33400 REM ## A$ in K characters
-33410 DEF FNPAD$(A$, K) = LEFT$(A$ + STRING$(K, " "), K)
+33100 REM ## The file of forum FM
+33110 DEF FNWALL$
+33120  IF FM = 1 THEN = WALL$
+33130 = FPRE$ + "0" + STR$(FM) + ".MSG"
 
-33500 REM ## Writes the new lines to the log file, W microseconds after the last
-33510 REM write or later. After a failure the next try is a minute later, and
-33520 REM QUIET keeps the errors out of the log.
-33530 DEF PROCSAVELOG(W)
-33540  LOCAL K
-33550  IF LW = LT OR LOGF$ = "" OR TI - TW < W THEN ENDPROC
-33560  TW = TI: QUIET = 1: FAIL = 0: K = LW
-33570  APPEND#1, LOGF$
-33580  IF FAIL = 0 THEN
-33590   IF LT - K > LGN THEN PRINT#1, "("; LT - K - LGN; " lines are lost)": K = LT - LGN
-33600   DO WHILE K < LT AND FAIL = 0
-33610    K = K + 1: PRINT#1, LG$(K MOD LGN)
-33620   LOOP
-33630   DCLOSE#1
-33640  ENDIF
-33650  QUIET = 0
-33660  IF FAIL = 0 THEN LW = LT: LERR = 0: WT = 1000000: ENDPROC
-33670  WT = 60000000
-33680  IF LERR = 0 THEN LERR = 1: PROCNOTE(LOGF$ + " cannot be written")
-33690 ENDPROC
+34000 REM ### The log: the time, the channel, the caller. N is 0 for the sysop.
+34010 DEF PROCLOG(N, A$)
+34020  IF N = 0 THEN PROCADD("-  " + FNPAD$("sysop", 15) + "  " + A$) ELSE PROCADD(STR$(N) + "  " + FNPAD$(AD$(N), 15) + "  " + A$)
+34030  IF SCRN = 0 AND N > 0 THEN PRINT MID$(LG$(LT MOD LGN), 12)
+34040 ENDPROC
 
-33700 REM ## The board's IP address
-33710 DEF FNIP$
-33720  LOCAL A
-33730  A = PEEK(0xFFFFFFB0)
-33740 = STR$((A >> 24) AND 255) + "." + STR$((A >> 16) AND 255) + "." + STR$((A >> 8) AND 255) + "." + STR$(A AND 255)
+34100 REM ## A remark of the server's own
+34110 DEF PROCNOTE(A$)
+34120  PROCADD("-  " + FNPAD$("board", 15) + "  " + A$)
+34130  IF SCRN = 0 THEN PRINT A$
+34140 ENDPROC
 
-34000 REM ### The users' store. UCNT: the users, UOK: 1 when all were read, UTORN: 1
-34010 REM when the file does not end in a LF. UNO is the user of the last record,
-34020 REM 0 for a bad one, and -1 for one too many. FAIL is as in the store. A
-34030 REM file that cannot be read is not an empty one, or anyone could register
-34040 REM a name that is taken.
-34050 DEF PROCUSERS
-34060  LOCAL A$, D, F$, K, S
-34070  UOK = 0: UTORN = 0: FAIL = 0
-34080  F$ = DIR$("", USER$)
-34090  DCLOSE
-34100  IF FAIL = 0 AND F$ = "" AND UCNT = 0 THEN UOK = 1: ENDPROC
-34110  IF FAIL = 0 THEN DOPEN#1, USER$
-34120  IF FAIL THEN PROCNOTE("The users cannot be read"): ENDPROC
-34130  UCNT = 0
-34140  DO WHILE FAIL = 0
-34150   IF EOF(1) THEN EXIT
-34160   K = K + 1
-34170   LINE INPUT#1, A$
-34180   IF FAIL = 0 THEN PROCUSER(A$)
-34190   IF UNO < 1 AND D = 0 THEN D = 1: PROCNOTE(USER$ + FNWRONG$(K))
-34200  LOOP
-34210  S = LOF(1)
-34220  IF FAIL = 0 AND S > 0 THEN SEEK#1, S - 1: UTORN = BGET(1) <> 10
-34230  DCLOSE#1
-34240  IF FAIL THEN PROCNOTE("The users cannot be read") ELSE UOK = 1
-34250 ENDPROC
+34200 REM ##
+34210 DEF PROCADD(A$)
+34220  LT += 1: LG$(LT MOD LGN) = FNPAD$(TIME$, 19) + "  " + A$: RL = 1
+34230 ENDPROC
 
 34300 REM ##
-34310 DEF FNWRONG$(K)
-34320  IF UNO < 0 THEN = " has more than " + STR$(UMAX) + " users"
-34330 = " is damaged in line " + STR$(K)
+34310 DEF PROCSTARTLOG: PROCADD("-  " + FNPAD$("board", 15) + "  started, " + VER$): ENDPROC
 
-34400 REM ## Takes a record: a new user, or a change of one
-34410 DEF PROCUSER(A$)
-34420  LOCAL I
-34430  UNO = 0
-34440  IF FNFIELDS(A$, 1) = 0 THEN ENDPROC
-34450  I = FNWHOLE(HF$(4))
-34460  IF HF$(1) = "" OR I < 1 OR HF$(3) <> "U" AND HF$(3) <> "L" THEN ENDPROC
-34470  IF FNHEX(HF$(5), 32) = 0 OR FNHEX(HF$(0), 64) = 0 THEN ENDPROC
-34480  UNO = FNUSER(HF$(1))
-34490  IF UNO = 0 AND UCNT >= UMAX THEN UNO = -1: ENDPROC
-34500  IF UNO = 0 THEN UCNT = UCNT + 1: UNO = UCNT
-34510  UN$(UNO) = HF$(1): UD$(UNO) = HF$(2): UF$(UNO) = HF$(3)
-34520  UI(UNO) = I
-34530  FOR I = 0 TO 3: US%(UNO, I) = FNWORD(MID$(HF$(5), 8 * I + 1, 8)): NEXT I
-34540  FOR I = 0 TO 7: UH%(UNO, I) = FNWORD(MID$(HF$(0), 8 * I + 1, 8)): NEXT I
-34550 ENDPROC
+34400 REM ## A$ in K characters
+34410 DEF FNPAD$(A$, K) = LEFT$(A$ + STRING$(K, " "), K)
 
-34600 REM ## The salt and the hash of user K in hex, as their record has them
-34610 DEF FNUSALT$(K)
-34620  LOCAL A$, I
-34630  FOR I = 0 TO 3: A$ = A$ + HEX$(US%(K, I)): NEXT I
-34640 = A$
-34650 DEF FNUHASH$(K)
-34660  LOCAL A$, I
-34670  FOR I = 0 TO 7: A$ = A$ + HEX$(UH%(K, I)): NEXT I
-34680 = A$
+34500 REM ## Writes the new lines to the log file, W microseconds after the last
+34510 REM write or later. After a failure the next try is a minute later, and
+34520 REM QUIET keeps the errors out of the log.
+34530 DEF PROCSAVELOG(W)
+34540  LOCAL K
+34550  IF LW = LT OR LOGF$ = "" OR TI - TW < W THEN ENDPROC
+34560  TW = TI: QUIET = 1: FAIL = 0: K = LW
+34570  APPEND#1, LOGF$
+34580  IF FAIL = 0 THEN
+34590   IF LT - K > LGN THEN PRINT#1, "("; LT - K - LGN; " lines are lost)": K = LT - LGN
+34600   DO WHILE K < LT AND FAIL = 0
+34610    K += 1: PRINT#1, LG$(K MOD LGN)
+34620   LOOP
+34630   DCLOSE#1
+34640  ENDIF
+34650  QUIET = 0
+34660  IF FAIL = 0 THEN LW = LT: LERR = 0: WT = 1000000: ENDPROC
+34670  WT = 60000000
+34680  IF LERR = 0 THEN LERR = 1: PROCNOTE(LOGF$ + " cannot be written")
+34690 ENDPROC
 
-34700 REM ## Whether A$ is K hex digits, in capitals
-34710 DEF FNHEX(A$, K)
-34720  LOCAL I
-34730  IF LEN(A$) <> K THEN = 0
-34740  FOR I = 1 TO K STEP 8
-34750   IF HEX$(FNWORD(MID$(A$, I, 8))) <> MID$(A$, I, 8) THEN = 0
-34760  NEXT I
-34770 = 1
+34700 REM ## The board's IP address
+34710 DEF FNIP$
+34720  LOCAL A
+34730  A = PEEK(0xFFFFFFB0)
+34740 = STR$((A >> 24) AND 255) + "." + STR$((A >> 16) AND 255) + "." + STR$((A >> 8) AND 255) + "." + STR$(A AND 255)
 
-34800 REM ## The number of the user A$, or 0. A FOR would run once with no users.
-34810 DEF FNUSER(A$)
-34820  LOCAL I
-34830  DO WHILE I < UCNT
-34840   I = I + 1
-34850   IF UN$(I) = A$ THEN = I
-34860  LOOP
-34870 = 0
-
-34900 REM ## Reads the users again after a failure
-34910 DEF PROCUREADY
-34920  FAIL = 0
-34930  IF UOK = 0 THEN PROCUSERS
-34940 ENDPROC
-
-35000 REM ## Writes a record, for a new user A$ or a change. UNO is the user, or 0
-35010 REM with FAIL. I, S$, and H$ are the hash's iterations and salt, and the hash.
-35020 DEF PROCPUTUSER(A$, D$, F$, I, S$, H$)
-35030  PROCUREADY
-35040  UNO = 0
-35050  IF FAIL THEN ENDPROC
-35060  IF FNUSER(A$) = 0 AND UCNT >= UMAX THEN FAIL = 1: PROCNOTE(USER$ + " is full"): ENDPROC
-35070  APPEND#1, USER$
-35080  IF FAIL THEN UOK = 0: ENDPROC
-35090  IF UTORN THEN PRINT#1
-35100  UTORN = 0: A$ = "@1|" + A$ + "|" + D$ + "|" + F$ + "|" + STR$(I) + "|" + S$ + "|" + H$
-35110  PRINT#1, A$
-35120  DCLOSE#1
-35130  REM A part of it may be in the file, so the next use reads the file again
-35140  IF FAIL THEN UOK = 0: ENDPROC
-35150  PROCUSER(A$)
-35160 ENDPROC
-
-35200 REM ## A word of the board's random numbers, or of RND where that reads 0
-35210 DEF FNRANDOM
-35220  LOCAL X
-35230  X = PEEK(0xFFFFFF52)
-35240  IF X = 0 THEN = INT(RND(1) * 2 ^ 32) - 2 ^ 31
-35250 = X
+35000 REM ### The users' store. UCNT: the users, UOK: 1 when all were read, UTORN: 1
+35010 REM when the file does not end in a LF. UNO is the user of the last record,
+35020 REM 0 for a bad one, and -1 for one too many. FAIL is as in the store. A
+35030 REM file that cannot be read is not an empty one, or anyone could register
+35040 REM a name that is taken.
+35050 DEF PROCUSERS
+35060  LOCAL A$, D, F$, K, S
+35070  UOK = 0: UTORN = 0: FAIL = 0
+35080  F$ = DIR$("", USER$)
+35090  DCLOSE
+35100  IF FAIL = 0 AND F$ = "" AND UCNT = 0 THEN UOK = 1: ENDPROC
+35110  IF FAIL = 0 THEN DOPEN#1, USER$
+35120  IF FAIL THEN PROCNOTE("The users cannot be read"): ENDPROC
+35130  UCNT = 0
+35140  DO WHILE FAIL = 0
+35150   IF EOF(1) THEN EXIT
+35160   K += 1
+35170   LINE INPUT#1, A$
+35180   IF FAIL = 0 THEN PROCUSER(A$)
+35190   IF UNO < 1 AND D = 0 THEN D = 1: PROCNOTE(USER$ + FNWRONG$(K))
+35200  LOOP
+35210  S = LOF(1)
+35220  IF FAIL = 0 AND S > 0 THEN SEEK#1, S - 1: UTORN = BGET(1) <> 10
+35230  DCLOSE#1
+35240  IF FAIL THEN PROCNOTE("The users cannot be read") ELSE UOK = 1
+35250 ENDPROC
 
 35300 REM ##
-35310 DEF FNSALT$
-35320  LOCAL A$, K
-35330  K = RND(0)
-35340  FOR K = 1 TO 4: A$ = A$ + HEX$(FNRANDOM): NEXT K
-35350 = A$
+35310 DEF FNWRONG$(K)
+35320  IF UNO < 0 THEN = " has more than " + STR$(UMAX) + " users"
+35330 = " is damaged in line " + STR$(K)
 
-35400 REM ## 10 letters and digits, without those that look alike
-35410 DEF FNPASSWORD$
-35420  LOCAL A$, K
-35430  K = RND(0)
-35440  FOR K = 1 TO 10: A$ = A$ + MID$("abcdefghjkmnpqrstuvwxyz23456789", (FNRANDOM AND 0x7FFFFFFF) MOD 31 + 1, 1): NEXT K
-35450 = A$
+35400 REM ## Takes a record: a new user, or a change of one
+35410 DEF PROCUSER(A$)
+35420  LOCAL I
+35430  UNO = 0
+35440  IF FNFIELDS(A$, 1) = 0 THEN ENDPROC
+35450  I = FNWHOLE(HF$(4))
+35460  IF HF$(1) = "" OR I < 1 OR HF$(3) <> "U" AND HF$(3) <> "L" THEN ENDPROC
+35470  IF FNHEX(HF$(5), 32) = 0 OR FNHEX(HF$(0), 64) = 0 THEN ENDPROC
+35480  UNO = FNUSER(HF$(1))
+35490  IF UNO = 0 AND UCNT >= UMAX THEN UNO = -1: ENDPROC
+35500  IF UNO = 0 THEN UCNT += 1: UNO = UCNT
+35510  UN$(UNO) = HF$(1): UD$(UNO) = HF$(2): UF$(UNO) = HF$(3)
+35520  UI(UNO) = I
+35530  FOR I = 0 TO 3: US%(UNO, I) = FNWORD(MID$(HF$(5), 8 * I + 1, 8)): NEXT I
+35540  FOR I = 0 TO 7: UH%(UNO, I) = FNWORD(MID$(HF$(0), 8 * I + 1, 8)): NEXT I
+35550 ENDPROC
 
-35500 REM ## The mark of user K in forum F, the last message that counts as seen.
-35505 REM Without one the latest LISTN messages are new, so a newcomer does not get
-35510 REM thousands.
-35515 DEF FNMARK(K, F)
-35520  LOCAL C, M
-35525  IF SN%(K, F) > 0 THEN = MIN(SN%(K, F) - 1, MTOP(F))
-35530  M = MTOP(F)
-35535  DO WHILE M > 0 AND C < LISTN
-35540   IF MP%(F, M) > 0 THEN C = C + 1
-35545   M = M - 1
-35550  LOOP
-35555 = M
+35600 REM ## The salt and the hash of user K in hex, as their record has them
+35610 DEF FNUSALT$(K)
+35620  LOCAL A$, I
+35630  FOR I = 0 TO 3: A$ += HEX$(US%(K, I)): NEXT I
+35640 = A$
+35650 DEF FNUHASH$(K)
+35660  LOCAL A$, I
+35670  FOR I = 0 TO 7: A$ += HEX$(UH%(K, I)): NEXT I
+35680 = A$
 
-35560 REM ## The new messages of user K in forum F, up to 100
-35565 DEF FNNEW(K, F)
-35570  LOCAL C, M
-35575  M = FNMARK(K, F)
-35580  DO WHILE M < MTOP(F) AND C < 100
-35585   M = M + 1
-35590   IF MP%(F, M) > 0 THEN C = C + 1
-35595  LOOP
-35600 = C
+35700 REM ## Whether A$ is K hex digits, in capitals
+35710 DEF FNHEX(A$, K)
+35720  LOCAL I
+35730  IF LEN(A$) <> K THEN = 0
+35740  FOR I = 1 TO K STEP 8
+35750   IF HEX$(FNWORD(MID$(A$, I, 8))) <> MID$(A$, I, 8) THEN = 0
+35760  NEXT I
+35770 = 1
 
-35605 REM ##
-35610 DEF FNNEW$(C)
-35615  IF C > 99 THEN = "99+"
-35620 = STR$(C)
+35800 REM ## The number of the user A$, or 0. A FOR would run once with no users.
+35810 DEF FNUSER(A$)
+35820  LOCAL I
+35830  DO WHILE I < UCNT
+35840   I += 1
+35850   IF UN$(I) = A$ THEN = I
+35860  LOOP
+35870 = 0
 
-35625 REM ## The first new message of user K in forum F, or 0
-35630 DEF FNNEXT(K, F)
-35635  LOCAL M
-35640  M = FNMARK(K, F)
-35645  DO WHILE M < MTOP(F)
-35650   M = M + 1
-35655   IF MP%(F, M) > 0 THEN = M
-35660  LOOP
-35665 = 0
+35900 REM ## Reads the users again after a failure
+35910 DEF PROCUREADY
+35920  FAIL = 0
+35930  IF UOK = 0 THEN PROCUSERS
+35940 ENDPROC
 
-35670 REM ## Moves the mark of the caller on channel N
-35675 DEF PROCMARK(N, F, M)
-35680  SN%(UR(N), F) = M + 1: SC(N) = 1
-35685 ENDPROC
+36000 REM ## Writes a record, for a new user A$ or a change. UNO is the user, or 0
+36010 REM with FAIL. I, S$, and H$ are the hash's iterations and salt, and the hash.
+36020 DEF PROCPUTUSER(A$, D$, F$, I, S$, H$)
+36030  PROCUREADY
+36040  UNO = 0
+36050  IF FAIL THEN ENDPROC
+36060  IF FNUSER(A$) = 0 AND UCNT >= UMAX THEN FAIL = 1: PROCNOTE(USER$ + " is full"): ENDPROC
+36070  APPEND#1, USER$
+36080  IF FAIL THEN UOK = 0: ENDPROC
+36090  IF UTORN THEN PRINT#1
+36100  UTORN = 0: A$ = "@1|" + A$ + "|" + D$ + "|" + F$ + "|" + STR$(I) + "|" + S$ + "|" + H$
+36110  PRINT#1, A$
+36120  DCLOSE#1
+36130  REM A part of it may be in the file, so the next use reads the file again
+36140  IF FAIL THEN UOK = 0: ENDPROC
+36150  PROCUSER(A$)
+36160 ENDPROC
 
-35700 REM ## Reads the marks: records @1|NAME|TIME|1:17,2:4, of which the last of a
-35702 REM name counts. SOK: 1 when they were read, as else none are written, so
-35704 REM that the old ones are not lost. STORN: 1 when the file does not end in a LF.
-35706 DEF PROCSEENS
-35708  LOCAL A$, D, F$, K, S
-35710  SOK = 0: STORN = 0: FAIL = 0
-35712  IF UOK = 0 THEN PROCNOTE(SEEN$ + " is not read without the users"): ENDPROC
-35714  F$ = DIR$("", SEEN$)
-35716  DCLOSE
-35718  IF FAIL = 0 AND F$ = "" THEN SOK = 1: ENDPROC
-35720  IF FAIL = 0 THEN DOPEN#1, SEEN$
-35722  DO WHILE FAIL = 0
-35724   IF EOF(1) THEN EXIT
-35726   K = K + 1
-35728   LINE INPUT#1, A$
-35730   IF FAIL = 0 THEN IF FNSEEN(A$) = 0 AND D = 0 THEN D = 1: PROCNOTE(SEEN$ + " is damaged in line " + STR$(K))
-35732  LOOP
-35734  S = LOF(1)
-35736  IF FAIL = 0 AND S > 0 THEN SEEK#1, S - 1: STORN = BGET(1) <> 10
-35738  DCLOSE#1
-35740  IF FAIL THEN PROCNOTE(SEEN$ + " cannot be read") ELSE SOK = 1
-35742 ENDPROC
+36200 REM ## 4 words of the board's random numbers, which are hard to guess
+36210 DEF FNSALT$
+36220  LOCAL A$, K
+36230  FOR K = 1 TO 4: A$ += HEX$(PEEK(0xFFFFFF52)): NEXT K
+36240 = A$
 
-35750 REM ## Takes a record, and is 0 for a damaged one. A name that is no user is
-35752 REM skipped, and so is a forum that is not there.
-35754 DEF FNSEEN(A$)
-35756  LOCAL I, J, K
-35758  IF TRIM$(A$) = "" THEN = 1
-35760  IF LEFT$(A$, 3) <> "@1|" THEN = 0
-35762  I = INSTR(A$, "|", 4): IF I = 0 THEN = 0
-35764  J = INSTR(A$, "|", I + 1): IF J = 0 THEN = 0
-35766  K = FNUSER(MID$(A$, 4, I - 4)): A$ = MID$(A$, J + 1)
-35768  IF FNMARKS(A$, 0) = 0 THEN = 0
-35770  IF K = 0 THEN = 1
-35772  FOR I = 1 TO FMAX: SN%(K, I) = 0: NEXT I
-35774 = FNMARKS(A$, K)
+36300 REM ## 10 letters and digits, without those that look alike
+36310 DEF FNPASSWORD$
+36320  LOCAL A$, K
+36330  FOR K = 1 TO 10: A$ += MID$("abcdefghjkmnpqrstuvwxyz23456789", (PEEK(0xFFFFFF52) AND 0x7FFFFFFF) MOD 31 + 1, 1): NEXT K
+36340 = A$
 
-35780 REM ## Whether A$ is marks F:M,F:M, which go to user K if that is not 0
-35782 DEF FNMARKS(A$, K)
-35784  LOCAL E, F, M, P, Q
-35786  P = 1
-35788  DO WHILE P <= LEN(A$)
-35790   E = INSTR(A$, ",", P): IF E = 0 THEN E = LEN(A$) + 1
-35792   Q = INSTR(A$, ":", P): IF Q = 0 OR Q > E THEN = 0
-35794   F = FNWHOLE(MID$(A$, P, Q - P)): M = FNWHOLE(MID$(A$, Q + 1, E - Q - 1))
-35796   IF F < 1 OR F > FMAX OR M < 0 OR M > NMAX THEN = 0
-35798   IF K > 0 THEN SN%(K, F) = M + 1
-35800   P = E + 1
-35802  LOOP
-35804 = 1
+36400 REM ## The mark of user K in forum F, the last message that counts as seen.
+36410 REM Without one the latest LISTN messages are new, so a newcomer does not get
+36420 REM thousands.
+36430 DEF FNMARK(K, F)
+36440  LOCAL C, M
+36450  IF SN%(K, F) > 0 THEN = MIN(SN%(K, F) - 1, MTOP(F))
+36460  M = MTOP(F)
+36470  DO WHILE M > 0 AND C < LISTN
+36480   IF MP%(F, M) > 0 THEN C += 1
+36490   M -= 1
+36500  LOOP
+36510 = M
 
-35850 REM ## The marks of the call on channel N, at its end, if it moved one. A
-35852 REM failure is a line of the log, and stops no one.
-35854 DEF PROCPUTSEEN(N)
-35856  LOCAL A$, F
-35858  IF SC(N) = 0 OR UR(N) = 0 THEN ENDPROC
-35860  SC(N) = 0
-35862  IF SOK = 0 THEN ENDPROC
-35864  FOR F = 1 TO FMAX
-35866   IF SN%(UR(N), F) > 0 THEN A$ = A$ + "," + STR$(F) + ":" + STR$(SN%(UR(N), F) - 1)
-35868  NEXT F
-35870  FAIL = 0
-35872  APPEND#1, SEEN$
-35874  IF FAIL = 0 AND STORN THEN PRINT#1
-35876  IF FAIL = 0 THEN PRINT#1, "@1|"; UN$(UR(N)); "|"; TIME$; "|"; MID$(A$, 2): STORN = 0
-35878  DCLOSE#1
-35880  IF FAIL THEN STORN = 1: PROCNOTE(SEEN$ + " cannot be written")
-35882 ENDPROC
+36600 REM ## The new messages of user K in forum F, up to 100
+36610 DEF FNNEW(K, F)
+36620  LOCAL C, M
+36630  M = FNMARK(K, F)
+36640  DO WHILE M < MTOP(F) AND C < 100
+36650   M += 1
+36660   IF MP%(F, M) > 0 THEN C += 1
+36670  LOOP
+36680 = C
 
-36000 REM ### The error handler. It never touches the card, as an error in it
-36010 REM stops the program. A failure of the card or the network has a DS$.
-36020 FAIL = 1
-36030 IF ER = 4 OR ER = 5 OR ER = 112 OR ER = 113 THEN E$ = DS$ ELSE E$ = ERR$(ER)
-36040 IF QUIET = 0 THEN PROCNOTE(E$ + " in " + STR$(EL))
-36050 REM RUN drops the caller, and reads the card again
-36060 IF TI - ET > ETIME THEN ET = TI: EC = 0
-36070 EC = EC + 1
-36080 IF EC > EMAX THEN PROCNOTE("Too many errors, the server starts again"): RUN
-36090 RESUME NEXT
+36700 REM ##
+36710 DEF FNNEW$(C)
+36720  IF C > 99 THEN = "99+"
+36730 = STR$(C)
 
-37000 REM ### The hash of a password: PBKDF2 with HMAC-SHA-256, of 32 bytes. Row N
-37010 REM is a channel, or 0 for the sysop. PROCHASH starts it, with the password
-37020 REM P$ of up to 64 characters, the salt S$ of 32 hex digits, and I
-37030 REM iterations, and PROCSLICE goes on until KN(N) is 0. FNDIGEST$ is it.
-37040 DEF PROCHASH(N, P$, S$, I)
-37050  LOCAL J, K
-37060  PROCPAD(P$, 0x36363636)
-37070  FOR K = 0 TO 7: KI%(N, K) = SH%(K): NEXT K
-37080  PROCPAD(P$, 0x5C5C5C5C)
-37090  FOR K = 0 TO 7: KO%(N, K) = SH%(K): NEXT K
-37100  REM The first iteration: the salt and the number 1, with the inner key
-37110  FOR K = 0 TO 15: SW%(K) = 0: NEXT K
-37120  FOR K = 0 TO 3: SW%(K) = FNWORD(MID$(S$, 8 * K + 1, 8)): NEXT K
-37130  SW%(4) = 1: SW%(5) = 0x80000000: SW%(15) = 672
-37140  FOR K = 0 TO 7: SH%(K) = KI%(N, K): NEXT K
-37150  J = FNSHA(N, 0)
-37160  REM and its digest, with the outer key
-37170  FOR K = 0 TO 7: SW%(K) = SH%(K): SH%(K) = KO%(N, K): NEXT K
-37180  PROCPADDING
-37190  J = FNSHA(N, 0)
-37200  FOR K = 0 TO 7: KU%(N, K) = SH%(K): KT%(N, K) = SH%(K): NEXT K
-37210  KN(N) = I - 1
-37220 ENDPROC
+36800 REM ## The first new message of user K in forum F, or 0
+36810 DEF FNNEXT(K, F)
+36820  LOCAL M
+36830  M = FNMARK(K, F)
+36840  DO WHILE M < MTOP(F)
+36850   M += 1
+36860   IF MP%(F, M) > 0 THEN = M
+36870  LOOP
+36880 = 0
 
-37300 REM ## Iterations for up to about 10 ms, and one at least
-37310 DEF PROCSLICE(N)
-37320  LOCAL J, T
-37330  T = TI: PROCPADDING
-37340  DO WHILE KN(N) > 0 AND TI - T < 8000
-37350   J = FNSHA(N, 1): KN(N) = KN(N) - 1
-37360  LOOP
-37370 ENDPROC
+36900 REM ## Moves the mark of the caller on channel N
+36910 DEF PROCMARK(N, F, M)
+36920  SN%(UR(N), F) = M + 1: SC(N) = 1
+36930 ENDPROC
 
-37400 REM ##
-37410 DEF FNDIGEST$(N)
-37420  LOCAL A$, K
-37430  FOR K = 0 TO 7: A$ = A$ + HEX$(KT%(N, K)): NEXT K
-37440 = A$
+37000 REM ## Reads the marks: records @1|NAME|TIME|1:17,2:4, of which the last of a
+37010 REM name counts. SOK: 1 when they were read, as else none are written, so
+37020 REM that the old ones are not lost. STORN: 1 when the file does not end in a LF.
+37030 DEF PROCSEENS
+37040  LOCAL A$, D, F$, K, S
+37050  SOK = 0: STORN = 0: FAIL = 0
+37060  IF UOK = 0 THEN PROCNOTE(SEEN$ + " is not read without the users"): ENDPROC
+37070  F$ = DIR$("", SEEN$)
+37080  DCLOSE
+37090  IF FAIL = 0 AND F$ = "" THEN SOK = 1: ENDPROC
+37100  IF FAIL = 0 THEN DOPEN#1, SEEN$
+37110  DO WHILE FAIL = 0
+37120   IF EOF(1) THEN EXIT
+37130   K += 1
+37140   LINE INPUT#1, A$
+37150   IF FAIL = 0 THEN IF FNSEEN(A$) = 0 AND D = 0 THEN D = 1: PROCNOTE(SEEN$ + " is damaged in line " + STR$(K))
+37160  LOOP
+37170  S = LOF(1)
+37180  IF FAIL = 0 AND S > 0 THEN SEEK#1, S - 1: STORN = BGET(1) <> 10
+37190  DCLOSE#1
+37200  IF FAIL THEN PROCNOTE(SEEN$ + " cannot be read") ELSE SOK = 1
+37210 ENDPROC
 
-37500 REM ## The state after the password's block, each byte of it XOR X's
-37510 DEF PROCPAD(P$, X)
-37520  LOCAL J, K
-37530  P$ = P$ + STRING$(64 - LEN(P$), CHR$(0))
-37540  FOR K = 0 TO 15
-37550   J = 4 * K + 1
-37560   SW%(K) = X XOR (ASC(MID$(P$, J, 1)) << 24 OR ASC(MID$(P$, J + 1, 1)) << 16 OR ASC(MID$(P$, J + 2, 1)) << 8 OR ASC(MID$(P$, J + 3, 1)))
-37570  NEXT K
-37580  FOR K = 0 TO 7: SH%(K) = SI%(K): NEXT K
-37590  J = FNSHA(0, 0)
-37600 ENDPROC
+37300 REM ## Takes a record, and is 0 for a damaged one. A name that is no user is
+37310 REM skipped, and so is a forum that is not there.
+37320 DEF FNSEEN(A$)
+37330  LOCAL I, J, K
+37340  IF TRIM$(A$) = "" THEN = 1
+37350  IF LEFT$(A$, 3) <> "@1|" THEN = 0
+37360  I = INSTR(A$, "|", 4): IF I = 0 THEN = 0
+37370  J = INSTR(A$, "|", I + 1): IF J = 0 THEN = 0
+37380  K = FNUSER(MID$(A$, 4, I - 4)): A$ = MID$(A$, J + 1)
+37390  IF FNMARKS(A$, 0) = 0 THEN = 0
+37400  IF K = 0 THEN = 1
+37410  FOR I = 1 TO FMAX: SN%(K, I) = 0: NEXT I
+37420 = FNMARKS(A$, K)
 
-37700 REM ## The rest of a block after a digest: the end, and the bits with the key's
-37710 DEF PROCPADDING
-37720  LOCAL K
-37730  SW%(8) = 0x80000000: SW%(15) = 768
-37740  FOR K = 9 TO 14: SW%(K) = 0: NEXT K
-37750 ENDPROC
+37500 REM ## Whether A$ is marks F:M,F:M, which go to user K if that is not 0
+37510 DEF FNMARKS(A$, K)
+37520  LOCAL E, F, M, P, Q
+37530  P = 1
+37540  DO WHILE P <= LEN(A$)
+37550   E = INSTR(A$, ",", P): IF E = 0 THEN E = LEN(A$) + 1
+37560   Q = INSTR(A$, ":", P): IF Q = 0 OR Q > E THEN = 0
+37570   F = FNWHOLE(MID$(A$, P, Q - P)): M = FNWHOLE(MID$(A$, Q + 1, E - Q - 1))
+37580   IF F < 1 OR F > FMAX OR M < 0 OR M > NMAX THEN = 0
+37590   IF K > 0 THEN SN%(K, F) = M + 1
+37600   P = E + 1
+37610  LOOP
+37620 = 1
 
-37800 REM ## The word of 8 hex digits
-37810 DEF FNWORD(A$)
-37820  LOCAL X
-37830  X = VAL("0x" + A$)
-37840  IF X >= 2 ^ 31 THEN X = X - 2 ^ 32
-37850 = X
+37700 REM ## The marks of the call on channel N, at its end, if it moved one. A
+37710 REM failure is a line of the log, and stops no one.
+37720 DEF PROCPUTSEEN(N)
+37730  LOCAL A$, F
+37740  IF SC(N) = 0 OR UR(N) = 0 THEN ENDPROC
+37750  SC(N) = 0
+37760  IF SOK = 0 THEN ENDPROC
+37770  FOR F = 1 TO FMAX
+37780   IF SN%(UR(N), F) > 0 THEN A$ += "," + STR$(F) + ":" + STR$(SN%(UR(N), F) - 1)
+37790  NEXT F
+37800  FAIL = 0
+37810  APPEND#1, SEEN$
+37820  IF FAIL = 0 AND STORN THEN PRINT#1
+37830  IF FAIL = 0 THEN PRINT#1, "@1|"; UN$(UR(N)); "|"; TIME$; "|"; MID$(A$, 2): STORN = 0
+37840  DCLOSE#1
+37850  IF FAIL THEN STORN = 1: PROCNOTE(SEEN$ + " cannot be written")
+37860 ENDPROC
 
-37900 REM ## SHA-256's constants. COMPILE came with V3.4: without it the same lines
-37910 REM run, at about a tenth of the speed, and COMPILE is a Syntax error, 11.
-37920 DEF PROCSTARTHASH
-37930  LOCAL A$, K
-37940  RESTORE 38590
-37950  FOR K = 0 TO 7: READ A$: SI%(K) = FNWORD(A$): NEXT K
-37960  FOR K = 0 TO 63: READ A$: SK%(K) = FNWORD(A$): NEXT K
-37970  QUIET = 1: FAIL = 0
-37980  COMPILE FNSHA
-37990  QUIET = 0
-38000  IF FAIL THEN IF ER <> 11 THEN PROCNOTE("The hash is slow: " + ERR$(ER))
-38010  FAIL = 0: EC = 0
-38020 ENDPROC
+38000 REM ### The error handler. It never touches the card, as an error in it
+38010 REM stops the program. A failure of the card or the network has a DS$.
+38020 FAIL = 1
+38030 IF ER = 4 OR ER = 5 OR ER = 112 OR ER = 113 THEN E$ = DS$ ELSE E$ = ERR$(ER)
+38040 IF QUIET = 0 THEN PROCNOTE(E$ + " in " + STR$(EL))
+38050 REM RUN drops the caller, and reads the card again
+38060 IF TI - ET > ETIME THEN ET = TI: EC = 0
+38070 EC += 1
+38080 IF EC > EMAX THEN PROCNOTE("Too many errors, the server starts again"): RUN
+38090 RESUME NEXT
 
-38100 REM ## SHA-256 of the block SW%(0) to SW%(15), from the state SH% to the next.
-38110 REM With XM% = 1 it is an iteration of row XN%: it takes KU% with the inner
-38120 REM key, then that digest with the outer one, which is the new KU%, and
-38130 REM adds it to KT%. It calls nothing and has no LOCAL, for COMPILE.
-38140 REM SHA-256 adds modulo 2^32, which BASIC does not: a sum too large for a
-38150 REM word is an error in a variable with %. So XQ has the whole sum, and less
-38160 REM the nearest multiple of 2^32, 4294967296, it is a word with its sign.
-38170 DEF FNSHA(XN%, XM%)
-38180  XP% = XM%
-38190  IF XM% = 1 THEN
-38200   FOR XI% = 0 TO 7: SW%(XI%) = KU%(XN%, XI%): SH%(XI%) = KI%(XN%, XI%): NEXT XI%
-38210  ENDIF
-38220  DO
-38230   FOR XI% = 16 TO 63
-38240    XA% = SW%(XI% - 15): XE% = SW%(XI% - 2)
-38250    XS% = (XA% >> 7 OR XA% << 25) XOR (XA% >> 18 OR XA% << 14) XOR XA% >> 3
-38260    XT% = (XE% >> 17 OR XE% << 15) XOR (XE% >> 19 OR XE% << 13) XOR XE% >> 10
-38270    XQ = SW%(XI% - 16) + XS% + SW%(XI% - 7) + XT%
-38280    SW%(XI%) = XQ - INT(XQ / 4294967296 + 0.5) * 4294967296
-38290   NEXT XI%
-38300   XA% = SH%(0): XB% = SH%(1): XC% = SH%(2): XD% = SH%(3)
-38310   XE% = SH%(4): XF% = SH%(5): XG% = SH%(6): XH% = SH%(7)
-38320   FOR XI% = 0 TO 63
-38330    XS% = (XE% >> 6 OR XE% << 26) XOR (XE% >> 11 OR XE% << 21) XOR (XE% >> 25 OR XE% << 7)
-38340    XQ = XH% + XS% + (XG% XOR XE% AND (XF% XOR XG%)) + SK%(XI%) + SW%(XI%)
-38350    XS% = (XA% >> 2 OR XA% << 30) XOR (XA% >> 13 OR XA% << 19) XOR (XA% >> 22 OR XA% << 10)
-38360    XR = XQ + XS% + (XA% AND XB% OR XC% AND (XA% OR XB%))
-38370    XQ = XQ + XD%
-38380    XH% = XG%: XG% = XF%: XF% = XE%: XE% = XQ - INT(XQ / 4294967296 + 0.5) * 4294967296
-38390    XD% = XC%: XC% = XB%: XB% = XA%: XA% = XR - INT(XR / 4294967296 + 0.5) * 4294967296
-38400   NEXT XI%
-38410   XQ = SH%(0) + XA%: SH%(0) = XQ - INT(XQ / 4294967296 + 0.5) * 4294967296
-38420   XQ = SH%(1) + XB%: SH%(1) = XQ - INT(XQ / 4294967296 + 0.5) * 4294967296
-38430   XQ = SH%(2) + XC%: SH%(2) = XQ - INT(XQ / 4294967296 + 0.5) * 4294967296
-38440   XQ = SH%(3) + XD%: SH%(3) = XQ - INT(XQ / 4294967296 + 0.5) * 4294967296
-38450   XQ = SH%(4) + XE%: SH%(4) = XQ - INT(XQ / 4294967296 + 0.5) * 4294967296
-38460   XQ = SH%(5) + XF%: SH%(5) = XQ - INT(XQ / 4294967296 + 0.5) * 4294967296
-38470   XQ = SH%(6) + XG%: SH%(6) = XQ - INT(XQ / 4294967296 + 0.5) * 4294967296
-38480   XQ = SH%(7) + XH%: SH%(7) = XQ - INT(XQ / 4294967296 + 0.5) * 4294967296
-38490   IF XP% = 0 THEN EXIT
-38500   REM The inner digest: its block again with the outer key
-38510   XP% = 0
-38520   FOR XI% = 0 TO 7: SW%(XI%) = SH%(XI%): SH%(XI%) = KO%(XN%, XI%): NEXT XI%
-38530  LOOP
-38540  IF XM% = 1 THEN
-38550   FOR XI% = 0 TO 7: KU%(XN%, XI%) = SH%(XI%): KT%(XN%, XI%) = KT%(XN%, XI%) XOR SH%(XI%): NEXT XI%
-38560  ENDIF
-38570 = 0
-38580 REM The first state, and the constants of the 64 rounds
-38590 DATA 6A09E667, BB67AE85, 3C6EF372, A54FF53A, 510E527F, 9B05688C, 1F83D9AB, 5BE0CD19
-38600 DATA 428A2F98, 71374491, B5C0FBCF, E9B5DBA5, 3956C25B, 59F111F1, 923F82A4, AB1C5ED5
-38610 DATA D807AA98, 12835B01, 243185BE, 550C7DC3, 72BE5D74, 80DEB1FE, 9BDC06A7, C19BF174
-38620 DATA E49B69C1, EFBE4786, 0FC19DC6, 240CA1CC, 2DE92C6F, 4A7484AA, 5CB0A9DC, 76F988DA
-38630 DATA 983E5152, A831C66D, B00327C8, BF597FC7, C6E00BF3, D5A79147, 06CA6351, 14292967
-38640 DATA 27B70A85, 2E1B2138, 4D2C6DFC, 53380D13, 650A7354, 766A0ABB, 81C2C92E, 92722C85
-38650 DATA A2BFE8A1, A81A664B, C24B8B70, C76C51A3, D192E819, D6990624, F40E3585, 106AA070
-38660 DATA 19A4C116, 1E376C08, 2748774C, 34B0BCB5, 391C0CB3, 4ED8AA4A, 5B9CCA4F, 682E6FF3
-38670 DATA 748F82EE, 78A5636F, 84C87814, 8CC70208, 90BEFFFA, A4506CEB, BEF9A3F7, C67178F2
+39000 REM ### The hash of a password: PBKDF2 with HMAC-SHA-256, of 32 bytes. Row N
+39010 REM is a channel, or 0 for the sysop. PROCHASH starts it, with the password
+39020 REM P$ of up to 64 characters, the salt S$ of 32 hex digits, and I
+39030 REM iterations, and PROCSLICE goes on until KN(N) is 0. FNDIGEST$ is it.
+39040 DEF PROCHASH(N, P$, S$, I)
+39050  LOCAL J, K
+39060  PROCPAD(P$, 0x36363636)
+39070  FOR K = 0 TO 7: KI%(N, K) = SH%(K): NEXT K
+39080  PROCPAD(P$, 0x5C5C5C5C)
+39090  FOR K = 0 TO 7: KO%(N, K) = SH%(K): NEXT K
+39100  REM The first iteration: the salt and the number 1, with the inner key
+39110  FOR K = 0 TO 15: SW%(K) = 0: NEXT K
+39120  FOR K = 0 TO 3: SW%(K) = FNWORD(MID$(S$, 8 * K + 1, 8)): NEXT K
+39130  SW%(4) = 1: SW%(5) = 0x80000000: SW%(15) = 672
+39140  FOR K = 0 TO 7: SH%(K) = KI%(N, K): NEXT K
+39150  J = FNSHA(N, 0)
+39160  REM and its digest, with the outer key
+39170  FOR K = 0 TO 7: SW%(K) = SH%(K): SH%(K) = KO%(N, K): NEXT K
+39180  PROCPADDING
+39190  J = FNSHA(N, 0)
+39200  FOR K = 0 TO 7: KU%(N, K) = SH%(K): KT%(N, K) = SH%(K): NEXT K
+39210  KN(N) = I - 1
+39220 ENDPROC
+
+39300 REM ## Iterations for up to about 10 ms, and one at least
+39310 DEF PROCSLICE(N)
+39320  LOCAL J, T
+39330  T = TI: PROCPADDING
+39340  DO WHILE KN(N) > 0 AND TI - T < 8000
+39350   J = FNSHA(N, 1): KN(N) -= 1
+39360  LOOP
+39370 ENDPROC
+
+39400 REM ##
+39410 DEF FNDIGEST$(N)
+39420  LOCAL A$, K
+39430  FOR K = 0 TO 7: A$ += HEX$(KT%(N, K)): NEXT K
+39440 = A$
+
+39500 REM ## The state after the password's block, each byte of it XOR X's
+39510 DEF PROCPAD(P$, X)
+39520  LOCAL J, K
+39530  P$ += STRING$(64 - LEN(P$), CHR$(0))
+39540  FOR K = 0 TO 15
+39550   J = 4 * K + 1
+39560   SW%(K) = X XOR (ASC(MID$(P$, J, 1)) << 24 OR ASC(MID$(P$, J + 1, 1)) << 16 OR ASC(MID$(P$, J + 2, 1)) << 8 OR ASC(MID$(P$, J + 3, 1)))
+39570  NEXT K
+39580  FOR K = 0 TO 7: SH%(K) = SI%(K): NEXT K
+39590  J = FNSHA(0, 0)
+39600 ENDPROC
+
+39700 REM ## The rest of a block after a digest: the end, and the bits with the key's
+39710 DEF PROCPADDING
+39720  LOCAL K
+39730  SW%(8) = 0x80000000: SW%(15) = 768
+39740  FOR K = 9 TO 14: SW%(K) = 0: NEXT K
+39750 ENDPROC
+
+39800 REM ## The word of 8 hex digits
+39810 DEF FNWORD(A$)
+39820  LOCAL X
+39830  X = VAL("0x" + A$)
+39840  IF X >= 2 ^ 31 THEN X -= 2 ^ 32
+39850 = X
+
+39900 REM ## SHA-256's constants, and its function compiled. A NiceMon before V3.4
+39910 REM has no COMPILE, which is a Syntax error, 11, there.
+39920 DEF PROCSTARTHASH
+39930  LOCAL A$, K
+39940  RESTORE 40510
+39950  FOR K = 0 TO 7: READ A$: SI%(K) = FNWORD(A$): NEXT K
+39960  FOR K = 0 TO 63: READ A$: SK%(K) = FNWORD(A$): NEXT K
+39970  QUIET = 1: FAIL = 0
+39980  COMPILE FNSHA
+39990  QUIET = 0
+40000  IF FAIL AND ER = 11 THEN PRINT "The BBS needs NiceMon V3.4 or later": END
+40010  IF FAIL THEN PROCNOTE("The hash is slow: " + ERR$(ER))
+40020  FAIL = 0: EC = 0
+40030 ENDPROC
+
+40100 REM ## SHA-256 of the block SW%(0) to SW%(15), from the state SH% to the next.
+40110 REM With XM% = 1 it is an iteration of row XN%: it takes KU% with the inner
+40120 REM key, then that digest with the outer one, which is the new KU%, and
+40130 REM adds it to KT%. It calls nothing and has no LOCAL, for COMPILE, and all
+40140 REM its variables have %, so that its code computes with the processor.
+40150 DEF FNSHA(XN%, XM%)
+40160  XP% = XM%
+40170  IF XM% = 1 THEN
+40180   FOR XI% = 0 TO 7: SW%(XI%) = KU%(XN%, XI%): SH%(XI%) = KI%(XN%, XI%): NEXT XI%
+40190  ENDIF
+40200  DO
+40210   FOR XI% = 16 TO 63
+40220    XA% = SW%(XI% - 15): XE% = SW%(XI% - 2)
+40230    XS% = ROR(XA%, 7) XOR ROR(XA%, 18) XOR XA% >> 3
+40240    XT% = ROR(XE%, 17) XOR ROR(XE%, 19) XOR XE% >> 10
+40250    SW%(XI%) = WADD(WADD(SW%(XI% - 16), XS%), WADD(SW%(XI% - 7), XT%))
+40260   NEXT XI%
+40270   XA% = SH%(0): XB% = SH%(1): XC% = SH%(2): XD% = SH%(3)
+40280   XE% = SH%(4): XF% = SH%(5): XG% = SH%(6): XH% = SH%(7)
+40290   FOR XI% = 0 TO 63
+40300    XS% = ROR(XE%, 6) XOR ROR(XE%, 11) XOR ROR(XE%, 25)
+40310    XT% = WADD(WADD(XH%, XS%), WADD(XG% XOR XE% AND (XF% XOR XG%), WADD(SK%(XI%), SW%(XI%))))
+40320    XS% = ROR(XA%, 2) XOR ROR(XA%, 13) XOR ROR(XA%, 22)
+40330    XS% = WADD(XS%, XA% AND XB% OR XC% AND (XA% OR XB%))
+40340    XH% = XG%: XG% = XF%: XF% = XE%: XE% = WADD(XD%, XT%)
+40350    XD% = XC%: XC% = XB%: XB% = XA%: XA% = WADD(XT%, XS%)
+40360   NEXT XI%
+40370   SH%(0) = WADD(SH%(0), XA%): SH%(1) = WADD(SH%(1), XB%)
+40380   SH%(2) = WADD(SH%(2), XC%): SH%(3) = WADD(SH%(3), XD%)
+40390   SH%(4) = WADD(SH%(4), XE%): SH%(5) = WADD(SH%(5), XF%)
+40400   SH%(6) = WADD(SH%(6), XG%): SH%(7) = WADD(SH%(7), XH%)
+40410   IF XP% = 0 THEN EXIT
+40420   REM The inner digest: its block again with the outer key
+40430   XP% = 0
+40440   FOR XI% = 0 TO 7: SW%(XI%) = SH%(XI%): SH%(XI%) = KO%(XN%, XI%): NEXT XI%
+40450  LOOP
+40460  IF XM% = 1 THEN
+40470   FOR XI% = 0 TO 7: KU%(XN%, XI%) = SH%(XI%): KT%(XN%, XI%) = KT%(XN%, XI%) XOR SH%(XI%): NEXT XI%
+40480  ENDIF
+40490 = 0
+40500 REM The first state, and the constants of the 64 rounds
+40510 DATA 6A09E667, BB67AE85, 3C6EF372, A54FF53A, 510E527F, 9B05688C, 1F83D9AB, 5BE0CD19
+40520 DATA 428A2F98, 71374491, B5C0FBCF, E9B5DBA5, 3956C25B, 59F111F1, 923F82A4, AB1C5ED5
+40530 DATA D807AA98, 12835B01, 243185BE, 550C7DC3, 72BE5D74, 80DEB1FE, 9BDC06A7, C19BF174
+40540 DATA E49B69C1, EFBE4786, 0FC19DC6, 240CA1CC, 2DE92C6F, 4A7484AA, 5CB0A9DC, 76F988DA
+40550 DATA 983E5152, A831C66D, B00327C8, BF597FC7, C6E00BF3, D5A79147, 06CA6351, 14292967
+40560 DATA 27B70A85, 2E1B2138, 4D2C6DFC, 53380D13, 650A7354, 766A0ABB, 81C2C92E, 92722C85
+40570 DATA A2BFE8A1, A81A664B, C24B8B70, C76C51A3, D192E819, D6990624, F40E3585, 106AA070
+40580 DATA 19A4C116, 1E376C08, 2748774C, 34B0BCB5, 391C0CB3, 4ED8AA4A, 5B9CCA4F, 682E6FF3
+40590 DATA 748F82EE, 78A5636F, 84C87814, 8CC70208, 90BEFFFA, A4506CEB, BEF9A3F7, C67178F2

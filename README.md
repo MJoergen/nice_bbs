@@ -12,9 +12,8 @@ passwords in the clear.
 
 ## Set it up
 
-You need a MEGA65 R6 with NiceMon V3.3.1 or later, an SD card, and a network
-cable. NiceMon V3.4, which is not released yet, makes a login much faster: about 1.3
-seconds in place of about 7.
+You need a MEGA65 R6 with NiceMon V3.4 or later, an SD card, and a network cable. An
+older NiceMon stops the BBS at its start, with a line that says so.
 
 1. Copy `src/bbs.bas` to the card as `NICE/BBS/BBS.BAS`. With a checkout of
    NiceMonMEGA65 beside this one, the network can do it: type `DIR` on the board,
@@ -131,11 +130,11 @@ its line after a `LOAD`:
 | 10120 | `PORT`, the port |
 | 10170 | `NCH`, the callers at once, 1 to 3 |
 | 10220 | `SCRN`, 1 for the sysop's screen, or 0 for a log that scrolls, where `Q` is the only key |
-| 10290 | `USER$`, the users' file, `UMAX`, the most users, and `SEEN$`, the file of what they have seen |
-| 10300 | `WALL$`, the wall's file, `NMAX`, the highest number of a message in a forum, `BMAX`, the most lines of a message, `FORUM$`, the forums' list, `FMAX`, the most forums, and `FPRE$`, what the other forums' files start with |
-| 10310 | `LOGF$`, the log file, or `""` for none |
-| 10340 | `ITER`, the work in a password's hash, where a login takes longer with more. A change counts for new passwords only. `PWAIT`, the microseconds after a wrong password, `AMAX`, the characters of a name, and `LISTN`, the messages that `L` lists |
-| 10360 | `IDLE`, the minutes without input before a caller is logged off |
+| 10300 | `USER$`, the users' file, `UMAX`, the most users, and `SEEN$`, the file of what they have seen |
+| 10310 | `WALL$`, the wall's file, `NMAX`, the highest number of a message in a forum, `BMAX`, the most lines of a message, `FORUM$`, the forums' list, `FMAX`, the most forums, and `FPRE$`, what the other forums' files start with |
+| 10320 | `LOGF$`, the log file, or `""` for none |
+| 10350 | `ITER`, the work in a password's hash, where a login takes longer with more. A change counts for new passwords only. `PWAIT`, the microseconds after a wrong password, `AMAX`, the characters of a name, and `LISTN`, the messages that `L` lists |
+| 10370 | `IDLE`, the minutes without input before a caller is logged off |
 
 To keep a change, edit the file on the card.
 

@@ -6,9 +6,10 @@ is a new line behind the one that starts with the text, where up to 9 lines
 fit, and in REPLACE it takes the place of that one. So no test has a line
 number, and "make renumber" changes none of them.
 
-Usage: tools/places.py README.md
+Usage: tools/places.py README.md PLAN.md
 
-This writes the line numbers of the README's settings as the program has them.
+This writes the line numbers of the README's settings as the program has them,
+and the lines of each layer in the table of PLAN.md.
 """
 
 import os
@@ -36,7 +37,6 @@ REPLACE = {
     "SEEN": 'F$ = DIR$("", SEEN$)',             # the look for the marks
     "FORUMS": 'IF FAIL = 0 AND F$ <> "" THEN DOPEN#1, FORUM$',
     "ADDRESS": "A = PEEK(0xFFFFFFB0)",          # the board's address
-    "RANDOM": "X = PEEK(0xFFFFFF52)",           # its random word
     "COMPILE": "COMPILE FNSHA",
 }
 
@@ -87,13 +87,30 @@ def readme(text: str) -> str:
     return re.sub(r"^    (\d+) ([A-Z]+\$?) = ", number, text, flags=re.M)
 
 
+def layers(text: str) -> str:
+    """The plan with the first and the last line of each layer, in the rows of
+    the table of its section Layers, "| FIRST–LAST |". A layer starts at the
+    first line of the program, and at each REM ###."""
+    lines = program()
+    starts = [k for k, (_, line) in enumerate(lines) if k == 0 or line.startswith("REM ### ")]
+    ranges = iter(f"{lines[k][0]}–{lines[end - 1][0]}" for k, end in zip(starts, starts[1:] + [len(lines)]))
+    head, rest = text.split("\n### Layers\n", 1)
+    section, tail = re.split(r"(?=^#)", rest, maxsplit=1, flags=re.M)
+    rows = re.findall(r"^\| \d+–\d+ \|", section, flags=re.M)
+    if len(rows) != len(starts):
+        raise ValueError(f"the table of layers has {len(rows)} rows, and {SOURCE} {len(starts)} layers")
+    section = re.sub(r"^\| \d+–\d+ \|", lambda _: f"| {next(ranges)} |", section, flags=re.M)
+    return head + "\n### Layers\n" + section + tail
+
+
 def main() -> None:
-    if len(sys.argv) != 2:
+    if len(sys.argv) != 3:
         sys.exit(__doc__)
-    with open(sys.argv[1], encoding="utf-8") as f:
-        text = readme(f.read())
-    with open(sys.argv[1], "w", encoding="utf-8") as f:
-        f.write(text)
+    for path, write in zip(sys.argv[1:], (readme, layers)):
+        with open(path, encoding="utf-8") as f:
+            text = write(f.read())
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
 
 
 if __name__ == "__main__":

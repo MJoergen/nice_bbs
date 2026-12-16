@@ -30,12 +30,11 @@ The issue was written before BASIC had TCP. Since then:
 | NiceMon | What the BBS uses |
 |---|---|
 | V3.3.1 | What V0.1 to V0.5 need. `RUN "/BBS/BBS"` enters the folder `NICE/BBS`, so the program finds its data files beside it. |
-| V3.4 | [#211](https://github.com/MJoergen/NiceMonMEGA65/issues/211): a random word at `0xFFFFFF52`, for the passwords' salts, and TCP sequence numbers that cannot be guessed. Needed before the Internet. `COMPILE`, which makes the hash of V0.4 about 12 times as fast. |
+| V3.4 | What the BBS needs after V0.5. [#211](https://github.com/MJoergen/NiceMonMEGA65/issues/211): a random word at `0xFFFFFF52`, for the passwords' salts, and TCP sequence numbers that cannot be guessed, which the Internet needs. `COMPILE`, `WADD`, and `ROR`, which make the hash of V0.4 about 12 times as fast, and more with the last two. `SCROLL`, for the rows of the log on the sysop's screen. |
 | V3.5 | Not planned yet, so nothing depends on it. |
 
-What depends on the version sits in one procedure each, such as `PROCSALT`,
-which falls back to `RND` where the random word reads 0, so a migration
-changes one place.
+A NiceMon before V3.4 stops the server at its start, with a line that says
+so: `COMPILE` is a `Syntax error` there.
 
 Candidates for issues in NiceMonMEGA65, filed only when a stage proves the
 need: rename a file, tell a file's read position, a hash function, and more
@@ -49,13 +48,13 @@ than 4 connections.
     tests/              tests in Python, which run it in niceemu
     tools/bridge.py     a TCP port of the PC, passed on to the BBS in niceemu
     tools/format.py     writes the server as BASIC's LIST shows it, and renumbers it
-    tools/places.py     finds lines of the server by name, for the tests
+    tools/places.py     finds lines of the server by name, for the tests, and
+                        writes the lines of the settings and of the layers
     tools/board.py      the server on the board, for its tests
     Makefile            test, format, renumber, play, card, load, put, board-test
 
 `NICEMON`, `../NiceMonMEGA65` by default, is a checkout of NiceMonMEGA65 with its
-submodule, as for nice_chess. It is of V3.3.1 or later, and of V3.4 for `make format` and
-`make renumber`. From it come:
+submodule, as for nice_chess, of V3.4 or later. From it come:
 
 - `nice_cpu/emulator/zig-out/bin/niceemu`, and `build/rom_test.bin`, the ROM
   of the tests.
@@ -78,31 +77,30 @@ A session's data is in arrays indexed by its channel from V0.1 on, with
 
 ### Layers
 
-Each layer starts with a `REM ###` in `src/bbs.bas`, and calls only those below it in this
-table, or its own:
+Each layer starts with a `REM ###` in `src/bbs.bas`, but the first, and calls only those
+below it in this table, or its own. `make renumber` writes their lines here:
 
-| Layer |
-|---|
-| The settings (port, limits), `DIM`, the start, and the main loop |
-| The sysop's lists of users and of forums |
-| The sysop's keys and screen |
-| Connections: listen, accept, close, timeouts |
-| The states of a session: name, menu, list, read, compose, register, and password |
-| The terminal: the telnet filter, the line editor, `PROCSEND` |
-| The store: the only code that touches the card, of the forum in `FM`, and the forums' list |
-| The log, and its file |
-| The users' store, which touches the card too, and calls the hash |
-| The error handler |
-| The hash, which calls nothing |
+| Lines | Layer |
+|---|---|
+| 10000–11580 | The settings (port, limits), `DIM`, the start, and the main loop |
+| 12000–14280 | The sysop's lists of users and of forums |
+| 15000–18750 | The sysop's keys and screen |
+| 19000–20360 | Connections: listen, accept, close, timeouts |
+| 21000–27510 | The states of a session: name, menu, list, read, compose, register, and password |
+| 28000–29410 | The terminal: the telnet filter, the line editor, `PROCSEND` |
+| 30000–33130 | The store: the only code that touches the card, of the forum in `FM`, and the forums' list |
+| 34000–34740 | The log, and its file |
+| 35000–37860 | The users' store, which touches the card too, and calls the hash |
+| 38000–38090 | The error handler |
+| 39000–40590 | The hash, which calls nothing |
 
 **The line numbers** have 5 digits, from 10000 in steps of 10. A layer starts at a multiple
 of 1000, with `REM ###`, and a section, mostly a procedure or a function with the remark
 above it, at a multiple of 100, with `REM ##`. A short helper may share its section. New
 lines go between the others, and `make renumber` then numbers all of them afresh: BASIC's
-`RENUMBER` does it, and knows the marks since NiceMon V3.4. The server itself runs on
-V3.3.1, where they are remarks. The file is as `LIST` shows it after `LISTO 7`, with an
-empty line before each section, which a `LOAD` passes over. No test has a line number:
-`tools/places.py` finds its places.
+`RENUMBER` does it, and knows the marks since NiceMon V3.4. The file is as `LIST` shows it
+after `LISTO 7`, with an empty line before each section, which a `LOAD` passes over. No test
+has a line number: `tools/places.py` finds its places.
 
 ### The life of a channel
 
@@ -488,14 +486,16 @@ The rules:
   of iterations is the setting `ITER`, and each user's record has its own, so it can be
   raised later. It is 300, for a login that takes about 1.3 seconds on the R6, or 7 with no
   `COMPILE`.
-- **`COMPILE`** is used where BASIC has it. Without it the same lines run, only slower, so
-  V3.3.1 still does. A compiled function can have no `LOCAL`, so its variables have names
-  that nothing else uses.
+- **`COMPILE`** turns the function of SHA-256 into machine code. Where it cannot, the same
+  lines run, only slower, and the log tells so. A compiled function can have no `LOCAL`, so
+  its variables have names that nothing else uses. Since V3.4 is out, they all have `%`, and
+  the sums are `WADD` and the rotations `ROR`, so the code computes with the processor and
+  not the FPU.
 - **The hash is made in slices** of about 10 ms, one in each visit to the channel, so the
   others are served meanwhile. The session takes no input until it is done, and a lost
   connection ends it.
-- **The salt** is 16 bytes of the random word at `0xFFFFFF52`. Where that reads 0, as on
-  V3.3.1, `PROCSALT` falls back to `RND`.
+- **The salt** is 16 bytes of the random word at `0xFFFFFF52`, which V3.4 has. Until it was
+  out, the salt fell back to `RND` where the word reads 0, as on V3.3.1.
 - **Log in**: the name, then the password, or an empty line to go back to the name. After a
   wrong one the next question comes 3 seconds later, and the third one in a call ends it.
   The next login that works tells how many were wrong since the last one, counted since the
@@ -855,8 +855,8 @@ The cases of V0.4, where a low `ITER` keeps the tests fast:
 - The known values of SHA-256 and HMAC, and PBKDF2 of random passwords with `hashlib`, also
   with Danish letters, and of 8 and 64 characters
 - The same hash compiled, as lines, and in slices with two other callers' between them
-- Two users with the same password, whose salts and hashes differ, and a salt where the
-  random word reads 0
+- Two users with the same password, whose salts and hashes differ, and a NiceMon with no
+  `COMPILE`, where the server does not start
 - Register, log in again, also after a restart, and with capitals changed in the password
 - A question answered `N`, two passwords that differ, one of 7 and one of 65 characters, `/A`
 - Three wrong passwords, the wait between them, and the count at the next login
@@ -955,7 +955,6 @@ The cases of V0.5:
   | The start of a hash | 20 | 60 |
   | A slice | 15 | 25 |
   | An iteration | 3.9 | 22 |
-- **COMPILE is not released** (V0.4). Its rules may change before V3.4, so the tests run the
-  hash both ways.
+- **COMPILE is new** (V0.4). The tests run the hash both ways, compiled and as lines.
 - **The time of UTF-8** (V0.1): `PROCSEND` visits each character in BASIC. A page
   of 20 lines of 78 takes 56 ms on the R6, and 93 ms when all are Danish letters.
