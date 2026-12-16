@@ -379,8 +379,9 @@ class TestBbs(Server):
         self.check(s, b"still here\r\n", b"still here\r\n")
 
     def test_ctrl_c_stops(self) -> None:
-        """Whether BASIC takes it as its break, or the GET of the main loop."""
-        self.start(KEYS + "\x03", ready=r"^(The server is stopped|Break in \d+\n.*)\nREADY\.$")
+        """Whether BASIC takes it as its break, or the GET of the main loop. A
+        break before the program's first statement has no line."""
+        self.start(KEYS + "\x03", ready=r"^(The server is stopped|Break( in \d+\n.*)?)\nREADY\.$")
 
     def test_q_stops(self) -> None:
         self.start(KEYS + "q", ready=r"^The server is stopped\nREADY\.$")
