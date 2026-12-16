@@ -204,6 +204,16 @@ class TestInternet(test_bbs.TestInternet):
         delete_files()
 
 
+class TestHostile(test_bbs.TestHostile):
+    test_flood = None                   # type: ignore[assignment]
+    test_flood_held = None              # type: ignore[assignment]
+    test_half_open = None               # type: ignore[assignment]
+    boot = TestBbs.boot                 # type: ignore[assignment]
+
+    def setUp(self) -> None:
+        delete_files()
+
+
 class TestStore(test_bbs.TestStore):
     WALL = TEST
     test_card_full = None               # type: ignore[assignment]

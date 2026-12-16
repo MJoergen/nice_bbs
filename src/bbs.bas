@@ -7,40 +7,41 @@
 10120 PORT = 2323
 10130 REM A line of the banner, or "" for none, which a board on the LAN may have
 10140 WARN$ = "Telnet sends your password in the clear: use one that you have nowhere else."
-10150 REM The microseconds that a closing channel gets before it is reset
-10160 TCLOSE = 5000000
-10170 REM The callers at once, 1 to 3, each on a channel of its own, by which
-10180 REM the arrays of the sessions are indexed
-10190 NCH = 3
-10200 REM The characters of a line of input, whose rest is dropped
-10210 LMAX = 78
-10220 NL$ = CHR$(13) + CHR$(10)
-10230 REM The sysop's screen: 1 shows it, and 0 prints the log instead
-10240 SCRN = 1
-10250 REM The messages that the screen has rows for
-10260 MROWS = 6
-10270 REM The wall's file, the highest number of a message in a forum, and the
-10280 REM most lines of a body. The forums' list, the most of them, 8 at most, and
-10290 REM what their files start with: forum 2 is in F02.MSG, and forum 1 is the
-10300 REM wall. The users' file, the most users, the file of the messages that they
-10310 REM have seen, and the log file, or "" for none.
-10320 USER$ = "USERS.TXT": UMAX = 100: SEEN$ = "SEEN.TXT"
-10330 WALL$ = "WALL.MSG": NMAX = 1000: BMAX = 20: FORUM$ = "FORUMS.TXT": FMAX = 8: FPRE$ = "F"
-10340 LOGF$ = "BBS.LOG"
-10350 REM The iterations of a password's hash, the microseconds after a wrong
-10360 REM one, the characters of a name, and the messages that L lists
-10370 ITER = 1000: PWAIT = 3000000: AMAX = 16: LISTN = 20
-10380 REM The limits of an address: the rows of the table of addresses, its
-10390 REM sessions at once, and its connections in a minute. The seconds that a
-10400 REM caller has to log in.
-10410 TMAX = 32: ASES = 2: ACON = 6: LOGIN = 60
-10420 REM The wrong passwords of an address in an hour, its registrations in a
-10430 REM day, those of the board in a day, the posts of a user in an hour, and
-10440 REM the names that no one can register, each between two |
-10450 AWRONG = 10: AREG = 2: DREG = 10: UPOST = 10
-10460 NOREG$ = "|SYSOP|ROOT|ADMIN|GUEST|"
-10470 REM The minutes without input after which a caller is logged off
-10480 IDLE = 5
+10150 REM The microseconds that a closing channel gets before it is reset, and
+10160 REM one of a caller who got no session. Those that a handshake gets.
+10170 TCLOSE = 5000000: RCLOSE = 1000000: SYNWAIT = 3000000
+10180 REM The callers at once, 1 to 3, each on a channel of its own, by which
+10190 REM the arrays of the sessions are indexed
+10200 NCH = 3
+10210 REM The characters of a line of input, whose rest is dropped
+10220 LMAX = 78
+10230 NL$ = CHR$(13) + CHR$(10)
+10240 REM The sysop's screen: 1 shows it, and 0 prints the log instead
+10250 SCRN = 1
+10260 REM The messages that the screen has rows for
+10270 MROWS = 6
+10280 REM The wall's file, the highest number of a message in a forum, and the
+10290 REM most lines of a body. The forums' list, the most of them, 8 at most, and
+10300 REM what their files start with: forum 2 is in F02.MSG, and forum 1 is the
+10310 REM wall. The users' file, the most users, the file of the messages that they
+10320 REM have seen, and the log file, or "" for none.
+10330 USER$ = "USERS.TXT": UMAX = 100: SEEN$ = "SEEN.TXT"
+10340 WALL$ = "WALL.MSG": NMAX = 1000: BMAX = 20: FORUM$ = "FORUMS.TXT": FMAX = 8: FPRE$ = "F"
+10350 LOGF$ = "BBS.LOG"
+10360 REM The iterations of a password's hash, the microseconds after a wrong
+10370 REM one, the characters of a name, and the messages that L lists
+10380 ITER = 1000: PWAIT = 3000000: AMAX = 16: LISTN = 20
+10390 REM The limits of an address: the rows of the table of addresses, its
+10400 REM sessions at once, and its connections in a minute. The seconds that a
+10410 REM caller has to log in.
+10420 TMAX = 32: ASES = 2: ACON = 6: LOGIN = 60
+10430 REM The wrong passwords of an address in an hour, its registrations in a
+10440 REM day, those of the board in a day, the posts of a user in an hour, and
+10450 REM the names that no one can register, each between two |
+10460 AWRONG = 10: AREG = 2: DREG = 10: UPOST = 10
+10470 NOREG$ = "|SYSOP|ROOT|ADMIN|GUEST|"
+10480 REM The minutes without input after which a caller is logged off
+10490 IDLE = 5
 
 10500 REM ## UP: 1 while the channel has a caller. AD$: the caller's address.
 10510 REM TC: when the close began. TL: when the last input came. TB: when
@@ -48,98 +49,100 @@
 10530 REM SI$: when the caller came, or gave a name. LA$: the last command.
 10540 REM TE: when the session ended, whose queue is still sent.
 10550 REM NF: the channel that tells a caller that the board is full
-10560 NF = NCH + 1
-10570 DIM UP(NCH), AD$(NF), TC(NF), TL(NCH), TB(NCH)
-10580 DIM SI$(NCH), LA$(NCH)
-10590 DIM TE(NCH)
+10560 REM RF: 1 for a channel without a session, a refused one or NF. HS: when
+10570 REM its handshake began, or 0.
+10580 NF = NCH + 1
+10590 DIM UP(NCH), AD$(NF), TC(NF), TL(NCH), TB(NCH), RF(NF), HS(NF): RF(NF) = 1
+10600 DIM SI$(NCH), LA$(NCH)
+10610 DIM TE(NCH)
 
-10600 REM ## The input. IB$: bytes not looked at yet. LN$: the line so far.
-10610 REM CR: 1 after a CR. TN: the state of the telnet filter. UL, UB: the
-10620 REM bytes of a letter in UTF-8 still to come, and what its last one adds.
-10630 DIM IB$(NCH), LN$(NCH), CR(NCH), TN(NCH), UL(NCH), UB(NCH)
+10700 REM ## The input. IB$: bytes not looked at yet. LN$: the line so far.
+10710 REM CR: 1 after a CR. TN: the state of the telnet filter. UL, UB: the
+10720 REM bytes of a letter in UTF-8 still to come, and what its last one adds.
+10730 DIM IB$(NCH), LN$(NCH), CR(NCH), TN(NCH), UL(NCH), UB(NCH)
 
-10700 REM ## The output: row N of OQ$ is the queue, sent up to OH, filled up to OT.
-10710 REM It holds one visit's: a page, telnet's answers, and the last words.
-10720 OMAX = LISTN + BMAX + 10
-10730 DIM OQ$(NCH, OMAX), OH(NCH), OT(NCH)
+10800 REM ## The output: row N of OQ$ is the queue, sent up to OH, filled up to OT.
+10810 REM It holds one visit's: a page, telnet's answers, and the last words.
+10820 OMAX = LISTN + BMAX + 10
+10830 DIM OQ$(NCH, OMAX), OH(NCH), OT(NCH)
 
-10800 REM ## The hash, at PROCHASH. KN: the iterations that row N still needs, and KT%
-10810 REM what they give. The compiled function has the names that start with X.
-10820 DIM SK%(63), SI%(7), SW%(63), SH%(7)
-10830 DIM KN(NCH), KI%(NCH, 7), KO%(NCH, 7), KU%(NCH, 7), KT%(NCH, 7)
+10900 REM ## The hash, at PROCHASH. KN: the iterations that row N still needs, and KT%
+10910 REM what they give. The compiled function has the names that start with X.
+10920 DIM SK%(63), SI%(7), SW%(63), SH%(7)
+10930 DIM KN(NCH), KI%(NCH, 7), KO%(NCH, 7), KU%(NCH, 7), KT%(NCH, 7)
 
-10900 REM ## The forums, with the state of each in the arrays from MP% on, as at
-10910 REM PROCSCAN. FT$: their names, "" for none, and FCNT: how many have one. FM:
-10920 REM the one that the store uses, which is CF of a caller, or SF of the sysop.
-10930 REM MP%: the offset of each message plus 1, or 0, negative for a deleted one.
-10940 DIM FT$(FMAX), MP%(FMAX, NMAX), MTOP(FMAX), MCNT(FMAX), MDEL(FMAX), WOK(FMAX), TORN(FMAX): FM = 1: FCNT = 1
-10950 REM BN, BD$: the lines of a body, which channel N writes or reads, and in
-10960 REM row 0 the sysop. HF$: the fields of a record.
-10970 DIM BN(NCH), BD$(NCH, BMAX), HF$(6)
+11000 REM ## The forums, with the state of each in the arrays from MP% on, as at
+11010 REM PROCSCAN. FT$: their names, "" for none, and FCNT: how many have one. FM:
+11020 REM the one that the store uses, which is CF of a caller, or SF of the sysop.
+11030 REM MP%: the offset of each message plus 1, or 0, negative for a deleted one.
+11040 DIM FT$(FMAX), MP%(FMAX, NMAX), MTOP(FMAX), MCNT(FMAX), MDEL(FMAX), WOK(FMAX), TORN(FMAX): FM = 1: FCNT = 1
+11050 REM BN, BD$: the lines of a body, which channel N writes or reads, and in
+11060 REM row 0 the sysop. HF$: the fields of a record.
+11070 DIM BN(NCH), BD$(NCH, BMAX), HF$(6)
 
-11000 REM ## The users: the name, the date of the registration, U or L for a locked
-11010 REM one, the hash's iterations, salt, and hash, and the wrong passwords. The
-11020 REM salt and hash are words, as a string takes a word for each character.
-11030 DIM UN$(UMAX), UD$(UMAX), UF$(UMAX), UI(UMAX), US%(UMAX, 3), UH%(UMAX, 7), WR(UMAX): UCNT = 0
-11040 REM UQ: the posts of each in the hour from UW
-11050 DIM UQ(UMAX), UW(UMAX)
+11100 REM ## The users: the name, the date of the registration, U or L for a locked
+11110 REM one, the hash's iterations, salt, and hash, and the wrong passwords. The
+11120 REM salt and hash are words, as a string takes a word for each character.
+11130 DIM UN$(UMAX), UD$(UMAX), UF$(UMAX), UI(UMAX), US%(UMAX, 3), UH%(UMAX, 7), WR(UMAX): UCNT = 0
+11140 REM UQ: the posts of each in the hour from UW
+11150 DIM UQ(UMAX), UW(UMAX)
 
-11100 REM ## The table of addresses, at FNMANY
-11110 DIM AT$(TMAX), AL(TMAX), AW(TMAX), AC(TMAX), AR(TMAX): AROW = 1
-11120 DIM AP(TMAX), AX(TMAX), AQ(TMAX), AG$(TMAX), AE(TMAX): RG$ = "": RN = 0
+11200 REM ## The table of addresses, at FNMANY
+11210 DIM AT$(TMAX), AL(TMAX), AW(TMAX), AC(TMAX), AR(TMAX): AROW = 1
+11220 DIM AP(TMAX), AX(TMAX), AQ(TMAX), AG$(TMAX), AE(TMAX): RG$ = "": RN = 0
 
-11200 REM ## The sessions. ST: what a line is, 1 the name, 2 a command, 3 a subject,
-11210 REM 4 a line of a body, 0 nothing, as the session is over, and at a login 5
-11220 REM to 9, at PROCYESNO. NA$: the name. UR: the user's number after the login.
-11230 DIM ST(NCH), NA$(NCH), SU$(NCH), UR(NCH), PW$(NCH), SL$(NCH), TR(NCH), HJ(NCH), HW(NCH), CF(NCH), LP(NCH)
-11240 REM LR: the message read last, RE: the one that the post being written answers
-11250 DIM LR(NCH), RE(NCH)
-11260 REM SN%(K, F): 1 more than the mark of user K in forum F, the last message that
-11270 REM counts as seen, or 0 for none. SC: 1 when a call moved a mark.
-11280 DIM SN%(UMAX, FMAX), SC(NCH)
+11300 REM ## The sessions. ST: what a line is, 1 the name, 2 a command, 3 a subject,
+11310 REM 4 a line of a body, 0 nothing, as the session is over, and at a login 5
+11320 REM to 9, at PROCYESNO. NA$: the name. UR: the user's number after the login.
+11330 DIM ST(NCH), NA$(NCH), SU$(NCH), UR(NCH), PW$(NCH), SL$(NCH), TR(NCH), HJ(NCH), HW(NCH), CF(NCH), LP(NCH)
+11340 REM LR: the message read last, RE: the one that the post being written answers
+11350 DIM LR(NCH), RE(NCH)
+11360 REM SN%(K, F): 1 more than the mark of user K in forum F, the last message that
+11370 REM counts as seen, or 0 for none. SC: 1 when a call moved a mark.
+11380 DIM SN%(UMAX, FMAX), SC(NCH)
 
-11300 REM ## The log's latest lines: line K is in LG$(K MOD LGN). LT: the lines so
-11310 REM far, LW: those in the file. WT: the wait from TW, the last write.
-11320 LGN = 100: DIM LG$(LGN): LT = 0: LW = 0: WT = 1000000: TW = 0: LERR = 0: QUIET = 0
-11330 REM More than EMAX errors in ETIME microseconds start the server again.
-11340 REM EC: the errors since ET
-11350 EMAX = 50: ETIME = 10000000: EC = 0: ET = 0
+11400 REM ## The log's latest lines: line K is in LG$(K MOD LGN). LT: the lines so
+11410 REM far, LW: those in the file. WT: the wait from TW, the last write.
+11420 LGN = 100: DIM LG$(LGN): LT = 0: LW = 0: WT = 1000000: TW = 0: LERR = 0: QUIET = 0
+11430 REM More than EMAX errors in ETIME microseconds start the server again.
+11440 REM EC: the errors since ET
+11450 EMAX = 50: ETIME = 10000000: EC = 0: ET = 0
 
-11400 REM ## The sysop's screen, whose state is at PROCKEY
-11410 TODAY = 0: VW = 0: KM$ = "": KD$ = "": KT$ = "": KQ$ = "": KE = 0: PG = 0: PB = 0: VB = 0: CK$ = "": TS = 0: DONE = 0: UG = 0: PU = 0
-11420 REM What has to be drawn again: the sessions, messages, log, bottom row
-11430 RS = 1: RM = 1: RL = 1: RB = 1
+11500 REM ## The sysop's screen, whose state is at PROCKEY
+11510 TODAY = 0: VW = 0: KM$ = "": KD$ = "": KT$ = "": KQ$ = "": KE = 0: PG = 0: PB = 0: VB = 0: CK$ = "": TS = 0: DONE = 0: UG = 0: PU = 0
+11520 REM What has to be drawn again: the sessions, messages, log, bottom row
+11530 RS = 1: RM = 1: RL = 1: RB = 1
 
-11500 REM ## The start
-11510 IF SCRN THEN CLS
-11520 PRINT "NICE BBS "; VER$
-11530 IF PEEK(0xFFFFFFB0) = 0 THEN DHCP
-11540 IF PEEK(0xFFFFFFB0) = 0 THEN PRINT "The BBS needs an IP address": END
-11550 TRAP 39000
-11560 PROCSTARTHASH: PROCSTARTLOG: PROCFORUMS: PROCUSERS: PROCSEENS
-11570 IF SCRN THEN PROCFRAME: GOTO 11620
-11580 IF WOK(FM) THEN PRINT "Messages: "; MCNT(FM) ELSE PRINT "The messages cannot be read"
-11590 PRINT "Port "; PORT; ", Q stops the server"
+11600 REM ## The start
+11610 IF SCRN THEN CLS
+11620 PRINT "NICE BBS "; VER$
+11630 IF PEEK(0xFFFFFFB0) = 0 THEN DHCP
+11640 IF PEEK(0xFFFFFFB0) = 0 THEN PRINT "The BBS needs an IP address": END
+11650 TRAP 39000
+11660 PROCSTARTHASH: PROCSTARTLOG: PROCFORUMS: PROCUSERS: PROCSEENS
+11670 IF SCRN THEN PROCFRAME: GOTO 11720
+11680 IF WOK(FM) THEN PRINT "Messages: "; MCNT(FM) ELSE PRINT "The messages cannot be read"
+11690 PRINT "Port "; PORT; ", Q stops the server"
 
-11600 REM ## The main loop: a key of the sysop, and a visit to every channel.
-11610 REM BASIC looks for CTRL-C now and then only, so GET mostly takes it
-11620 DO
-11630  GET K$
-11640  IF K$ <> "" THEN FM = SF: PROCKEY(K$)
-11650  IF DONE THEN EXIT
-11660  FOR N = 1 TO NCH: PROCCHAN(N): NEXT N
-11670  PROCFULL
-11680  IF SCRN THEN FM = SF: PROCDRAW
-11690  IF PU > 0 THEN PROCRESET
-11700  PROCSAVELOG(WT)
-11710 LOOP
-11720 FOR N = 1 TO NCH: PROCPUTSEEN(N): NEXT N
-11730 TCP CLOSE
-11740 PROCLOG(0, "stopped the server")
-11750 PROCSAVELOG(0)
-11760 IF SCRN THEN CLS: CURSOR ON
-11770 PRINT "The server is stopped"
-11780 END
+11700 REM ## The main loop: a key of the sysop, and a visit to every channel.
+11710 REM BASIC looks for CTRL-C now and then only, so GET mostly takes it
+11720 DO
+11730  GET K$
+11740  IF K$ <> "" THEN FM = SF: PROCKEY(K$)
+11750  IF DONE THEN EXIT
+11760  FOR N = 1 TO NCH: PROCCHAN(N): NEXT N
+11770  PROCFULL
+11780  IF SCRN THEN FM = SF: PROCDRAW
+11790  IF PU > 0 THEN PROCRESET
+11800  PROCSAVELOG(WT)
+11810 LOOP
+11820 FOR N = 1 TO NCH: PROCPUTSEEN(N): NEXT N
+11830 TCP CLOSE
+11840 PROCLOG(0, "stopped the server")
+11850 PROCSAVELOG(0)
+11860 IF SCRN THEN CLS: CURSOR ON
+11870 PRINT "The server is stopped"
+11880 END
 
 12000 REM ### The sysop's list of users, when VW is 3, in the rows of the messages.
 12010 REM UG: the users before the first row. PU: the user who gets a new
@@ -608,27 +611,29 @@
 19030  S = TCPSTATE(N)
 19040  IF S = 0 THEN PROCLISTEN(N): ENDPROC
 19050  REM State 1 is a caller whose handshake is not done
-19060  IF S = 5 OR S = 1 THEN ENDPROC
-19070  IF S = 4 THEN PROCCLOSING(N): ENDPROC
-19080  REM A caller who hangs up at once is first seen in state 3, not 2
-19090  IF S > 0 AND UP(N) = 0 THEN PROCOPEN(N)
-19100  REM A handshake or a close that failed had no caller
-19110  IF UP(N) = 0 THEN PROCCLOSE(N): ENDPROC
-19120  IF S < 0 THEN PROCLOST(N, S): ENDPROC
-19130  PROCFLUSH(N)
-19140  REM A caller who does not take the last words loses them
-19150  IF ST(N) = 0 THEN
-19160   IF OT(N) = 0 OR TI - TE(N) > TCLOSE THEN PROCCLOSE(N)
-19170  ENDPROC
-19180 ENDIF
-19190 REM Input waits until the output is sent, so the queue stays short
-19200 GOT = 0
-19210 IF OT(N) = 0 THEN PROCINPUT(N)
-19220 IF ST(N) = 0 OR GOT THEN ENDPROC
-19230 REM The peer closed, and no more bytes come, but it may still read
-19240 IF S = 3 AND OT(N) = 0 THEN PROCLOG(N, "hung up"): PROCCLOSE(N): ENDPROC
-19250 PROCIDLE(N)
-19260 ENDPROC
+19060  IF S = 1 THEN PROCHALF(N): ENDPROC
+19070  HS(N) = 0
+19080  IF S = 5 THEN ENDPROC
+19090  IF S = 4 THEN PROCCLOSING(N): ENDPROC
+19100  REM A caller who hangs up at once is first seen in state 3, not 2
+19110  IF S > 0 AND UP(N) = 0 THEN PROCOPEN(N)
+19120  REM A handshake or a close that failed had no caller
+19130  IF UP(N) = 0 THEN PROCCLOSE(N): ENDPROC
+19140  IF S < 0 THEN PROCLOST(N, S): ENDPROC
+19150  PROCFLUSH(N)
+19160  REM A caller who does not take the last words loses them
+19170  IF ST(N) = 0 THEN
+19180   IF OT(N) = 0 OR TI - TE(N) > FNHOLD(N) THEN PROCCLOSE(N)
+19190  ENDPROC
+19200 ENDIF
+19210 REM Input waits until the output is sent, so the queue stays short
+19220 GOT = 0
+19230 IF OT(N) = 0 THEN PROCINPUT(N)
+19240 IF ST(N) = 0 OR GOT THEN ENDPROC
+19250 REM The peer closed, and no more bytes come, but it may still read
+19260 IF S = 3 AND OT(N) = 0 THEN PROCLOG(N, "hung up"): PROCCLOSE(N): ENDPROC
+19270 PROCIDLE(N)
+19280 ENDPROC
 
 19300 REM ## The connection is lost: the lines that came still count, as a post may
 19310 REM end in one, but not behind a login. Nobody gets the answers.
@@ -651,24 +656,27 @@
 19500 REM ##
 19510 DEF PROCOPEN(N)
 19520  LOCAL A$, I, K
-19530  UP(N) = 1: AD$(N) = TCPIP$(N): TL(N) = TI: TB(N) = TI
+19530  UP(N) = 1: AD$(N) = TCPIP$(N): TL(N) = TI: TB(N) = TI: RF(N) = 0
 19540  SI$(N) = RIGHT$(TIME$, 8): LA$(N) = "": RS = 1
 19550  PROCFRESH(N)
 19560  FOR I = 1 TO NCH
 19570   IF I <> N AND UP(I) AND AD$(I) = AD$(N) THEN K += 1
 19580  NEXT I
 19590  IF FNMANY(AD$(N)) THEN A$ = "Too many connections from your address. Please try again in a minute."
-19600  IF A$ = "" AND K >= ASES THEN A$ = "There are " + STR$(K) + " callers from your address already. Please try again later."
-19610  IF A$ <> "" THEN PROCREFUSE(N, A$, K): ENDPROC
-19620  TODAY += 1
-19630  PROCLOG(N, "connected")
-19640  PROCBANNER(N)
-19650 ENDPROC
+19600  REM One that the line has been sent to already is reset at once, as it would
+19610  REM hold the channel while a flood of SYNs waits for it
+19620  IF FNSILENT THEN ST(N) = 0: NA$(N) = "": UR(N) = 0: RF(N) = 1: PROCCLOSE(N): TCP CLOSE#N, 1: ENDPROC
+19630  IF A$ = "" AND K >= ASES THEN A$ = "There are " + STR$(K) + " callers from your address already. Please try again later."
+19640  IF A$ <> "" THEN PROCREFUSE(N, A$, K): ENDPROC
+19650  TODAY += 1
+19660  PROCLOG(N, "connected")
+19670  PROCBANNER(N)
+19680 ENDPROC
 
 19700 REM ## A caller who gets the line A$ and no session. The log tells only of the
 19710 REM first refusal of an address in a minute, so a flood of them is one line.
 19720 DEF PROCREFUSE(N, A$, K)
-19730  ST(N) = 0: NA$(N) = "": UR(N) = 0: TE(N) = TI
+19730  ST(N) = 0: NA$(N) = "": UR(N) = 0: TE(N) = TI: RF(N) = 1
 19740  PROCSEND(N, NL$ + A$ + NL$)
 19750  IF FNTELL = 0 THEN ENDPROC
 19760  IF K >= ASES THEN A$ = STR$(K) + " callers" ELSE A$ = "more than " + STR$(ACON) + " connections in a minute"
@@ -687,64 +695,81 @@
 19920  ST(N) = 0: TE(N) = TI: RS = 1
 19930 ENDPROC
 
-20000 REM ## A peer that vanished would hold the channel for 2 minutes
-20010 DEF PROCCLOSING(N)
-20020  IF TI - TC(N) < TCLOSE THEN ENDPROC
-20030  TCP CLOSE#N, 1
-20040  PROCLOG(N, "gone, reset")
-20050 ENDPROC
+20000 REM ## A peer that vanished would hold the channel for 2 minutes. One without
+20010 REM a session gets less time, and no line in the log, as it may be a flood.
+20020 DEF PROCCLOSING(N)
+20030  IF TI - TC(N) < FNHOLD(N) THEN ENDPROC
+20040  TCP CLOSE#N, 1
+20050  IF RF(N) = 0 THEN PROCLOG(N, "gone, reset")
+20060 ENDPROC
 
-20100 REM ## An idle caller holds a channel that another one may want, and so does
-20110 REM one who does not log in, such as a scanner of ports. A hash waits.
-20120 DEF PROCIDLE(N)
-20130  IF UR(N) = 0 AND KN(N) = 0 AND TI - TB(N) >= LOGIN * 1000000 THEN
-20140   PROCSEND(N, NL$ + "You did not log in in time. Goodbye." + NL$)
-20150   PROCLOG(N, "no login in " + STR$(LOGIN) + " seconds, logged off")
-20160   PROCEND(N)
-20170  ENDPROC
-20180 ENDIF
-20190 IF TI - TL(N) < IDLE * 60000000 THEN ENDPROC
-20200 PROCSEND(N, NL$ + "You were idle for too long. Goodbye." + NL$)
-20210 PROCLOG(N, "idle for " + STR$(IDLE) + " minutes, logged off")
-20220 PROCEND(N)
-20230 ENDPROC
+20100 REM ##
+20110 DEF FNHOLD(N)
+20120  IF RF(N) THEN = RCLOSE
+20130 = TCLOSE
 
-20300 REM ## For the sysop
-20310 DEF PROCTHROWOUT(N)
-20320  PROCSEND(N, NL$ + "The sysop has ended your call. Goodbye." + NL$)
-20330  PROCLOG(N, "thrown out by the sysop")
-20340  PROCEND(N)
-20350 ENDPROC
+20200 REM ## A handshake that is not done in time is reset, as NiceMon would hold
+20210 REM its channel for 45 s, so that a few SYNs would hold the board
+20220 DEF PROCHALF(N)
+20230  IF HS(N) = 0 THEN HS(N) = TI
+20240  IF TI - HS(N) < SYNWAIT THEN ENDPROC
+20250  TCP CLOSE#N, 1: HS(N) = 0
+20260 ENDPROC
 
-20400 REM ## The channel NF. It listens while no other does, and has no session.
-20410 DEF PROCFULL
-20420  LOCAL A$, K, S
-20430  S = TCPSTATE(NF)
-20440  IF S = 5 OR S = 1 THEN ENDPROC
-20450  IF S = 4 THEN PROCCLOSING(NF): ENDPROC
-20460  IF S = 0 THEN
-20470   IF FNROOM = 0 THEN TCP LISTEN#NF, PORT
-20480  ENDPROC
-20490 ENDIF
-20500 IF S > 0 THEN
-20510  AD$(NF) = TCPIP$(NF)
-20520  K = FNMANY(AD$(NF))
-20530  A$ = STR$(NCH) + " callers"
-20540  IF NCH = 1 THEN A$ = "1 caller"
-20550  TCP SEND#NF, NL$ + "The board is full, with " + A$ + ". Please try again later." + NL$, K
-20560  IF FNTELL THEN PROCLOG(NF, "turned away, the board is full")
-20570 ENDIF
-20580 TC(NF) = TI
-20590 TCP CLOSE#NF
-20600 ENDPROC
+20300 REM ## An idle caller holds a channel that another one may want, and so does
+20310 REM one who does not log in, such as a scanner of ports. A hash waits.
+20320 DEF PROCIDLE(N)
+20330  IF UR(N) = 0 AND KN(N) = 0 AND TI - TB(N) >= LOGIN * 1000000 THEN
+20340   PROCSEND(N, NL$ + "You did not log in in time. Goodbye." + NL$)
+20350   PROCLOG(N, "no login in " + STR$(LOGIN) + " seconds, logged off")
+20360   PROCEND(N)
+20370  ENDPROC
+20380 ENDIF
+20390 IF TI - TL(N) < IDLE * 60000000 THEN ENDPROC
+20400 PROCSEND(N, NL$ + "You were idle for too long. Goodbye." + NL$)
+20410 PROCLOG(N, "idle for " + STR$(IDLE) + " minutes, logged off")
+20420 PROCEND(N)
+20430 ENDPROC
 
-20700 REM ## Whether a channel for a session listens
-20710 DEF FNROOM
-20720  LOCAL I
-20730  FOR I = 1 TO NCH
-20740   IF TCPSTATE(I) = 5 THEN = 1
-20750  NEXT I
-20760 = 0
+20500 REM ## For the sysop
+20510 DEF PROCTHROWOUT(N)
+20520  PROCSEND(N, NL$ + "The sysop has ended your call. Goodbye." + NL$)
+20530  PROCLOG(N, "thrown out by the sysop")
+20540  PROCEND(N)
+20550 ENDPROC
+
+20600 REM ## The channel NF. It listens while no other does, and has no session.
+20610 DEF PROCFULL
+20620  LOCAL A$, K, S
+20630  S = TCPSTATE(NF)
+20640  IF S = 1 THEN PROCHALF(NF): ENDPROC
+20650  HS(NF) = 0
+20660  IF S = 5 THEN ENDPROC
+20670  IF S = 4 THEN PROCCLOSING(NF): ENDPROC
+20680  IF S = 0 THEN
+20690   IF FNROOM = 0 THEN TCP LISTEN#NF, PORT
+20700  ENDPROC
+20710 ENDIF
+20720 IF S > 0 THEN
+20730  AD$(NF) = TCPIP$(NF)
+20740  K = FNMANY(AD$(NF))
+20750  IF FNSILENT THEN TC(NF) = TI: TCP CLOSE#NF, 1: ENDPROC
+20760  A$ = STR$(NCH) + " callers"
+20770  IF NCH = 1 THEN A$ = "1 caller"
+20780  TCP SEND#NF, NL$ + "The board is full, with " + A$ + ". Please try again later." + NL$, K
+20790  IF FNTELL THEN PROCLOG(NF, "turned away, the board is full")
+20800 ENDIF
+20810 TC(NF) = TI
+20820 TCP CLOSE#NF
+20830 ENDPROC
+
+20900 REM ## Whether a channel for a session listens
+20910 DEF FNROOM
+20920  LOCAL I
+20930  FOR I = 1 TO NCH
+20940   IF TCPSTATE(I) = 5 THEN = 1
+20950  NEXT I
+20960 = 0
 
 21000 REM ### The session. A routine that ends it calls PROCEND, and the connections'
 21010 REM layer closes it. GNU telnet drops a byte of a typed letter until it
@@ -1979,50 +2004,56 @@
 40300  IF AT$(R) <> A$ THEN AT$(R) = A$: AW(R) = TI: AC(R) = 0: AR(R) = 0
 40310 = R
 
-40400 REM ## Whether the log is to tell of a refusal of the address in row AROW
-40410 DEF FNTELL
-40420  IF AR(AROW) THEN = 0
-40430  AR(AROW) = 1
-40440 = 1
+40400 REM ## Whether the address in row AROW had more connections in its minute
+40410 REM than ACON and the one that was told so
+40420 DEF FNSILENT
+40430  IF AC(AROW) > ACON + 1 THEN = 1
+40440 = 0
 
-40500 REM ## The wrong passwords of an address: AX in the hour from AP, and AQ is 1
-40510 REM when the log has told that they are too many. FNBARRED is 1 then.
-40520 DEF FNBARRED(A$)
-40530  AROW = FNAROW(A$)
-40540  IF TI - AP(AROW) >= 3600000000 THEN AX(AROW) = 0
-40550  IF AX(AROW) >= AWRONG THEN = 1
-40560 = 0
+40500 REM ## Whether the log is to tell of a refusal of the address in row AROW
+40510 DEF FNTELL
+40520  IF AR(AROW) THEN = 0
+40530  AR(AROW) = 1
+40540 = 1
 
-40600 REM ##
-40610 DEF PROCADDWRONG(A$)
-40620  AROW = FNAROW(A$)
-40630  IF AX(AROW) = 0 OR TI - AP(AROW) >= 3600000000 THEN AP(AROW) = TI: AX(AROW) = 0: AQ(AROW) = 0
-40640  AX(AROW) += 1
-40650 ENDPROC
+40600 REM ## The wrong passwords of an address: AX in the hour from AP, and AQ is 1
+40610 REM when the log has told that they are too many. FNBARRED is 1 then.
+40620 DEF FNBARRED(A$)
+40630  AROW = FNAROW(A$)
+40640  IF TI - AP(AROW) >= 3600000000 THEN AX(AROW) = 0
+40650  IF AX(AROW) >= AWRONG THEN = 1
+40660 = 0
 
-40700 REM ## Whether the log is to tell that the address in row AROW is barred
-40710 DEF FNTELLWRONG
-40720  IF AQ(AROW) THEN = 0
-40730  AQ(AROW) = 1
-40740 = 1
+40700 REM ##
+40710 DEF PROCADDWRONG(A$)
+40720  AROW = FNAROW(A$)
+40730  IF AX(AROW) = 0 OR TI - AP(AROW) >= 3600000000 THEN AP(AROW) = TI: AX(AROW) = 0: AQ(AROW) = 0
+40740  AX(AROW) += 1
+40750 ENDPROC
 
-40800 REM ## The registrations of an address on the date in AG$, AE of them, and
-40810 REM those of the board, RN on the date RG$
-40820 DEF FNAREGS(A$)
-40830  AROW = FNAROW(A$)
-40840  IF AG$(AROW) <> LEFT$(TIME$, 10) THEN AG$(AROW) = LEFT$(TIME$, 10): AE(AROW) = 0
-40850 = AE(AROW)
+40800 REM ## Whether the log is to tell that the address in row AROW is barred
+40810 DEF FNTELLWRONG
+40820  IF AQ(AROW) THEN = 0
+40830  AQ(AROW) = 1
+40840 = 1
 
-40900 REM ##
-40910 DEF PROCADDREG(A$)
-40920  LOCAL K
-40930  K = FNAREGS(A$): AE(AROW) = K + 1
-40940 ENDPROC
+40900 REM ## The registrations of an address on the date in AG$, AE of them, and
+40910 REM those of the board, RN on the date RG$
+40920 DEF FNAREGS(A$)
+40930  AROW = FNAROW(A$)
+40940  IF AG$(AROW) <> LEFT$(TIME$, 10) THEN AG$(AROW) = LEFT$(TIME$, 10): AE(AROW) = 0
+40950 = AE(AROW)
 
-41000 REM ## Whether the board has had DREG registrations today
-41010 DEF FNDAYFULL
-41020  IF RG$ <> LEFT$(TIME$, 10) THEN RG$ = LEFT$(TIME$, 10): RN = 0
-41030 = RN >= DREG
+41000 REM ##
+41010 DEF PROCADDREG(A$)
+41020  LOCAL K
+41030  K = FNAREGS(A$): AE(AROW) = K + 1
+41040 ENDPROC
+
+41100 REM ## Whether the board has had DREG registrations today
+41110 DEF FNDAYFULL
+41120  IF RG$ <> LEFT$(TIME$, 10) THEN RG$ = LEFT$(TIME$, 10): RN = 0
+41130 = RN >= DREG
 
 42000 REM ### The hash of a password: PBKDF2 with HMAC-SHA-256, of 32 bytes. Row N
 42010 REM is a channel, or 0 for the sysop. PROCHASH starts it, with the password

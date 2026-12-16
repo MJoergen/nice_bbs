@@ -82,17 +82,17 @@ below it in this table, or its own. `make renumber` writes their lines here:
 
 | Lines | Layer |
 |---|---|
-| 10000–11780 | The settings (port, limits), `DIM`, the start, and the main loop |
+| 10000–11880 | The settings (port, limits), `DIM`, the start, and the main loop |
 | 12000–14280 | The sysop's lists of users and of forums |
 | 15000–18750 | The sysop's keys and screen |
-| 19000–20760 | Connections: listen, accept, close, timeouts |
+| 19000–20960 | Connections: listen, accept, close, timeouts |
 | 21000–28030 | The states of a session: name, menu, list, read, compose, register, and password |
 | 29000–30410 | The terminal: the telnet filter, the line editor, `PROCSEND` |
 | 31000–34130 | The store: the only code that touches the card, of the forum in `FM`, and the forums' list |
 | 35000–35740 | The log, and its file |
 | 36000–38860 | The users' store, which touches the card too, and calls the hash |
 | 39000–39090 | The error handler |
-| 40000–41030 | The table of addresses, and the limits of the board, which call nothing |
+| 40000–41130 | The table of addresses, and the limits of the board, which call nothing |
 | 42000–43590 | The hash, which calls nothing |
 
 **The line numbers** have 5 digits, from 10000 in steps of 10. A layer starts at a multiple
@@ -782,6 +782,12 @@ The rules:
   The log tells of the first refusal of an address in its minute, so a flood of connections
   is a line a minute and not a line each. A caller turned away by a full board counts as a
   connection, and is a refusal for the log too.
+- **A refused caller who does not hang up** has `RCLOSE`, 1 s, for it, and not the 5 s of
+  `TCLOSE`, and is then reset with no line in the log. Past `ACON + 1` connections in its
+  minute, an address is reset at once, with no line sent: the one before was told why. So a
+  flood of SYNs from one address takes a channel for a round of the main loop each.
+- **A handshake that is not done** in `SYNWAIT`, 3 s, is reset. NiceMon would keep its
+  channel for 45 s, so that 4 SYNs that get no ACK would hold the whole board.
 - **The time to log in**: a caller who has not logged in after `LOGIN` seconds, 60, is
   logged off, so a scanner that connects and waits holds a session for a minute and not
   for 5.
@@ -842,10 +848,18 @@ Steps, each with its tests:
    The tests open all the limits of an address, as their callers have one, but those that a
    test sets itself. With all full, 6334 words are left, 2430 fewer than after step 2: the
    new arrays take 730, and the code, most of all its remarks, the rest.
-4. [ ] Hostile input, in each state of a session: random bytes, telnet's options without an
+4. [x] Hostile input, in each state of a session: random bytes, telnet's options without an
        end, a flood of connections, handshakes that are never done, a caller who sends a byte
        a minute, and GNU `telnet` on port 23, which sends its options first. Afterward the
        server answers, and has the same memory free and no frames lost
+
+   Found in niceemu (2026-12-16), and fixed: 4 handshakes that are never done held the board
+   for 45 s, and refused callers who do not hang up held a channel for `TCLOSE` each, with a
+   line in the log each, so the rules of `SYNWAIT` and `RCLOSE` above. Random bytes in each of
+   the 8 states of a session, 3000 a state, leave the same words free after a second round
+   as after the first, and after a fourth too in a try by hand, once the log's latest lines
+   are counted, and trap no error. With all full, 5792 words are left. `telnet` with a port of `-N` sends 11 options first, as on port 23, and gets none
+   answered. A flood of SYNs from one address still keeps others out while it lasts.
 5. [ ] A run of a day on the LAN, on the R6, with callers from the PC who log in, read, post,
        and hang up at random, and the memory and the log after it
 6. [ ] The router forwards the port, and a run of some days on the Internet: the log read
@@ -1054,6 +1068,10 @@ The cases of V0.5:
   | The start of a hash | 24 | 69 |
   | A slice | 15 | 27 |
   | An iteration | 0.97 | 20 |
+- **A flood of SYNs** (V0.6): NiceMon has 4 connections in all, and every SYN competes for
+  them, so whoever sends SYNs without a pause, also from one address, keeps others out
+  while it lasts, though each takes a channel for a round at most. The BBS cannot stop
+  that: the router or a firewall in front of it must limit the SYNs of an address.
 - **COMPILE is new** (V0.4). The tests run the hash both ways, compiled and as lines.
 - **The time of UTF-8** (V0.1): `PROCSEND` visits each character in BASIC. A page
   of 20 lines of 78 takes 56 ms on the R6, and 93 ms when all are Danish letters.

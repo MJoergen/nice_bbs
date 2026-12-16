@@ -128,17 +128,18 @@ its line after a `LOAD`:
 | Line | Setting |
 |---|---|
 | 10120 | `PORT`, the port |
+| 10170 | `TCLOSE`, the microseconds that a closing channel gets before it is reset, `RCLOSE`, those of a caller who got no session, and `SYNWAIT`, those that a handshake gets before it is reset |
 | 10140 | `WARN$`, a line of the banner that tells that telnet sends passwords in the clear, or `""` for none |
-| 10190 | `NCH`, the callers at once, 1 to 3 |
-| 10240 | `SCRN`, 1 for the sysop's screen, or 0 for a log that scrolls, where `Q` is the only key |
-| 10320 | `USER$`, the users' file, `UMAX`, the most users, and `SEEN$`, the file of what they have seen |
-| 10330 | `WALL$`, the wall's file, `NMAX`, the highest number of a message in a forum, `BMAX`, the most lines of a message, `FORUM$`, the forums' list, `FMAX`, the most forums, and `FPRE$`, what the other forums' files start with |
-| 10340 | `LOGF$`, the log file, or `""` for none |
-| 10370 | `ITER`, the work in a password's hash, where a login takes longer with more. A change counts for new passwords only. `PWAIT`, the microseconds after a wrong password, `AMAX`, the characters of a name, and `LISTN`, the messages that `L` lists |
-| 10410 | `TMAX`, the addresses that the BBS keeps count of, `ASES`, the callers from one address at once, `ACON`, the connections of one address in a minute, after which it is refused for the rest of the minute, and `LOGIN`, the seconds that a caller has to log in |
-| 10450 | `AWRONG`, the wrong passwords from one address in an hour, after which its callers are asked for no more in that hour, `AREG`, the users who may register from one address in a day, `DREG`, those on the whole board in a day, and `UPOST`, the messages that a user may post in an hour |
-| 10460 | `NOREG$`, the names that no one can register, each between two `\|` |
-| 10480 | `IDLE`, the minutes without input before a caller is logged off |
+| 10200 | `NCH`, the callers at once, 1 to 3 |
+| 10250 | `SCRN`, 1 for the sysop's screen, or 0 for a log that scrolls, where `Q` is the only key |
+| 10330 | `USER$`, the users' file, `UMAX`, the most users, and `SEEN$`, the file of what they have seen |
+| 10340 | `WALL$`, the wall's file, `NMAX`, the highest number of a message in a forum, `BMAX`, the most lines of a message, `FORUM$`, the forums' list, `FMAX`, the most forums, and `FPRE$`, what the other forums' files start with |
+| 10350 | `LOGF$`, the log file, or `""` for none |
+| 10380 | `ITER`, the work in a password's hash, where a login takes longer with more. A change counts for new passwords only. `PWAIT`, the microseconds after a wrong password, `AMAX`, the characters of a name, and `LISTN`, the messages that `L` lists |
+| 10420 | `TMAX`, the addresses that the BBS keeps count of, `ASES`, the callers from one address at once, `ACON`, the connections of one address in a minute, after which it is refused for the rest of the minute, and `LOGIN`, the seconds that a caller has to log in |
+| 10460 | `AWRONG`, the wrong passwords from one address in an hour, after which its callers are asked for no more in that hour, `AREG`, the users who may register from one address in a day, `DREG`, those on the whole board in a day, and `UPOST`, the messages that a user may post in an hour |
+| 10470 | `NOREG$`, the names that no one can register, each between two `\|` |
+| 10490 | `IDLE`, the minutes without input before a caller is logged off |
 
 To keep a change, edit the file on the card.
 

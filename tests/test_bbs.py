@@ -143,6 +143,15 @@ class Says(Script):
         c.send(self.lines)
 
 
+class Half(Script):
+    """A caller whose handshake is never done: it sends its SYN until it has
+    a SYN-ACK, and no ACK, and no SYN after that."""
+
+    def on_synack(self, c: Conn, s: Segment) -> bool:
+        self.syn_retry = 1000.0
+        return False
+
+
 class Opens(Script):
     """A caller who resets the connection once it is open."""
 
@@ -703,13 +712,28 @@ class TestCallers(Server):
         self.assertNotRegex(bbs.console, r" in \d+$")
 
     def test_full_and_gone(self) -> None:
-        """One who vanishes then holds the fourth channel up to TCLOSE."""
-        bbs = self.start(LOAD + "@SET TCLOSE = 1E6\rRUN\r")
+        """One who vanishes then holds the fourth channel up to RCLOSE, with
+        no line in the log, as it may be one of a flood."""
+        bbs = self.start(LOAD + "@SET RCLOSE = 2E6\rRUN\r")
         self.callers(bbs)
-        bbs.connect(GoneWhenFull())
-        self.assertTrue(bbs.wait(r"  4  \S+ +gone, reset$"), bbs.console)
-        time.sleep(0.1)
-        self.assertEqual(self.rest(self.connect(bbs)).encode(), FULL % b"3 callers")
+        c = bbs.connect(GoneWhenFull())
+        end = time.monotonic() + 10
+        while b"The board is full" not in c.received:
+            self.assertLess(time.monotonic(), end, bbs.console)
+            time.sleep(0.02)
+        start = time.monotonic()
+        while True:
+            s = self.connect(bbs)
+            try:
+                if self.rest(s).encode() == FULL % b"3 callers":
+                    break
+            except ConnectionResetError:
+                pass
+            s.close()
+            self.assertLess(time.monotonic() - start, 5, bbs.console)
+            time.sleep(0.1)
+        self.assertGreater(time.monotonic() - start, 1.5)
+        self.assertNotIn("gone, reset", bbs.console)
 
     def test_not_full(self) -> None:
         """50 callers one after another on the last channel: there is room
@@ -2107,7 +2131,8 @@ class TestInternet(Server):
     def knock(self, bbs: Bbs, ip: str) -> bytes:
         """What a caller from ip gets up to the name or the close, after which
         it hangs up. A channel that has just closed may take a moment to
-        listen, and the board is full until then."""
+        listen, and the board is full until then, and the fourth channel
+        closes with nothing sent when another one listens."""
         end = time.monotonic() + 10
         while True:
             c = bbs.connect(Script(), ip)
@@ -2116,7 +2141,7 @@ class TestInternet(Server):
                 time.sleep(0.02)
             with bbs.peer.lock:
                 c.close()
-            if not c.received.startswith(FULL[:20]) or time.monotonic() > end:
+            if c.received and not c.received.startswith(FULL[:20]) or time.monotonic() > end:
                 return c.received
             time.sleep(0.05)
 
@@ -2138,8 +2163,9 @@ class TestInternet(Server):
 
     def test_connections_of_an_address(self) -> None:
         """After ACON in a minute an address is refused for the rest of it,
-        with one line in the log, and another address is not. A caller
-        turned away by a full board counts too."""
+        with one line in the log, and another address is not. The first
+        refused is told so, and the next ones get a reset. A caller turned
+        away by a full board counts too."""
         bbs = self.start(LOAD + "@SET ASES = 3: ACON = 3\rRUN\r")
         start = time.monotonic()
         for k in range(1, 4):
@@ -2148,9 +2174,12 @@ class TestInternet(Server):
             s.close()
             self.assertTrue(bbs.wait("hung up$", count=k), bbs.console)
             time.sleep(0.1)
-        for _ in range(3):
+        for k in range(3):              # then a reset at once, as of a flood
             s = self.connect(bbs)
-            self.assertEqual(self.rest(s), MANY)
+            try:
+                self.assertEqual(self.rest(s), MANY if k == 0 else "")
+            except ConnectionResetError:
+                self.assertGreater(k, 0)
             s.close()
             time.sleep(0.1)
         refused = r"  \d  \S+ +refused, more than 3 connections in a minute from this address$"
@@ -2169,6 +2198,7 @@ class TestInternet(Server):
         for ip, answer in (("10.0.0.3", BANNER), ("10.0.0.3", MANY.encode()), ("10.0.0.4", BANNER),
                            ("10.0.0.5", BANNER), ("10.0.0.3", BANNER), ("10.0.0.5", MANY.encode())):
             self.assertEqual(self.knock(bbs, ip), answer, ip)
+            time.sleep(1.5)             # RCLOSE, as a full board would count too
         self.assertNotRegex(bbs.console, r" in \d+$")
 
     def test_login_time(self) -> None:
@@ -2282,6 +2312,193 @@ class TestInternet(Server):
         self.assertEqual(len(set(firsts)), 100, firsts)
         for bit in range(32):
             self.assertTrue(20 <= sum(n >> bit & 1 for n in firsts) <= 80, (bit, firsts))
+
+
+class TestHostile(Server):
+    """Input that no caller who means well sends, and floods."""
+
+    # The words that are free, printed once a second while no caller is on, with
+    # those of the log's latest lines, whose length depends on what happened
+    MEMORY = ('@START TQ = 0\r'
+              '@ROUND IF TI > TQ AND UP(1) + UP(2) + UP(3) = 0 THEN TQ = TI + 1E6: M9 = FRE(0): '
+              'FOR K9 = 0 TO LGN - 1: M9 += LEN(LG$(K9)): NEXT K9: PRINT "free"; M9\r')
+    STATES = {"name": [], "question": [("newname", "(Y/N)? ")], "password": [("anna", "Password: ")],
+              "new password": [("nobody", "(Y/N)? "), ("y", "Password: ")],
+              "again": [("nobody", "(Y/N)? "), ("y", "Password: "), (PASSWORD, "Again: ")],
+              "command": None, "subject": [("p", "Subject: ")], "body": [("p", "Subject: "), ("x", " 1: ")]}
+
+    def free(self, bbs: Bbs) -> int:
+        """The words free once no caller is on, from a line printed after now."""
+        n = len(re.findall(r"^free ?\d+$", bbs.console, re.M))
+        self.assertTrue(bbs.wait(r"^free ?\d+$", 30, count=n + 2), bbs.console[-2000:])
+        return int(re.findall(r"^free ?(\d+)$", bbs.console, re.M)[-1])
+
+    def junk(self, rnd: random.Random, n: int) -> bytes:
+        """Bytes of each kind that the terminal's layer treats on its own."""
+        kinds = [bytes(range(32, 127)), b"\r\n\0", b"\xff\xfa\xfb\xfc\xfd\xfe\xf0\xf4", b"\xc2\xc3\xe2\xf4\x9b",
+                 bytes(range(128, 192)), bytes(range(1, 32)) + b"\x7f", bytes(range(192, 256))]
+        return bytes(rnd.choice(rnd.choices(kinds, [8, 2, 2, 1, 1, 1, 1])[0]) for _ in range(n))
+
+    def hostile(self, bbs: Bbs, rnd: random.Random) -> None:
+        """Junk in each state of a session, sent while the answers are read,
+        after which the caller is gone."""
+        for state, lines in self.STATES.items():
+            s = self.login(bbs) if state in ("command", "subject", "body") else self.call(bbs)
+            for line, prompt in lines or []:
+                self.ask(s, line, prompt)
+            s.setblocking(False)
+            for _ in range(10):
+                try:
+                    s.sendall(self.junk(rnd, 300))
+                except (BlockingIOError, OSError):
+                    break
+                end = time.monotonic() + 0.05
+                while time.monotonic() < end:
+                    if select.select([s], [], [], 0.01)[0]:
+                        try:
+                            if not s.recv(65536):
+                                break
+                        except OSError:
+                            break
+            s.close()
+            self.free(bbs)              # all are gone
+
+    def test_junk(self) -> None:
+        """In each state, twice: the server answers after it, has as many
+        words free after the second time as after the first, and no error
+        was trapped, so no frames were lost."""
+        bbs = self.start(LOAD + self.MEMORY + "RUN\r")
+        self.login(bbs).close()
+        for _ in range(55):             # the log's latest lines are as many as they get
+            self.call(bbs).close()
+            time.sleep(0.05)
+        frees = []
+        for _ in range(2):
+            self.hostile(bbs, random.Random(1))
+            frees.append(self.free(bbs))
+        self.assertEqual(frees[1], frees[0])
+        self.assertGreater(frees[1], 4000)
+        s = self.login(bbs, "bo")
+        self.assertRegex(self.post(s, "after", "the junk"), r"^Message \d+ is posted.\r\n$")
+        self.assertNotRegex(bbs.console, r" in \d+$")
+
+    def test_endless_option(self) -> None:
+        """A subnegotiation of telnet is passed over up to its end, however
+        long, and LOGIN still ends a caller who never ends it."""
+        bbs = self.start(LOAD + "@SET LOGIN = 4\rRUN\r")
+        self.login(bbs).close()
+        rnd = random.Random(2)
+        s = self.call(bbs)
+        s.sendall(b"\xff\xfa" + bytes(rnd.choices(range(255), k=3000)) + b"\xff\xf0")
+        self.assertIn("Welcome, ANNA. ", self.enter(s, "anna"))
+        s = self.call(bbs)
+        start = time.monotonic()
+        s.sendall(b"\xff\xfa")
+        while time.monotonic() - start < 8 and not select.select([s], [], [], 0.2)[0]:
+            s.sendall(bytes(rnd.choices(range(255), k=100)))
+        self.assertIn("You did not log in in time. Goodbye.", self.rest(s))
+        self.assertLess(time.monotonic() - start, 7)
+        self.assertNotRegex(bbs.console, r" in \d+$")
+
+    def test_slow(self) -> None:
+        """A byte now and then keeps no caller on who has not logged in."""
+        bbs = self.start(LOAD + "@SET LOGIN = 3\rRUN\r")
+        s = self.call(bbs)
+        start = time.monotonic()
+        while time.monotonic() - start < 8 and not select.select([s], [], [], 0.5)[0]:
+            s.sendall(b"a")
+        self.assertEqual(self.rest(s), "\r\nYou did not log in in time. Goodbye.\r\n")
+        self.assertLess(time.monotonic() - start, 6)
+
+    def test_flood(self) -> None:
+        """200 connections at once, each closed at once: a few lines in the
+        log, and another address gets in after them."""
+        bbs = self.start(LOAD + "@SET ASES = 2: ACON = 6\rRUN\r")
+        for _ in range(200):
+            try:
+                socket.create_connection((bbs.host, bbs.port), timeout=10).close()
+            except OSError:
+                pass
+        time.sleep(2)
+        self.assertEqual(TestInternet.knock(cast(TestInternet, self), bbs, "10.0.0.3"), BANNER)
+        events = re.findall(r"^\d\d:\d\d:\d\d  .*$", bbs.console, re.M)
+        self.assertLess(len(events), 30, events)
+        self.assertNotRegex(bbs.console, r" in \d+$")
+
+    def test_flood_held(self) -> None:
+        """30 connections that are held open, whose SYNs come again while no
+        channel listens: the log has a few lines, and once they stop, another
+        address gets in at once. While they come, it may not: NiceMon has 4
+        connections in all, and only the router can limit the SYNs."""
+        bbs = self.start(LOAD + "@SET ASES = 2: ACON = 6\rRUN\r")
+        held = []
+        for _ in range(30):
+            try:
+                held.append(socket.create_connection((bbs.host, bbs.port), timeout=10))
+            except OSError:
+                pass
+            time.sleep(0.02)
+        time.sleep(3)
+        for s in held:
+            s.close()
+        with bbs.peer.lock:             # the peer's SYNs stop too
+            for c in bbs.peer.conns:
+                c.state = "CLOSED"
+        events = re.findall(r"^\d\d:\d\d:\d\d  .*$", bbs.console, re.M)
+        self.assertLess(len(events), 10, events)
+        start = time.monotonic()
+        self.assertEqual(TestInternet.knock(cast(TestInternet, self), bbs, "10.0.0.3"), BANNER)
+        self.assertLess(time.monotonic() - start, 3)
+        self.assertNotIn("gone, reset", bbs.console)
+        self.assertNotRegex(bbs.console, r" in \d+$")
+
+    def test_half_open(self) -> None:
+        """Handshakes that are never done, on every channel, hold them for
+        SYNWAIT, not for NiceMon's 45 s."""
+        bbs = self.start()
+        halves = [bbs.connect(Half(), f"10.0.0.{20 + k}") for k in range(4)]
+        end = time.monotonic() + 10
+        while sum(any(s.flags & 18 == 18 for s in c.log) for c in halves) < 4:
+            self.assertLess(time.monotonic(), end, bbs.console)
+            time.sleep(0.05)
+        start = time.monotonic()
+        self.assertEqual(TestInternet.knock(cast(TestInternet, self), bbs, "10.0.0.3"), BANNER)
+        self.assertLess(time.monotonic() - start, 6)
+        self.assertNotRegex(bbs.console, r" in \d+$")
+
+    def test_telnet_options_first(self) -> None:
+        """GNU telnet with a port of -N sends its options first, as on port
+        23, and gets no answer to them, but a session as with any port."""
+        telnet = shutil.which("telnet")
+        if telnet is None:
+            self.skipTest("no telnet")
+        bbs = self.start()
+        fd, tty = pty.openpty()
+        self.addCleanup(os.close, fd)
+        client = subprocess.Popen([telnet], stdin=tty, stdout=tty, stderr=tty, start_new_session=True)
+        self.addCleanup(client.wait)
+        self.addCleanup(client.kill)
+        os.close(tty)
+        screen = b""
+
+        def until(text: bytes) -> None:
+            nonlocal screen
+            end = time.monotonic() + 10
+            while not screen.endswith(text):
+                self.assertLess(time.monotonic(), end, screen)
+                if select.select([fd], [], [], 0.1)[0]:
+                    screen += os.read(fd, 4096)
+
+        until(b"telnet> ")
+        os.write(fd, f"open {bbs.host} -{bbs.port}\r".encode())
+        for prompt, line in ((b"Your name: ", b"anna"), (b"(Y/N)? ", b"y"), (b"Password: ", b"secret words"),
+                             (b"Again: ", b"secret words"), (b"\r\n\r\n> ", b"w"), (b"\r\n\r\n> ", b"q")):
+            until(prompt)
+            time.sleep(0.2)
+            os.write(fd, line + b"\r")
+        until(b"Goodbye, ANNA.\r\n")
+        self.assertIn(b"\r\nANNA ", screen)
+        self.assertNotRegex(bbs.console, r" in \d+$")
 
 
 class TestStore(unittest.TestCase):
