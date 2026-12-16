@@ -484,8 +484,8 @@ The rules:
 - **The hash** is PBKDF2 with HMAC-SHA-256, so a test can compare it with Python's `hashlib`.
   The input is the bytes in ISO 8859-1. Each iteration is two blocks of SHA-256. The number
   of iterations is the setting `ITER`, and each user's record has its own, so it can be
-  raised later. It is 300, for a login that takes about 1.3 seconds on the R6, or 7 with no
-  `COMPILE`.
+  raised later. It is 300, for a login that takes about 0.35 seconds on the R6 since the
+  hash has `WADD` and `ROR` (1.3 before), or 7 with no `COMPILE`.
 - **`COMPILE`** turns the function of SHA-256 into machine code. Where it cannot, the same
   lines run, only slower, and the log tells so. A compiled function can have no `LOCAL`, so
   its variables have names that nothing else uses. Since V3.4 is out, they all have `%`, and
@@ -936,25 +936,26 @@ The cases of V0.5:
   | Reads a page of Danish letters | 1.3 | 111 |
   | `L`, with 2 messages | 1.1 | 18 |
   | `W` | 1.1 | 12 |
-  | Logs in (V0.4), which takes 1.3 s | 12.5 | 25 |
-  | Two log in at once (V0.4), 2.5 s for both | 24 | 36 |
+  | Logs in (V0.4), which takes 0.35 s | 9.6 | 18 |
+  | Two log in at once (V0.4), 0.65 s for both | 18 | 25 |
 
-  The rows of V0.4 are of dev-V3.4 at 40bcc56, where the others came out the same.
+  The rows of V0.4 are of V3.4 (2026-12-16), with `WADD` and `ROR` in the hash, where the
+  others came out the same. Before those, a login took 1.3 s, and two 2.5 s.
 
   So a page is made in one go, as a wait of a tenth of a second is hardly seen.
 - **The memory** (V0.5) is short: 15400 words are left at the worst after step 3, for the code
   of steps 4 to 7 and the marks of step 7, which take 900. `test_memory` watches it.
 - **A copy of `USERS.TXT` gives weak passwords away** (V0.4). Whoever has one can try far more passwords a second on a PC than the R6 can, so a short password can
   be found. The README must say so.
-- **The time of the hash** (V0.4) on the R6 (2026-12-14, NiceMon's dev-V3.4 at 40732bb), in ms.
-  The server's start takes 5 ms more. Three logins at once would hold a round up for 45 ms, or
-  75 as lines, by these.
+- **The time of the hash** (V0.4) on the R6 (2026-12-16, NiceMon V3.4, with `WADD` and
+  `ROR`), in ms. The server's start takes 5 ms more. Three logins at once would hold a round
+  up for 45 ms, or 80 as lines, by these. An iteration took 3.9 ms before `WADD` and `ROR`.
 
   | | With `COMPILE` | As lines |
   |---|---:|---:|
-  | The start of a hash | 20 | 60 |
-  | A slice | 15 | 25 |
-  | An iteration | 3.9 | 22 |
+  | The start of a hash | 24 | 69 |
+  | A slice | 15 | 27 |
+  | An iteration | 0.97 | 20 |
 - **COMPILE is new** (V0.4). The tests run the hash both ways, compiled and as lines.
 - **The time of UTF-8** (V0.1): `PROCSEND` visits each character in BASIC. A page
   of 20 lines of 78 takes 56 ms on the R6, and 93 ms when all are Danish letters.
