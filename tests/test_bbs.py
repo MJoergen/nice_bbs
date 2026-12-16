@@ -36,6 +36,8 @@ WARN = b"Telnet sends your password in the clear: use one that you have nowhere 
 BANNER = (b"\xff\xfd\0\r\nNICE BBS V0.5\r\nA bulletin board in BASIC on a MEGA65\r\n" + WARN
           + b"\r\nYour name: ")
 FULL = b"\r\nThe board is full, with %s. Please try again later.\r\n"
+MANY = "\r\nToo many connections from your address. Please try again in a minute.\r\n"
+SAME = "\r\nThere are %d callers from your address already. Please try again later.\r\n"
 # A line that sends each line of the caller back as it was understood, for the
 # tests of the terminal, in place of the session
 # The seconds for a LOAD and what is typed after it, which take 6 on a quiet PC
@@ -44,6 +46,9 @@ START = 90
 TYPED = 2 * START
 # One iteration of the password's hash, so that a login takes no time
 FAST = "@SET ITER = 1\r"
+# Every caller of the bridge has one address, which may then have all the sessions,
+# and connect as often as the tests do
+OPEN = "@SET ASES = 3: ACON = 1000\r"
 PASSWORD = "secret password"
 # What a new caller sends to register, all at once
 REGISTER = f"y\r\n{PASSWORD}\r\n{PASSWORD}\r\n".encode()
@@ -165,8 +170,12 @@ class Server(unittest.TestCase):
         return bbs
 
     def fast(self, keys: str) -> str:
-        """The keys with FAST, unless a test has an ITER of its own."""
-        return keys if "ITER" in keys else keys.replace("RUN\r", FAST + "RUN\r", 1)
+        """The keys with FAST and OPEN, unless a test has settings of its own for them."""
+        if "ITER" not in keys:
+            keys = keys.replace("RUN\r", FAST + "RUN\r", 1)
+        if "ASES" not in keys and "ACON" not in keys:
+            keys = keys.replace("RUN\r", OPEN + "RUN\r", 1)
+        return keys
 
     def connect(self, bbs: Bbs) -> socket.socket:
         """The board refuses a caller until its channel listens, which it
@@ -671,16 +680,18 @@ class TestCallers(Server):
 
     def test_full(self) -> None:
         """A fourth caller is told so, also one who types at once, and gets
-        in after another has left."""
+        in after another has left. The log tells of the first of a minute."""
         bbs = self.start()
         callers = self.callers(bbs)
+        away = r"  4  \S+ +turned away, the board is full$"
         for k in range(1, 6):
             s = self.connect(bbs)
             s.sendall(b"dora\r\nl\r\n" * (k % 2))
             self.assertEqual(self.rest(s).encode(), FULL % b"3 callers")
             s.close()
-            self.assertTrue(bbs.wait(r"  4  \S+ +turned away, the board is full$", count=k), bbs.console)
-            time.sleep(0.1)             # until the channel listens again
+            self.assertTrue(bbs.wait(away), bbs.console)
+            time.sleep(0.2)             # until the channel listens again
+        self.assertEqual(len(re.findall(away, bbs.console, re.M)), 1, bbs.console)
         callers[1].sendall(b"q\r\n")
         self.rest(callers[1])
         callers[1].close()
@@ -2091,6 +2102,87 @@ class TestInternet(Server):
         while text not in c.received:
             self.assertLess(time.monotonic(), end, c.received)
             time.sleep(0.02)
+
+    def knock(self, bbs: Bbs, ip: str) -> bytes:
+        """What a caller from ip gets up to the name or the close, after which
+        it hangs up. A channel that has just closed may take a moment to
+        listen, and the board is full until then."""
+        end = time.monotonic() + 10
+        while True:
+            c = bbs.connect(Script(), ip)
+            while not (c.received.endswith(b"Your name: ") or c.got_fin):
+                self.assertLess(time.monotonic(), end, (c.received, bbs.console))
+                time.sleep(0.02)
+            with bbs.peer.lock:
+                c.close()
+            if not c.received.startswith(FULL[:20]) or time.monotonic() > end:
+                return c.received
+            time.sleep(0.05)
+
+    def test_sessions_of_an_address(self) -> None:
+        """A third caller from one address is refused while two are on, and
+        one from another address is not."""
+        bbs = self.start(LOAD + "@SET ASES = 2: ACON = 1000\rRUN\r")
+        self.login(bbs)
+        b = self.login(bbs, "bo")
+        s = self.connect(bbs)
+        self.assertEqual(self.rest(s), SAME % 2)
+        s.close()
+        self.assertTrue(bbs.wait(r"  3  \S+ +refused, 2 callers from this address$"), bbs.console)
+        self.assertEqual(self.knock(bbs, "10.0.0.3"), BANNER)
+        self.ask(b, "q", "Goodbye, BO.\r\n")
+        b.close()
+        self.call(bbs)
+        self.assertNotRegex(bbs.console, r" in \d+$")
+
+    def test_connections_of_an_address(self) -> None:
+        """After ACON in a minute an address is refused for the rest of it,
+        with one line in the log, and another address is not. A caller
+        turned away by a full board counts too."""
+        bbs = self.start(LOAD + "@SET ASES = 3: ACON = 3\rRUN\r")
+        start = time.monotonic()
+        for k in range(1, 4):
+            s = self.connect(bbs)
+            self.assertEqual(get(s, len(BANNER)), BANNER)
+            s.close()
+            self.assertTrue(bbs.wait("hung up$", count=k), bbs.console)
+            time.sleep(0.1)
+        for _ in range(3):
+            s = self.connect(bbs)
+            self.assertEqual(self.rest(s), MANY)
+            s.close()
+            time.sleep(0.1)
+        refused = r"  \d  \S+ +refused, more than 3 connections in a minute from this address$"
+        self.assertEqual(len(re.findall(refused, bbs.console, re.M)), 1, bbs.console)
+        self.assertNotIn("connected", bbs.console.split("hung up")[-1])
+        time.sleep(0.5)                 # until the channels listen, as a full board counts too
+        self.assertEqual(self.knock(bbs, "10.0.0.3"), BANNER, bbs.console)
+        time.sleep(max(0.0, start + 61 - time.monotonic()))
+        self.call(bbs)
+        self.assertNotRegex(bbs.console, r" in \d+$")
+
+    def test_table_full(self) -> None:
+        """A new address takes the row of the oldest, whose count starts
+        again."""
+        bbs = self.start(LOAD + "@SET TMAX = 2: ASES = 3: ACON = 1\rRUN\r")
+        for ip, answer in (("10.0.0.3", BANNER), ("10.0.0.3", MANY.encode()), ("10.0.0.4", BANNER),
+                           ("10.0.0.5", BANNER), ("10.0.0.3", BANNER), ("10.0.0.5", MANY.encode())):
+            self.assertEqual(self.knock(bbs, ip), answer, ip)
+        self.assertNotRegex(bbs.console, r" in \d+$")
+
+    def test_login_time(self) -> None:
+        """One who does not log in in LOGIN seconds is logged off, and one
+        who did stays on."""
+        bbs = self.start(LOAD + "@SET LOGIN = 2\rRUN\r")
+        s = self.call(bbs)
+        start = time.monotonic()
+        a = self.login(bbs)
+        self.assertEqual(self.rest(s), "\r\nYou did not log in in time. Goodbye.\r\n")
+        self.assertLess(time.monotonic() - start, 4)
+        self.assertTrue(bbs.wait(r"  1  \S+ +no login in 2 seconds, logged off$"), bbs.console)
+        time.sleep(max(0.0, start + 3 - time.monotonic()))
+        self.assertIn("ANNA", self.ask(a, "w"))
+        self.assertNotRegex(bbs.console, r" in \d+$")
 
     def test_sequence_numbers(self) -> None:
         """The board's first sequence numbers of 100 connections: every bit

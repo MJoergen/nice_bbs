@@ -82,17 +82,18 @@ below it in this table, or its own. `make renumber` writes their lines here:
 
 | Lines | Layer |
 |---|---|
-| 10000–11580 | The settings (port, limits), `DIM`, the start, and the main loop |
+| 10000–11780 | The settings (port, limits), `DIM`, the start, and the main loop |
 | 12000–14280 | The sysop's lists of users and of forums |
 | 15000–18750 | The sysop's keys and screen |
-| 19000–20360 | Connections: listen, accept, close, timeouts |
+| 19000–20760 | Connections: listen, accept, close, timeouts |
 | 21000–27610 | The states of a session: name, menu, list, read, compose, register, and password |
 | 28000–29410 | The terminal: the telnet filter, the line editor, `PROCSEND` |
 | 30000–33130 | The store: the only code that touches the card, of the forum in `FM`, and the forums' list |
 | 34000–34740 | The log, and its file |
 | 35000–37860 | The users' store, which touches the card too, and calls the hash |
 | 38000–38090 | The error handler |
-| 39000–40590 | The hash, which calls nothing |
+| 39000–39440 | The table of addresses, for the limits of each, which calls nothing |
+| 40000–41590 | The hash, which calls nothing |
 
 **The line numbers** have 5 digits, from 10000 in steps of 10. A layer starts at a multiple
 of 1000, with `REM ###`, and a section, mostly a procedure or a function with the remark
@@ -778,8 +779,9 @@ The rules:
 - **Connections of one address**: more than `ACON`, 6, in a minute, and the address is
   refused for the rest of that minute.
 - **A refused caller** gets one line and a close, as the full board's does, and no session.
-  The log tells of the first refusal of an address in a minute, with the count of the
-  minute before, so a flood of connections is a line a minute and not a line each.
+  The log tells of the first refusal of an address in its minute, so a flood of connections
+  is a line a minute and not a line each. A caller turned away by a full board counts as a
+  connection, and is a refusal for the log too.
 - **The time to log in**: a caller who has not logged in after `LOGIN` seconds, 60, is
   logged off, so a scanner that connects and waits holds a session for a minute and not
   for 5.
@@ -825,8 +827,13 @@ Steps, each with its tests:
    `tcppeer.py` stays as it is. In niceemu (2026-12-16) each of the 32 bits of the board's
    first sequence number is set in about half of 100 connections. The board's own are not
    tested, as a socket of the PC does not show them.
-2. [ ] The table of addresses: `ASES`, `ACON`, the refusals, their lines in the log, and
+2. [x] The table of addresses: `ASES`, `ACON`, the refusals, their lines in the log, and
        `LOGIN`
+
+   The tests set `ASES` to 3 and `ACON` to 1000, as all their callers have one address, but
+   where a test has its own. A refused caller who does not hang up holds the channel for
+   `TCLOSE`, as any closing one does, which step 4 looks at. With all full, 8763 words are
+   left, 140 fewer than in V0.5.
 3. [ ] The limits of a user and of a day: `AWRONG`, `AREG`, `DREG`, the names that are not
        allowed, and `UPOST`
 4. [ ] Hostile input, in each state of a session: random bytes, telnet's options without an

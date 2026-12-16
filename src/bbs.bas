@@ -30,100 +30,108 @@
 10350 REM The iterations of a password's hash, the microseconds after a wrong
 10360 REM one, the characters of a name, and the messages that L lists
 10370 ITER = 1000: PWAIT = 3000000: AMAX = 16: LISTN = 20
-10380 REM The minutes without input after which a caller is logged off
-10390 IDLE = 5
+10380 REM The limits of an address: the rows of the table of addresses, its
+10390 REM sessions at once, and its connections in a minute. The seconds that a
+10400 REM caller has to log in.
+10410 TMAX = 32: ASES = 2: ACON = 6: LOGIN = 60
+10420 REM The minutes without input after which a caller is logged off
+10430 IDLE = 5
 
-10400 REM ## UP: 1 while the channel has a caller. AD$: the caller's address.
-10410 REM TC: when the close began. TL: when the last input came.
-10420 REM SI$: when the caller came, or gave a name. LA$: the last command.
-10430 REM TE: when the session ended, whose queue is still sent.
-10440 REM NF: the channel that tells a caller that the board is full
-10450 NF = NCH + 1
-10460 DIM UP(NCH), AD$(NF), TC(NF), TL(NCH)
-10470 DIM SI$(NCH), LA$(NCH)
-10480 DIM TE(NCH)
+10500 REM ## UP: 1 while the channel has a caller. AD$: the caller's address.
+10510 REM TC: when the close began. TL: when the last input came. TB: when
+10520 REM the caller came.
+10530 REM SI$: when the caller came, or gave a name. LA$: the last command.
+10540 REM TE: when the session ended, whose queue is still sent.
+10550 REM NF: the channel that tells a caller that the board is full
+10560 NF = NCH + 1
+10570 DIM UP(NCH), AD$(NF), TC(NF), TL(NCH), TB(NCH)
+10580 DIM SI$(NCH), LA$(NCH)
+10590 DIM TE(NCH)
 
-10500 REM ## The input. IB$: bytes not looked at yet. LN$: the line so far.
-10510 REM CR: 1 after a CR. TN: the state of the telnet filter. UL, UB: the
-10520 REM bytes of a letter in UTF-8 still to come, and what its last one adds.
-10530 DIM IB$(NCH), LN$(NCH), CR(NCH), TN(NCH), UL(NCH), UB(NCH)
+10600 REM ## The input. IB$: bytes not looked at yet. LN$: the line so far.
+10610 REM CR: 1 after a CR. TN: the state of the telnet filter. UL, UB: the
+10620 REM bytes of a letter in UTF-8 still to come, and what its last one adds.
+10630 DIM IB$(NCH), LN$(NCH), CR(NCH), TN(NCH), UL(NCH), UB(NCH)
 
-10600 REM ## The output: row N of OQ$ is the queue, sent up to OH, filled up to OT.
-10610 REM It holds one visit's: a page, telnet's answers, and the last words.
-10620 OMAX = LISTN + BMAX + 10
-10630 DIM OQ$(NCH, OMAX), OH(NCH), OT(NCH)
+10700 REM ## The output: row N of OQ$ is the queue, sent up to OH, filled up to OT.
+10710 REM It holds one visit's: a page, telnet's answers, and the last words.
+10720 OMAX = LISTN + BMAX + 10
+10730 DIM OQ$(NCH, OMAX), OH(NCH), OT(NCH)
 
-10700 REM ## The hash, at PROCHASH. KN: the iterations that row N still needs, and KT%
-10710 REM what they give. The compiled function has the names that start with X.
-10720 DIM SK%(63), SI%(7), SW%(63), SH%(7)
-10730 DIM KN(NCH), KI%(NCH, 7), KO%(NCH, 7), KU%(NCH, 7), KT%(NCH, 7)
+10800 REM ## The hash, at PROCHASH. KN: the iterations that row N still needs, and KT%
+10810 REM what they give. The compiled function has the names that start with X.
+10820 DIM SK%(63), SI%(7), SW%(63), SH%(7)
+10830 DIM KN(NCH), KI%(NCH, 7), KO%(NCH, 7), KU%(NCH, 7), KT%(NCH, 7)
 
-10800 REM ## The forums, with the state of each in the arrays from MP% on, as at
-10810 REM PROCSCAN. FT$: their names, "" for none, and FCNT: how many have one. FM:
-10820 REM the one that the store uses, which is CF of a caller, or SF of the sysop.
-10830 REM MP%: the offset of each message plus 1, or 0, negative for a deleted one.
-10840 DIM FT$(FMAX), MP%(FMAX, NMAX), MTOP(FMAX), MCNT(FMAX), MDEL(FMAX), WOK(FMAX), TORN(FMAX): FM = 1: FCNT = 1
-10850 REM BN, BD$: the lines of a body, which channel N writes or reads, and in
-10860 REM row 0 the sysop. HF$: the fields of a record.
-10870 DIM BN(NCH), BD$(NCH, BMAX), HF$(6)
+10900 REM ## The forums, with the state of each in the arrays from MP% on, as at
+10910 REM PROCSCAN. FT$: their names, "" for none, and FCNT: how many have one. FM:
+10920 REM the one that the store uses, which is CF of a caller, or SF of the sysop.
+10930 REM MP%: the offset of each message plus 1, or 0, negative for a deleted one.
+10940 DIM FT$(FMAX), MP%(FMAX, NMAX), MTOP(FMAX), MCNT(FMAX), MDEL(FMAX), WOK(FMAX), TORN(FMAX): FM = 1: FCNT = 1
+10950 REM BN, BD$: the lines of a body, which channel N writes or reads, and in
+10960 REM row 0 the sysop. HF$: the fields of a record.
+10970 DIM BN(NCH), BD$(NCH, BMAX), HF$(6)
 
-10900 REM ## The users: the name, the date of the registration, U or L for a locked
-10910 REM one, the hash's iterations, salt, and hash, and the wrong passwords. The
-10920 REM salt and hash are words, as a string takes a word for each character.
-10930 DIM UN$(UMAX), UD$(UMAX), UF$(UMAX), UI(UMAX), US%(UMAX, 3), UH%(UMAX, 7), WR(UMAX): UCNT = 0
+11000 REM ## The users: the name, the date of the registration, U or L for a locked
+11010 REM one, the hash's iterations, salt, and hash, and the wrong passwords. The
+11020 REM salt and hash are words, as a string takes a word for each character.
+11030 DIM UN$(UMAX), UD$(UMAX), UF$(UMAX), UI(UMAX), US%(UMAX, 3), UH%(UMAX, 7), WR(UMAX): UCNT = 0
 
-11000 REM ## The sessions. ST: what a line is, 1 the name, 2 a command, 3 a subject,
-11010 REM 4 a line of a body, 0 nothing, as the session is over, and at a login 5
-11020 REM to 9, at PROCYESNO. NA$: the name. UR: the user's number after the login.
-11030 DIM ST(NCH), NA$(NCH), SU$(NCH), UR(NCH), PW$(NCH), SL$(NCH), TR(NCH), HJ(NCH), HW(NCH), CF(NCH), LP(NCH)
-11040 REM LR: the message read last, RE: the one that the post being written answers
-11050 DIM LR(NCH), RE(NCH)
-11060 REM SN%(K, F): 1 more than the mark of user K in forum F, the last message that
-11070 REM counts as seen, or 0 for none. SC: 1 when a call moved a mark.
-11080 DIM SN%(UMAX, FMAX), SC(NCH)
+11100 REM ## The table of addresses, at FNMANY
+11110 DIM AT$(TMAX), AL(TMAX), AW(TMAX), AC(TMAX), AR(TMAX): AROW = 1
 
-11100 REM ## The log's latest lines: line K is in LG$(K MOD LGN). LT: the lines so
-11110 REM far, LW: those in the file. WT: the wait from TW, the last write.
-11120 LGN = 100: DIM LG$(LGN): LT = 0: LW = 0: WT = 1000000: TW = 0: LERR = 0: QUIET = 0
-11130 REM More than EMAX errors in ETIME microseconds start the server again.
-11140 REM EC: the errors since ET
-11150 EMAX = 50: ETIME = 10000000: EC = 0: ET = 0
+11200 REM ## The sessions. ST: what a line is, 1 the name, 2 a command, 3 a subject,
+11210 REM 4 a line of a body, 0 nothing, as the session is over, and at a login 5
+11220 REM to 9, at PROCYESNO. NA$: the name. UR: the user's number after the login.
+11230 DIM ST(NCH), NA$(NCH), SU$(NCH), UR(NCH), PW$(NCH), SL$(NCH), TR(NCH), HJ(NCH), HW(NCH), CF(NCH), LP(NCH)
+11240 REM LR: the message read last, RE: the one that the post being written answers
+11250 DIM LR(NCH), RE(NCH)
+11260 REM SN%(K, F): 1 more than the mark of user K in forum F, the last message that
+11270 REM counts as seen, or 0 for none. SC: 1 when a call moved a mark.
+11280 DIM SN%(UMAX, FMAX), SC(NCH)
 
-11200 REM ## The sysop's screen, whose state is at PROCKEY
-11210 TODAY = 0: VW = 0: KM$ = "": KD$ = "": KT$ = "": KQ$ = "": KE = 0: PG = 0: PB = 0: VB = 0: CK$ = "": TS = 0: DONE = 0: UG = 0: PU = 0
-11220 REM What has to be drawn again: the sessions, messages, log, bottom row
-11230 RS = 1: RM = 1: RL = 1: RB = 1
+11300 REM ## The log's latest lines: line K is in LG$(K MOD LGN). LT: the lines so
+11310 REM far, LW: those in the file. WT: the wait from TW, the last write.
+11320 LGN = 100: DIM LG$(LGN): LT = 0: LW = 0: WT = 1000000: TW = 0: LERR = 0: QUIET = 0
+11330 REM More than EMAX errors in ETIME microseconds start the server again.
+11340 REM EC: the errors since ET
+11350 EMAX = 50: ETIME = 10000000: EC = 0: ET = 0
 
-11300 REM ## The start
-11310 IF SCRN THEN CLS
-11320 PRINT "NICE BBS "; VER$
-11330 IF PEEK(0xFFFFFFB0) = 0 THEN DHCP
-11340 IF PEEK(0xFFFFFFB0) = 0 THEN PRINT "The BBS needs an IP address": END
-11350 TRAP 38000
-11360 PROCSTARTHASH: PROCSTARTLOG: PROCFORUMS: PROCUSERS: PROCSEENS
-11370 IF SCRN THEN PROCFRAME: GOTO 11420
-11380 IF WOK(FM) THEN PRINT "Messages: "; MCNT(FM) ELSE PRINT "The messages cannot be read"
-11390 PRINT "Port "; PORT; ", Q stops the server"
+11400 REM ## The sysop's screen, whose state is at PROCKEY
+11410 TODAY = 0: VW = 0: KM$ = "": KD$ = "": KT$ = "": KQ$ = "": KE = 0: PG = 0: PB = 0: VB = 0: CK$ = "": TS = 0: DONE = 0: UG = 0: PU = 0
+11420 REM What has to be drawn again: the sessions, messages, log, bottom row
+11430 RS = 1: RM = 1: RL = 1: RB = 1
 
-11400 REM ## The main loop: a key of the sysop, and a visit to every channel.
-11410 REM BASIC looks for CTRL-C now and then only, so GET mostly takes it
-11420 DO
-11430  GET K$
-11440  IF K$ <> "" THEN FM = SF: PROCKEY(K$)
-11450  IF DONE THEN EXIT
-11460  FOR N = 1 TO NCH: PROCCHAN(N): NEXT N
-11470  PROCFULL
-11480  IF SCRN THEN FM = SF: PROCDRAW
-11490  IF PU > 0 THEN PROCRESET
-11500  PROCSAVELOG(WT)
-11510 LOOP
-11520 FOR N = 1 TO NCH: PROCPUTSEEN(N): NEXT N
-11530 TCP CLOSE
-11540 PROCLOG(0, "stopped the server")
-11550 PROCSAVELOG(0)
-11560 IF SCRN THEN CLS: CURSOR ON
-11570 PRINT "The server is stopped"
-11580 END
+11500 REM ## The start
+11510 IF SCRN THEN CLS
+11520 PRINT "NICE BBS "; VER$
+11530 IF PEEK(0xFFFFFFB0) = 0 THEN DHCP
+11540 IF PEEK(0xFFFFFFB0) = 0 THEN PRINT "The BBS needs an IP address": END
+11550 TRAP 38000
+11560 PROCSTARTHASH: PROCSTARTLOG: PROCFORUMS: PROCUSERS: PROCSEENS
+11570 IF SCRN THEN PROCFRAME: GOTO 11620
+11580 IF WOK(FM) THEN PRINT "Messages: "; MCNT(FM) ELSE PRINT "The messages cannot be read"
+11590 PRINT "Port "; PORT; ", Q stops the server"
+
+11600 REM ## The main loop: a key of the sysop, and a visit to every channel.
+11610 REM BASIC looks for CTRL-C now and then only, so GET mostly takes it
+11620 DO
+11630  GET K$
+11640  IF K$ <> "" THEN FM = SF: PROCKEY(K$)
+11650  IF DONE THEN EXIT
+11660  FOR N = 1 TO NCH: PROCCHAN(N): NEXT N
+11670  PROCFULL
+11680  IF SCRN THEN FM = SF: PROCDRAW
+11690  IF PU > 0 THEN PROCRESET
+11700  PROCSAVELOG(WT)
+11710 LOOP
+11720 FOR N = 1 TO NCH: PROCPUTSEEN(N): NEXT N
+11730 TCP CLOSE
+11740 PROCLOG(0, "stopped the server")
+11750 PROCSAVELOG(0)
+11760 IF SCRN THEN CLS: CURSOR ON
+11770 PRINT "The server is stopped"
+11780 END
 
 12000 REM ### The sysop's list of users, when VW is 3, in the rows of the messages.
 12010 REM UG: the users before the first row. PU: the user who gets a new
@@ -634,75 +642,101 @@
 
 19500 REM ##
 19510 DEF PROCOPEN(N)
-19520  UP(N) = 1: AD$(N) = TCPIP$(N): TL(N) = TI
-19530  SI$(N) = RIGHT$(TIME$, 8): LA$(N) = "": TODAY += 1: RS = 1
-19540  PROCLOG(N, "connected")
+19520  LOCAL A$, I, K
+19530  UP(N) = 1: AD$(N) = TCPIP$(N): TL(N) = TI: TB(N) = TI
+19540  SI$(N) = RIGHT$(TIME$, 8): LA$(N) = "": RS = 1
 19550  PROCFRESH(N)
-19560  PROCBANNER(N)
-19570 ENDPROC
-
-19600 REM ##
-19610 DEF PROCCLOSE(N)
-19620  PROCPUTSEEN(N)
-19630  UP(N) = 0: TC(N) = TI: RS = 1: OH(N) = 0: OT(N) = 0: PW$(N) = ""
-19640  TCP CLOSE#N
+19560  FOR I = 1 TO NCH
+19570   IF I <> N AND UP(I) AND AD$(I) = AD$(N) THEN K += 1
+19580  NEXT I
+19590  IF FNMANY(AD$(N)) THEN A$ = "Too many connections from your address. Please try again in a minute."
+19600  IF A$ = "" AND K >= ASES THEN A$ = "There are " + STR$(K) + " callers from your address already. Please try again later."
+19610  IF A$ <> "" THEN PROCREFUSE(N, A$, K): ENDPROC
+19620  TODAY += 1
+19630  PROCLOG(N, "connected")
+19640  PROCBANNER(N)
 19650 ENDPROC
 
-19700 REM ## The session is over, and the channel closes when the queue is sent
-19710 DEF PROCEND(N)
-19720  ST(N) = 0: TE(N) = TI: RS = 1
-19730 ENDPROC
+19700 REM ## A caller who gets the line A$ and no session. The log tells only of the
+19710 REM first refusal of an address in a minute, so a flood of them is one line.
+19720 DEF PROCREFUSE(N, A$, K)
+19730  ST(N) = 0: NA$(N) = "": UR(N) = 0: TE(N) = TI
+19740  PROCSEND(N, NL$ + A$ + NL$)
+19750  IF FNTELL = 0 THEN ENDPROC
+19760  IF K >= ASES THEN A$ = STR$(K) + " callers" ELSE A$ = "more than " + STR$(ACON) + " connections in a minute"
+19770  PROCLOG(N, "refused, " + A$ + " from this address")
+19780 ENDPROC
 
-19800 REM ## A peer that vanished would hold the channel for 2 minutes
-19810 DEF PROCCLOSING(N)
-19820  IF TI - TC(N) < TCLOSE THEN ENDPROC
-19830  TCP CLOSE#N, 1
-19840  PROCLOG(N, "gone, reset")
+19800 REM ##
+19810 DEF PROCCLOSE(N)
+19820  PROCPUTSEEN(N)
+19830  UP(N) = 0: TC(N) = TI: RS = 1: OH(N) = 0: OT(N) = 0: PW$(N) = ""
+19840  TCP CLOSE#N
 19850 ENDPROC
 
-19900 REM ## An idle caller holds a channel that another one may want
-19910 DEF PROCIDLE(N)
-19920  IF TI - TL(N) < IDLE * 60000000 THEN ENDPROC
-19930  PROCSEND(N, NL$ + "You were idle for too long. Goodbye." + NL$)
-19940  PROCLOG(N, "idle for " + STR$(IDLE) + " minutes, logged off")
-19950  PROCEND(N)
-19960 ENDPROC
+19900 REM ## The session is over, and the channel closes when the queue is sent
+19910 DEF PROCEND(N)
+19920  ST(N) = 0: TE(N) = TI: RS = 1
+19930 ENDPROC
 
-20000 REM ## For the sysop
-20010 DEF PROCTHROWOUT(N)
-20020  PROCSEND(N, NL$ + "The sysop has ended your call. Goodbye." + NL$)
-20030  PROCLOG(N, "thrown out by the sysop")
-20040  PROCEND(N)
+20000 REM ## A peer that vanished would hold the channel for 2 minutes
+20010 DEF PROCCLOSING(N)
+20020  IF TI - TC(N) < TCLOSE THEN ENDPROC
+20030  TCP CLOSE#N, 1
+20040  PROCLOG(N, "gone, reset")
 20050 ENDPROC
 
-20100 REM ## The channel NF. It listens while no other does, and has no session.
-20110 DEF PROCFULL
-20120  LOCAL A$, K, S
-20130  S = TCPSTATE(NF)
-20140  IF S = 5 OR S = 1 THEN ENDPROC
-20150  IF S = 4 THEN PROCCLOSING(NF): ENDPROC
-20160  IF S = 0 THEN
-20170   IF FNROOM = 0 THEN TCP LISTEN#NF, PORT
-20180  ENDPROC
-20190 ENDIF
-20200 IF S > 0 THEN
-20210  AD$(NF) = TCPIP$(NF)
-20220  A$ = STR$(NCH) + " callers"
-20230  IF NCH = 1 THEN A$ = "1 caller"
-20240  TCP SEND#NF, NL$ + "The board is full, with " + A$ + ". Please try again later." + NL$, K
-20250  PROCLOG(NF, "turned away, the board is full")
-20260 ENDIF
-20270 TC(NF) = TI
-20280 TCP CLOSE#NF
-20290 ENDPROC
+20100 REM ## An idle caller holds a channel that another one may want, and so does
+20110 REM one who does not log in, such as a scanner of ports. A hash waits.
+20120 DEF PROCIDLE(N)
+20130  IF UR(N) = 0 AND KN(N) = 0 AND TI - TB(N) >= LOGIN * 1000000 THEN
+20140   PROCSEND(N, NL$ + "You did not log in in time. Goodbye." + NL$)
+20150   PROCLOG(N, "no login in " + STR$(LOGIN) + " seconds, logged off")
+20160   PROCEND(N)
+20170  ENDPROC
+20180 ENDIF
+20190 IF TI - TL(N) < IDLE * 60000000 THEN ENDPROC
+20200 PROCSEND(N, NL$ + "You were idle for too long. Goodbye." + NL$)
+20210 PROCLOG(N, "idle for " + STR$(IDLE) + " minutes, logged off")
+20220 PROCEND(N)
+20230 ENDPROC
 
-20300 REM ## Whether a channel for a session listens
-20310 DEF FNROOM
-20320  LOCAL I
-20330  FOR I = 1 TO NCH
-20340   IF TCPSTATE(I) = 5 THEN = 1
-20350  NEXT I
-20360 = 0
+20300 REM ## For the sysop
+20310 DEF PROCTHROWOUT(N)
+20320  PROCSEND(N, NL$ + "The sysop has ended your call. Goodbye." + NL$)
+20330  PROCLOG(N, "thrown out by the sysop")
+20340  PROCEND(N)
+20350 ENDPROC
+
+20400 REM ## The channel NF. It listens while no other does, and has no session.
+20410 DEF PROCFULL
+20420  LOCAL A$, K, S
+20430  S = TCPSTATE(NF)
+20440  IF S = 5 OR S = 1 THEN ENDPROC
+20450  IF S = 4 THEN PROCCLOSING(NF): ENDPROC
+20460  IF S = 0 THEN
+20470   IF FNROOM = 0 THEN TCP LISTEN#NF, PORT
+20480  ENDPROC
+20490 ENDIF
+20500 IF S > 0 THEN
+20510  AD$(NF) = TCPIP$(NF)
+20520  K = FNMANY(AD$(NF))
+20530  A$ = STR$(NCH) + " callers"
+20540  IF NCH = 1 THEN A$ = "1 caller"
+20550  TCP SEND#NF, NL$ + "The board is full, with " + A$ + ". Please try again later." + NL$, K
+20560  IF FNTELL THEN PROCLOG(NF, "turned away, the board is full")
+20570 ENDIF
+20580 TC(NF) = TI
+20590 TCP CLOSE#NF
+20600 ENDPROC
+
+20700 REM ## Whether a channel for a session listens
+20710 DEF FNROOM
+20720  LOCAL I
+20730  FOR I = 1 TO NCH
+20740   IF TCPSTATE(I) = 5 THEN = 1
+20750  NEXT I
+20760 = 0
 
 21000 REM ### The session. A routine that ends it calls PROCEND, and the connections'
 21010 REM layer closes it. GNU telnet drops a byte of a typed letter until it
@@ -1875,133 +1909,165 @@
 38080 IF EC > EMAX THEN PROCNOTE("Too many errors, the server starts again"): RUN
 38090 RESUME NEXT
 
-39000 REM ### The hash of a password: PBKDF2 with HMAC-SHA-256, of 32 bytes. Row N
-39010 REM is a channel, or 0 for the sysop. PROCHASH starts it, with the password
-39020 REM P$ of up to 64 characters, the salt S$ of 32 hex digits, and I
-39030 REM iterations, and PROCSLICE goes on until KN(N) is 0. FNDIGEST$ is it.
-39040 DEF PROCHASH(N, P$, S$, I)
-39050  LOCAL J, K
-39060  PROCPAD(P$, 0x36363636)
-39070  FOR K = 0 TO 7: KI%(N, K) = SH%(K): NEXT K
-39080  PROCPAD(P$, 0x5C5C5C5C)
-39090  FOR K = 0 TO 7: KO%(N, K) = SH%(K): NEXT K
-39100  REM The first iteration: the salt and the number 1, with the inner key
-39110  FOR K = 0 TO 15: SW%(K) = 0: NEXT K
-39120  FOR K = 0 TO 3: SW%(K) = FNWORD(MID$(S$, 8 * K + 1, 8)): NEXT K
-39130  SW%(4) = 1: SW%(5) = 0x80000000: SW%(15) = 672
-39140  FOR K = 0 TO 7: SH%(K) = KI%(N, K): NEXT K
-39150  J = FNSHA(N, 0)
-39160  REM and its digest, with the outer key
-39170  FOR K = 0 TO 7: SW%(K) = SH%(K): SH%(K) = KO%(N, K): NEXT K
-39180  PROCPADDING
-39190  J = FNSHA(N, 0)
-39200  FOR K = 0 TO 7: KU%(N, K) = SH%(K): KT%(N, K) = SH%(K): NEXT K
-39210  KN(N) = I - 1
-39220 ENDPROC
+39000 REM ### The table of addresses, in memory only. AT$: an address, AL: when it
+39010 REM last came, AW: when its minute began, AC: its connections in that
+39020 REM minute, AR: 1 when the log has told of a refusal in it. A count is 0
+39030 REM again when its window is over, so no timer runs through the table.
+39040 REM FNMANY counts a connection of the address A$, whose row is then
+39050 REM AROW, and is 1 when it has too many.
+39060 DEF FNMANY(A$)
+39070  AROW = FNAROW(A$): AL(AROW) = TI
+39080  IF TI - AW(AROW) >= 60000000 THEN AW(AROW) = TI: AC(AROW) = 0: AR(AROW) = 0
+39090  AC(AROW) += 1
+39100  IF AC(AROW) > ACON THEN = 1
+39110 = 0
 
-39300 REM ## Iterations for up to about 10 ms, and one at least
-39310 DEF PROCSLICE(N)
-39320  LOCAL J, T
-39330  T = TI: PROCPADDING
-39340  DO WHILE KN(N) > 0 AND TI - T < 8000
-39350   J = FNSHA(N, 1): KN(N) -= 1
-39360  LOOP
-39370 ENDPROC
+39200 REM ## The row of the address A$: its own, or the oldest, which it takes
+39210 DEF FNAROW(A$)
+39220  LOCAL I, R
+39230  R = 1
+39240  FOR I = 2 TO TMAX
+39250   IF AL(I) < AL(R) THEN R = I
+39260  NEXT I
+39270  FOR I = 1 TO TMAX
+39280   IF AT$(I) = A$ THEN R = I
+39290  NEXT I
+39300  IF AT$(R) <> A$ THEN AT$(R) = A$: AW(R) = TI: AC(R) = 0: AR(R) = 0
+39310 = R
 
-39400 REM ##
-39410 DEF FNDIGEST$(N)
-39420  LOCAL A$, K
-39430  FOR K = 0 TO 7: A$ += HEX$(KT%(N, K)): NEXT K
-39440 = A$
+39400 REM ## Whether the log is to tell of a refusal of the address in row AROW
+39410 DEF FNTELL
+39420  IF AR(AROW) THEN = 0
+39430  AR(AROW) = 1
+39440 = 1
 
-39500 REM ## The state after the password's block, each byte of it XOR X's
-39510 DEF PROCPAD(P$, X)
-39520  LOCAL J, K
-39530  P$ += STRING$(64 - LEN(P$), CHR$(0))
-39540  FOR K = 0 TO 15
-39550   J = 4 * K + 1
-39560   SW%(K) = X XOR (ASC(MID$(P$, J, 1)) << 24 OR ASC(MID$(P$, J + 1, 1)) << 16 OR ASC(MID$(P$, J + 2, 1)) << 8 OR ASC(MID$(P$, J + 3, 1)))
-39570  NEXT K
-39580  FOR K = 0 TO 7: SH%(K) = SI%(K): NEXT K
-39590  J = FNSHA(0, 0)
-39600 ENDPROC
+40000 REM ### The hash of a password: PBKDF2 with HMAC-SHA-256, of 32 bytes. Row N
+40010 REM is a channel, or 0 for the sysop. PROCHASH starts it, with the password
+40020 REM P$ of up to 64 characters, the salt S$ of 32 hex digits, and I
+40030 REM iterations, and PROCSLICE goes on until KN(N) is 0. FNDIGEST$ is it.
+40040 DEF PROCHASH(N, P$, S$, I)
+40050  LOCAL J, K
+40060  PROCPAD(P$, 0x36363636)
+40070  FOR K = 0 TO 7: KI%(N, K) = SH%(K): NEXT K
+40080  PROCPAD(P$, 0x5C5C5C5C)
+40090  FOR K = 0 TO 7: KO%(N, K) = SH%(K): NEXT K
+40100  REM The first iteration: the salt and the number 1, with the inner key
+40110  FOR K = 0 TO 15: SW%(K) = 0: NEXT K
+40120  FOR K = 0 TO 3: SW%(K) = FNWORD(MID$(S$, 8 * K + 1, 8)): NEXT K
+40130  SW%(4) = 1: SW%(5) = 0x80000000: SW%(15) = 672
+40140  FOR K = 0 TO 7: SH%(K) = KI%(N, K): NEXT K
+40150  J = FNSHA(N, 0)
+40160  REM and its digest, with the outer key
+40170  FOR K = 0 TO 7: SW%(K) = SH%(K): SH%(K) = KO%(N, K): NEXT K
+40180  PROCPADDING
+40190  J = FNSHA(N, 0)
+40200  FOR K = 0 TO 7: KU%(N, K) = SH%(K): KT%(N, K) = SH%(K): NEXT K
+40210  KN(N) = I - 1
+40220 ENDPROC
 
-39700 REM ## The rest of a block after a digest: the end, and the bits with the key's
-39710 DEF PROCPADDING
-39720  LOCAL K
-39730  SW%(8) = 0x80000000: SW%(15) = 768
-39740  FOR K = 9 TO 14: SW%(K) = 0: NEXT K
-39750 ENDPROC
+40300 REM ## Iterations for up to about 10 ms, and one at least
+40310 DEF PROCSLICE(N)
+40320  LOCAL J, T
+40330  T = TI: PROCPADDING
+40340  DO WHILE KN(N) > 0 AND TI - T < 8000
+40350   J = FNSHA(N, 1): KN(N) -= 1
+40360  LOOP
+40370 ENDPROC
 
-39800 REM ## The word of 8 hex digits
-39810 DEF FNWORD(A$)
-39820  LOCAL X
-39830  X = VAL("0x" + A$)
-39840  IF X >= 2 ^ 31 THEN X -= 2 ^ 32
-39850 = X
+40400 REM ##
+40410 DEF FNDIGEST$(N)
+40420  LOCAL A$, K
+40430  FOR K = 0 TO 7: A$ += HEX$(KT%(N, K)): NEXT K
+40440 = A$
 
-39900 REM ## SHA-256's constants, and its function compiled. A NiceMon before V3.4
-39910 REM has no COMPILE, which is a Syntax error, 11, there.
-39920 DEF PROCSTARTHASH
-39930  LOCAL A$, K
-39940  RESTORE 40510
-39950  FOR K = 0 TO 7: READ A$: SI%(K) = FNWORD(A$): NEXT K
-39960  FOR K = 0 TO 63: READ A$: SK%(K) = FNWORD(A$): NEXT K
-39970  QUIET = 1: FAIL = 0
-39980  COMPILE FNSHA
-39990  QUIET = 0
-40000  IF FAIL AND ER = 11 THEN PRINT "The BBS needs NiceMon V3.4 or later": END
-40010  IF FAIL THEN PROCNOTE("The hash is slow: " + ERR$(ER))
-40020  FAIL = 0: EC = 0
-40030 ENDPROC
+40500 REM ## The state after the password's block, each byte of it XOR X's
+40510 DEF PROCPAD(P$, X)
+40520  LOCAL J, K
+40530  P$ += STRING$(64 - LEN(P$), CHR$(0))
+40540  FOR K = 0 TO 15
+40550   J = 4 * K + 1
+40560   SW%(K) = X XOR (ASC(MID$(P$, J, 1)) << 24 OR ASC(MID$(P$, J + 1, 1)) << 16 OR ASC(MID$(P$, J + 2, 1)) << 8 OR ASC(MID$(P$, J + 3, 1)))
+40570  NEXT K
+40580  FOR K = 0 TO 7: SH%(K) = SI%(K): NEXT K
+40590  J = FNSHA(0, 0)
+40600 ENDPROC
 
-40100 REM ## SHA-256 of the block SW%(0) to SW%(15), from the state SH% to the next.
-40110 REM With XM% = 1 it is an iteration of row XN%: it takes KU% with the inner
-40120 REM key, then that digest with the outer one, which is the new KU%, and
-40130 REM adds it to KT%. It calls nothing and has no LOCAL, for COMPILE, and all
-40140 REM its variables have %, so that its code computes with the processor.
-40150 DEF FNSHA(XN%, XM%)
-40160  XP% = XM%
-40170  IF XM% = 1 THEN
-40180   FOR XI% = 0 TO 7: SW%(XI%) = KU%(XN%, XI%): SH%(XI%) = KI%(XN%, XI%): NEXT XI%
-40190  ENDIF
-40200  DO
-40210   FOR XI% = 16 TO 63
-40220    XA% = SW%(XI% - 15): XE% = SW%(XI% - 2)
-40230    XS% = ROR(XA%, 7) XOR ROR(XA%, 18) XOR XA% >> 3
-40240    XT% = ROR(XE%, 17) XOR ROR(XE%, 19) XOR XE% >> 10
-40250    SW%(XI%) = WADD(WADD(SW%(XI% - 16), XS%), WADD(SW%(XI% - 7), XT%))
-40260   NEXT XI%
-40270   XA% = SH%(0): XB% = SH%(1): XC% = SH%(2): XD% = SH%(3)
-40280   XE% = SH%(4): XF% = SH%(5): XG% = SH%(6): XH% = SH%(7)
-40290   FOR XI% = 0 TO 63
-40300    XS% = ROR(XE%, 6) XOR ROR(XE%, 11) XOR ROR(XE%, 25)
-40310    XT% = WADD(WADD(XH%, XS%), WADD(XG% XOR XE% AND (XF% XOR XG%), WADD(SK%(XI%), SW%(XI%))))
-40320    XS% = ROR(XA%, 2) XOR ROR(XA%, 13) XOR ROR(XA%, 22)
-40330    XS% = WADD(XS%, XA% AND XB% OR XC% AND (XA% OR XB%))
-40340    XH% = XG%: XG% = XF%: XF% = XE%: XE% = WADD(XD%, XT%)
-40350    XD% = XC%: XC% = XB%: XB% = XA%: XA% = WADD(XT%, XS%)
-40360   NEXT XI%
-40370   SH%(0) = WADD(SH%(0), XA%): SH%(1) = WADD(SH%(1), XB%)
-40380   SH%(2) = WADD(SH%(2), XC%): SH%(3) = WADD(SH%(3), XD%)
-40390   SH%(4) = WADD(SH%(4), XE%): SH%(5) = WADD(SH%(5), XF%)
-40400   SH%(6) = WADD(SH%(6), XG%): SH%(7) = WADD(SH%(7), XH%)
-40410   IF XP% = 0 THEN EXIT
-40420   REM The inner digest: its block again with the outer key
-40430   XP% = 0
-40440   FOR XI% = 0 TO 7: SW%(XI%) = SH%(XI%): SH%(XI%) = KO%(XN%, XI%): NEXT XI%
-40450  LOOP
-40460  IF XM% = 1 THEN
-40470   FOR XI% = 0 TO 7: KU%(XN%, XI%) = SH%(XI%): KT%(XN%, XI%) = KT%(XN%, XI%) XOR SH%(XI%): NEXT XI%
-40480  ENDIF
-40490 = 0
-40500 REM The first state, and the constants of the 64 rounds
-40510 DATA 6A09E667, BB67AE85, 3C6EF372, A54FF53A, 510E527F, 9B05688C, 1F83D9AB, 5BE0CD19
-40520 DATA 428A2F98, 71374491, B5C0FBCF, E9B5DBA5, 3956C25B, 59F111F1, 923F82A4, AB1C5ED5
-40530 DATA D807AA98, 12835B01, 243185BE, 550C7DC3, 72BE5D74, 80DEB1FE, 9BDC06A7, C19BF174
-40540 DATA E49B69C1, EFBE4786, 0FC19DC6, 240CA1CC, 2DE92C6F, 4A7484AA, 5CB0A9DC, 76F988DA
-40550 DATA 983E5152, A831C66D, B00327C8, BF597FC7, C6E00BF3, D5A79147, 06CA6351, 14292967
-40560 DATA 27B70A85, 2E1B2138, 4D2C6DFC, 53380D13, 650A7354, 766A0ABB, 81C2C92E, 92722C85
-40570 DATA A2BFE8A1, A81A664B, C24B8B70, C76C51A3, D192E819, D6990624, F40E3585, 106AA070
-40580 DATA 19A4C116, 1E376C08, 2748774C, 34B0BCB5, 391C0CB3, 4ED8AA4A, 5B9CCA4F, 682E6FF3
-40590 DATA 748F82EE, 78A5636F, 84C87814, 8CC70208, 90BEFFFA, A4506CEB, BEF9A3F7, C67178F2
+40700 REM ## The rest of a block after a digest: the end, and the bits with the key's
+40710 DEF PROCPADDING
+40720  LOCAL K
+40730  SW%(8) = 0x80000000: SW%(15) = 768
+40740  FOR K = 9 TO 14: SW%(K) = 0: NEXT K
+40750 ENDPROC
+
+40800 REM ## The word of 8 hex digits
+40810 DEF FNWORD(A$)
+40820  LOCAL X
+40830  X = VAL("0x" + A$)
+40840  IF X >= 2 ^ 31 THEN X -= 2 ^ 32
+40850 = X
+
+40900 REM ## SHA-256's constants, and its function compiled. A NiceMon before V3.4
+40910 REM has no COMPILE, which is a Syntax error, 11, there.
+40920 DEF PROCSTARTHASH
+40930  LOCAL A$, K
+40940  RESTORE 41510
+40950  FOR K = 0 TO 7: READ A$: SI%(K) = FNWORD(A$): NEXT K
+40960  FOR K = 0 TO 63: READ A$: SK%(K) = FNWORD(A$): NEXT K
+40970  QUIET = 1: FAIL = 0
+40980  COMPILE FNSHA
+40990  QUIET = 0
+41000  IF FAIL AND ER = 11 THEN PRINT "The BBS needs NiceMon V3.4 or later": END
+41010  IF FAIL THEN PROCNOTE("The hash is slow: " + ERR$(ER))
+41020  FAIL = 0: EC = 0
+41030 ENDPROC
+
+41100 REM ## SHA-256 of the block SW%(0) to SW%(15), from the state SH% to the next.
+41110 REM With XM% = 1 it is an iteration of row XN%: it takes KU% with the inner
+41120 REM key, then that digest with the outer one, which is the new KU%, and
+41130 REM adds it to KT%. It calls nothing and has no LOCAL, for COMPILE, and all
+41140 REM its variables have %, so that its code computes with the processor.
+41150 DEF FNSHA(XN%, XM%)
+41160  XP% = XM%
+41170  IF XM% = 1 THEN
+41180   FOR XI% = 0 TO 7: SW%(XI%) = KU%(XN%, XI%): SH%(XI%) = KI%(XN%, XI%): NEXT XI%
+41190  ENDIF
+41200  DO
+41210   FOR XI% = 16 TO 63
+41220    XA% = SW%(XI% - 15): XE% = SW%(XI% - 2)
+41230    XS% = ROR(XA%, 7) XOR ROR(XA%, 18) XOR XA% >> 3
+41240    XT% = ROR(XE%, 17) XOR ROR(XE%, 19) XOR XE% >> 10
+41250    SW%(XI%) = WADD(WADD(SW%(XI% - 16), XS%), WADD(SW%(XI% - 7), XT%))
+41260   NEXT XI%
+41270   XA% = SH%(0): XB% = SH%(1): XC% = SH%(2): XD% = SH%(3)
+41280   XE% = SH%(4): XF% = SH%(5): XG% = SH%(6): XH% = SH%(7)
+41290   FOR XI% = 0 TO 63
+41300    XS% = ROR(XE%, 6) XOR ROR(XE%, 11) XOR ROR(XE%, 25)
+41310    XT% = WADD(WADD(XH%, XS%), WADD(XG% XOR XE% AND (XF% XOR XG%), WADD(SK%(XI%), SW%(XI%))))
+41320    XS% = ROR(XA%, 2) XOR ROR(XA%, 13) XOR ROR(XA%, 22)
+41330    XS% = WADD(XS%, XA% AND XB% OR XC% AND (XA% OR XB%))
+41340    XH% = XG%: XG% = XF%: XF% = XE%: XE% = WADD(XD%, XT%)
+41350    XD% = XC%: XC% = XB%: XB% = XA%: XA% = WADD(XT%, XS%)
+41360   NEXT XI%
+41370   SH%(0) = WADD(SH%(0), XA%): SH%(1) = WADD(SH%(1), XB%)
+41380   SH%(2) = WADD(SH%(2), XC%): SH%(3) = WADD(SH%(3), XD%)
+41390   SH%(4) = WADD(SH%(4), XE%): SH%(5) = WADD(SH%(5), XF%)
+41400   SH%(6) = WADD(SH%(6), XG%): SH%(7) = WADD(SH%(7), XH%)
+41410   IF XP% = 0 THEN EXIT
+41420   REM The inner digest: its block again with the outer key
+41430   XP% = 0
+41440   FOR XI% = 0 TO 7: SW%(XI%) = SH%(XI%): SH%(XI%) = KO%(XN%, XI%): NEXT XI%
+41450  LOOP
+41460  IF XM% = 1 THEN
+41470   FOR XI% = 0 TO 7: KU%(XN%, XI%) = SH%(XI%): KT%(XN%, XI%) = KT%(XN%, XI%) XOR SH%(XI%): NEXT XI%
+41480  ENDIF
+41490 = 0
+41500 REM The first state, and the constants of the 64 rounds
+41510 DATA 6A09E667, BB67AE85, 3C6EF372, A54FF53A, 510E527F, 9B05688C, 1F83D9AB, 5BE0CD19
+41520 DATA 428A2F98, 71374491, B5C0FBCF, E9B5DBA5, 3956C25B, 59F111F1, 923F82A4, AB1C5ED5
+41530 DATA D807AA98, 12835B01, 243185BE, 550C7DC3, 72BE5D74, 80DEB1FE, 9BDC06A7, C19BF174
+41540 DATA E49B69C1, EFBE4786, 0FC19DC6, 240CA1CC, 2DE92C6F, 4A7484AA, 5CB0A9DC, 76F988DA
+41550 DATA 983E5152, A831C66D, B00327C8, BF597FC7, C6E00BF3, D5A79147, 06CA6351, 14292967
+41560 DATA 27B70A85, 2E1B2138, 4D2C6DFC, 53380D13, 650A7354, 766A0ABB, 81C2C92E, 92722C85
+41570 DATA A2BFE8A1, A81A664B, C24B8B70, C76C51A3, D192E819, D6990624, F40E3585, 106AA070
+41580 DATA 19A4C116, 1E376C08, 2748774C, 34B0BCB5, 391C0CB3, 4ED8AA4A, 5B9CCA4F, 682E6FF3
+41590 DATA 748F82EE, 78A5636F, 84C87814, 8CC70208, 90BEFFFA, A4506CEB, BEF9A3F7, C67178F2
