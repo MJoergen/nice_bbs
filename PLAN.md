@@ -760,6 +760,83 @@ a day, and for the posts of an hour; tests with hostile input, and a run of some
 days. The banner says that telnet sends passwords in the clear. Only then does
 the router forward a port.
 
+On the Internet the callers are not only people. Scanners try every telnet port, connect,
+send `root` and `admin`, or nothing, and come again; a vandal can register names and post
+until the card is full. Each of them must cost the others little, and the log and the card
+must not grow with each try.
+
+The rules:
+
+- **A table of addresses**, `TMAX` of them, 32, in memory only, has for each the time of
+  its last connection and its counts: the connections of the last minute, the wrong
+  passwords of the last hour, and the registrations of the day. A new address takes the
+  row of the oldest. It is empty at each start, so it costs nothing on the card.
+- **Sessions of one address**: at most `ASES` at once, 2, so one PC cannot take all three.
+  In niceemu every caller of the bridge is `10.0.0.2`, so the tests of several callers
+  raise it to 3, and a test of two addresses uses a `Script` of `tcppeer.py` with an
+  address of its own.
+- **Connections of one address**: more than `ACON`, 6, in a minute, and the address is
+  refused for the rest of that minute.
+- **A refused caller** gets one line and a close, as the full board's does, and no session.
+  The log tells of the first refusal of an address in a minute, with the count of the
+  minute before, so a flood of connections is a line a minute and not a line each.
+- **The time to log in**: a caller who has not logged in after `LOGIN` seconds, 60, is
+  logged off, so a scanner that connects and waits holds a session for a minute and not
+  for 5.
+- **Wrong passwords of one address**: after `AWRONG`, 10, in an hour, its callers get no
+  more questions for a password in that hour: they are told so, and the call ends. With the
+  wait of 3 seconds and the 3 of a call, a guesser has 10 tries an hour from each address.
+  A user is still never locked by wrong passwords, as V0.4 says.
+- **Registrations**: at most `AREG`, 2, from one address in a day, and `DREG`, 10, on the
+  whole board in a day, after which the question to register says that there is no room
+  today. The names `SYSOP`, `ROOT`, `ADMIN`, and `GUEST` cannot be registered.
+- **Posts**: at most `UPOST`, 10, from one user in an hour, counted in an array of `UMAX`.
+  The 11th is refused at `P` or `A`, before the subject, so no text is lost.
+- **The banner** says, after the name of the board, that telnet sends passwords in the clear.
+  That line is a setting, so a board on the LAN may leave it out.
+- **The window of a count** starts at its first event, and the count is 0 again when the
+  window is over, so no timer runs through the table.
+
+A draft of the refusals:
+
+```
+$ telnet bbs.example.net 2323
+(...)
+Too many connections from your address. Please try again in a minute.
+Connection closed by foreign host.
+
+Password: (hidden)
+That is not the password.
+There were too many wrong passwords from your address. Please try again later.
+Connection closed by foreign host.
+
+Your name: carl
+There is no user CARL. Register this name (Y/N)? y
+No more users can register today. Please try again tomorrow.
+```
+
+Steps, each with its tests:
+
+1. [ ] The line of the banner, and a `Script` with an address of its own: two addresses at
+       once in niceemu, and TCP's sequence numbers of V3.4, which show no pattern over 100
+       connections
+2. [ ] The table of addresses: `ASES`, `ACON`, the refusals, their lines in the log, and
+       `LOGIN`
+3. [ ] The limits of a user and of a day: `AWRONG`, `AREG`, `DREG`, the names that are not
+       allowed, and `UPOST`
+4. [ ] Hostile input, in each state of a session: random bytes, telnet's options without an
+       end, a flood of connections, handshakes that are never done, a caller who sends a byte
+       a minute, and GNU `telnet` on port 23, which sends its options first. Afterward the
+       server answers, and has the same memory free and no frames lost
+5. [ ] A run of a day on the LAN, on the R6, with callers from the PC who log in, read, post,
+       and hang up at random, and the memory and the log after it
+6. [ ] The router forwards the port, and a run of some days on the Internet: the log read
+       after it, the size of the files, and the README, also on the limits and on how to move
+       from V0.5
+
+Not in it: a list of addresses that the sysop bars, limits for whole networks and not only
+addresses, a cipher, which BASIC cannot do, and a sysop who calls over the network.
+
 ### V1.0: the look
 
 ANSI colors that each user may turn on, a choice of characters for terminals
