@@ -170,14 +170,15 @@ class Server(unittest.TestCase):
 
     def connect(self, bbs: Bbs) -> socket.socket:
         """The board refuses a caller until its channel listens, which it
-        does a moment after it printed its port, or after the last caller."""
+        does a moment after it printed its port, or after the last caller.
+        The board's own TCP may reset a connection that came too early."""
         end = time.monotonic() + 10
         while True:
             try:
                 s = socket.create_connection((bbs.host, bbs.port), timeout=10)
                 self.addCleanup(s.close)
                 return s
-            except ConnectionRefusedError:
+            except (ConnectionRefusedError, ConnectionResetError):
                 if time.monotonic() > end:
                     raise
                 time.sleep(0.01)
@@ -2150,7 +2151,7 @@ class TestStore(unittest.TestCase):
         for k, line in enumerate(lines + ('PRINT "DONE"', "END")):
             keys += f"{60000 + 10 * k} {line}\r"
         with self.boot(keys + "RUN\r", load == LOAD) as bbs:
-            self.assertTrue(bbs.wait("^DONE\nREADY", START if load == LOAD else TYPED), bbs.console)
+            self.assertTrue(bbs.wait(r"^DONE\nREADY\.\n", START if load == LOAD else TYPED), bbs.console)
             return bbs.console.split("\nRUN\n", 1)[1]
 
     def test_address(self) -> None:
