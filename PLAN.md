@@ -484,8 +484,10 @@ The rules:
 - **The hash** is PBKDF2 with HMAC-SHA-256, so a test can compare it with Python's `hashlib`.
   The input is the bytes in ISO 8859-1. Each iteration is two blocks of SHA-256. The number
   of iterations is the setting `ITER`, and each user's record has its own, so it can be
-  raised later. It is 300, for a login that takes about 0.35 seconds on the R6 since the
-  hash has `WADD` and `ROR` (1.3 before), or 7 with no `COMPILE`.
+  raised later. It is 1000, for a login that takes about 1.1 seconds on the R6, by the times
+  of 300 below. It was 300 until the hash had `WADD` and `ROR`, which made an iteration 4 times
+  as fast: a login took 1.3 seconds then. The users of that time keep their 300 until they
+  change their password.
 - **`COMPILE`** turns the function of SHA-256 into machine code. Where it cannot, the same
   lines run, only slower, and the log tells so. A compiled function can have no `LOCAL`, so
   its variables have names that nothing else uses. Since V3.4 is out, they all have `%`, and
@@ -939,8 +941,9 @@ The cases of V0.5:
   | Logs in (V0.4), which takes 0.35 s | 9.6 | 18 |
   | Two log in at once (V0.4), 0.65 s for both | 18 | 25 |
 
-  The rows of V0.4 are of V3.4 (2026-12-16), with `WADD` and `ROR` in the hash, where the
-  others came out the same. Before those, a login took 1.3 s, and two 2.5 s.
+  The rows of V0.4 are of V3.4 (2026-12-16), with `WADD` and `ROR` in the hash and an `ITER`
+  of 300, where the others came out the same. Before those, a login took 1.3 s, and two
+  2.5 s.
 
   So a page is made in one go, as a wait of a tenth of a second is hardly seen.
 - **The memory** (V0.5) is short: 15400 words are left at the worst after step 3, for the code

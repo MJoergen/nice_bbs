@@ -27,7 +27,7 @@
 10320 LOGF$ = "BBS.LOG"
 10330 REM The iterations of a password's hash, the microseconds after a wrong
 10340 REM one, the characters of a name, and the messages that L lists
-10350 ITER = 300: PWAIT = 3000000: AMAX = 16: LISTN = 20
+10350 ITER = 1000: PWAIT = 3000000: AMAX = 16: LISTN = 20
 10360 REM The minutes without input after which a caller is logged off
 10370 IDLE = 5
 
