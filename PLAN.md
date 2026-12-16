@@ -86,14 +86,14 @@ below it in this table, or its own. `make renumber` writes their lines here:
 | 12000–14280 | The sysop's lists of users and of forums |
 | 15000–18750 | The sysop's keys and screen |
 | 19000–20760 | Connections: listen, accept, close, timeouts |
-| 21000–27610 | The states of a session: name, menu, list, read, compose, register, and password |
-| 28000–29410 | The terminal: the telnet filter, the line editor, `PROCSEND` |
-| 30000–33130 | The store: the only code that touches the card, of the forum in `FM`, and the forums' list |
-| 34000–34740 | The log, and its file |
-| 35000–37860 | The users' store, which touches the card too, and calls the hash |
-| 38000–38090 | The error handler |
-| 39000–39440 | The table of addresses, for the limits of each, which calls nothing |
-| 40000–41590 | The hash, which calls nothing |
+| 21000–28030 | The states of a session: name, menu, list, read, compose, register, and password |
+| 29000–30410 | The terminal: the telnet filter, the line editor, `PROCSEND` |
+| 31000–34130 | The store: the only code that touches the card, of the forum in `FM`, and the forums' list |
+| 35000–35740 | The log, and its file |
+| 36000–38860 | The users' store, which touches the card too, and calls the hash |
+| 39000–39090 | The error handler |
+| 40000–41030 | The table of addresses, and the limits of the board, which call nothing |
+| 42000–43590 | The hash, which calls nothing |
 
 **The line numbers** have 5 digits, from 10000 in steps of 10. A layer starts at a multiple
 of 1000, with `REM ###`, and a section, mostly a procedure or a function with the remark
@@ -790,8 +790,10 @@ The rules:
   wait of 3 seconds and the 3 of a call, a guesser has 10 tries an hour from each address.
   A user is still never locked by wrong passwords, as V0.4 says.
 - **Registrations**: at most `AREG`, 2, from one address in a day, and `DREG`, 10, on the
-  whole board in a day, after which the question to register says that there is no room
-  today. The names `SYSOP`, `ROOT`, `ADMIN`, and `GUEST` cannot be registered.
+  whole board in a day, by the board's date. After that a name that is not known gets no
+  question to register, but a line that tells why, as for a board with no room for users.
+  The registration itself counts again, as two callers may have been asked at once. The
+  names of `NOREG$`, `SYSOP`, `ROOT`, `ADMIN`, and `GUEST`, cannot be registered.
 - **Posts**: at most `UPOST`, 10, from one user in an hour, counted in an array of `UMAX`.
   The 11th is refused at `P` or `A`, before the subject, so no text is lost.
 - **The banner** says, after the name of the board, that telnet sends passwords in the clear.
@@ -813,8 +815,8 @@ There were too many wrong passwords from your address. Please try again later.
 Connection closed by foreign host.
 
 Your name: carl
-There is no user CARL. Register this name (Y/N)? y
-No more users can register today. Please try again tomorrow.
+There is no user CARL, and no more users can register today.
+Please try again tomorrow.
 ```
 
 Steps, each with its tests:
@@ -834,8 +836,12 @@ Steps, each with its tests:
    where a test has its own. A refused caller who does not hang up holds the channel for
    `TCLOSE`, as any closing one does, which step 4 looks at. With all full, 8763 words are
    left, 140 fewer than in V0.5.
-3. [ ] The limits of a user and of a day: `AWRONG`, `AREG`, `DREG`, the names that are not
+3. [x] The limits of a user and of a day: `AWRONG`, `AREG`, `DREG`, the names that are not
        allowed, and `UPOST`
+
+   The tests open all the limits of an address, as their callers have one, but those that a
+   test sets itself. With all full, 6334 words are left, 2430 fewer than after step 2: the
+   new arrays take 730, and the code, most of all its remarks, the rest.
 4. [ ] Hostile input, in each state of a session: random bytes, telnet's options without an
        end, a flood of connections, handshakes that are never done, a caller who sends a byte
        a minute, and GNU `telnet` on port 23, which sends its options first. Afterward the

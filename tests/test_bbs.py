@@ -47,8 +47,8 @@ TYPED = 2 * START
 # One iteration of the password's hash, so that a login takes no time
 FAST = "@SET ITER = 1\r"
 # Every caller of the bridge has one address, which may then have all the sessions,
-# and connect as often as the tests do
-OPEN = "@SET ASES = 3: ACON = 1000\r"
+# and connect, register, and post as often as the tests do
+OPEN = {"ASES": 3, "ACON": 1000, "AWRONG": 1000, "AREG": 1000, "DREG": 1000, "UPOST": 1000}
 PASSWORD = "secret password"
 # What a new caller sends to register, all at once
 REGISTER = f"y\r\n{PASSWORD}\r\n{PASSWORD}\r\n".encode()
@@ -170,11 +170,12 @@ class Server(unittest.TestCase):
         return bbs
 
     def fast(self, keys: str) -> str:
-        """The keys with FAST and OPEN, unless a test has settings of its own for them."""
+        """The keys with FAST and the limits of OPEN, but those that a test sets itself."""
         if "ITER" not in keys:
             keys = keys.replace("RUN\r", FAST + "RUN\r", 1)
-        if "ASES" not in keys and "ACON" not in keys:
-            keys = keys.replace("RUN\r", OPEN + "RUN\r", 1)
+        limits = [f"{name} = {n}" for name, n in OPEN.items() if not re.search(rf"\b{name} =", keys)]
+        if limits:
+            keys = keys.replace("RUN\r", "@SET " + ": ".join(limits) + "\rRUN\r", 1)
         return keys
 
     def connect(self, bbs: Bbs) -> socket.socket:
@@ -2183,6 +2184,88 @@ class TestInternet(Server):
         time.sleep(max(0.0, start + 3 - time.monotonic()))
         self.assertIn("ANNA", self.ask(a, "w"))
         self.assertNotRegex(bbs.console, r" in \d+$")
+
+    BARRED = "There were too many wrong passwords from your address.\r\nPlease try again later.\r\n"
+
+    def test_wrong_of_an_address(self) -> None:
+        """After AWRONG wrong passwords in an hour, an address gets no more
+        questions for one, with one line in the log, and another one does."""
+        bbs = self.start(LOAD + "@SET AWRONG = 4: PWAIT = 1E5\rRUN\r")
+        self.login(bbs, "bo").close()
+        s = self.call(bbs)
+        self.ask(s, "bo", "Password: ")
+        for _ in range(2):
+            self.ask(s, "wrong", "Password: ")
+        s.sendall(b"wrong\r\n")
+        self.assertEqual(self.rest(s), "\r\nThat is not the password. Goodbye.\r\n")
+        s.close()
+        s = self.call(bbs)
+        self.ask(s, "bo", "Password: ")
+        s.sendall(b"wrong\r\n")
+        self.assertEqual(self.rest(s), "\r\nThat is not the password.\r\n" + self.BARRED)
+        s.close()
+        s = self.call(bbs)
+        s.sendall(b"bo\r\n")
+        self.assertEqual(self.rest(s), self.BARRED)
+        s.close()
+        refused = r"  \d  \S+ +refused, 4 wrong passwords in an hour from this address$"
+        self.assertTrue(bbs.wait(r"wrong password for BO$", count=4), bbs.console)
+        self.assertEqual(len(re.findall(refused, bbs.console, re.M)), 1, bbs.console)
+        c = bbs.connect(Says(f"bo\r\n{PASSWORD}\r\n".encode()), "10.0.0.3")
+        self.until_got(c, b"Welcome, BO. ")
+        self.assertNotRegex(bbs.console, r" in \d+$")
+
+    def test_registrations(self) -> None:
+        """AREG from an address in a day, and DREG on the board, after which
+        the users that there are can still log in."""
+        bbs = self.start(LOAD + "@SET AREG = 2: DREG = 3\rRUN\r")
+        self.login(bbs).close()
+        s = self.login(bbs, "bo")
+        self.ask(s, "q", "Goodbye, BO.\r\n")
+        s.close()
+        s = self.call(bbs)
+        self.assertEqual(self.ask(s, "carl", "Your name: "), "There is no user CARL, and your address can register no more\r\n"
+                         "users today. Please try again tomorrow.\r\n")
+        c = bbs.connect(Says(b"dora\r\n" + REGISTER), "10.0.0.3")
+        self.until_got(c, b"Welcome, DORA. ")
+        c = bbs.connect(Says(b"eve\r\n"), "10.0.0.4")
+        self.until_got(c, b"There is no user EVE, and no more users can register today.\r\n"
+                       b"Please try again tomorrow.\r\n")
+        self.assertIn("Welcome, ANNA. ", self.enter(s, "anna"))
+        self.assertEqual(len(re.findall("registered ", bbs.console)), 3, bbs.console)
+
+    def test_registrations_at_once(self) -> None:
+        """The limit of the day counts at the registration too, as two may
+        have been asked at the same time."""
+        bbs = self.start(LOAD + "@SET DREG = 1\rRUN\r")
+        a, b = self.call(bbs), self.call(bbs)
+        for s, name in ((a, "anna"), (b, "bo")):
+            self.ask(s, name, "(Y/N)? ")
+        self.assertIn("Welcome, ANNA. ", self.enter(a, "anna"))
+        self.ask(b, "y", "Password: ")
+        self.ask(b, PASSWORD, "Again: ")
+        self.assertEqual(self.ask(b, PASSWORD, "Your name: "), "\r\nNo more users can register today.\r\n")
+
+    def test_names_not_allowed(self) -> None:
+        """NOREG$ has them, in any case."""
+        bbs = self.start()
+        s = self.call(bbs)
+        for name in ("root", "Sysop", "ADMIN", "guest"):
+            self.assertEqual(self.ask(s, name, "Your name: "),
+                             f"There is no user {name.upper()}, and that name cannot be registered.\r\n")
+        self.assertIn("Welcome, ROOTS. ", self.enter(s, "roots"))
+
+    def test_posts_of_an_hour(self) -> None:
+        """After UPOST, P and A are refused before the subject, and another
+        user may still post."""
+        bbs = self.start(LOAD + "@SET UPOST = 2\rRUN\r")
+        s = self.login(bbs)
+        for k in (1, 2):
+            self.assertEqual(self.post(s, f"subject {k}", "text"), f"Message {k} is posted.\r\n")
+        many = "You may post 2 messages in an hour. Please try again later.\r\n"
+        for command in ("p", "a 1"):
+            self.assertEqual(self.ask(s, command), many)
+        self.assertEqual(self.post(self.login(bbs, "bo"), "subject 3", "text"), "Message 3 is posted.\r\n")
 
     def test_sequence_numbers(self) -> None:
         """The board's first sequence numbers of 100 connections: every bit

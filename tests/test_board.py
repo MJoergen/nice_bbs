@@ -193,6 +193,11 @@ class TestSysop(test_bbs.TestSysop):
 class TestInternet(test_bbs.TestInternet):
     test_two_addresses = None           # type: ignore[assignment]
     test_sequence_numbers = None        # type: ignore[assignment]
+    test_sessions_of_an_address = None  # type: ignore[assignment]
+    test_connections_of_an_address = None  # type: ignore[assignment]
+    test_table_full = None              # type: ignore[assignment]
+    test_wrong_of_an_address = None     # type: ignore[assignment]
+    test_registrations = None           # type: ignore[assignment]
     boot = TestBbs.boot                 # type: ignore[assignment]
 
     def setUp(self) -> None:

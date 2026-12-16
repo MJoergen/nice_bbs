@@ -136,7 +136,9 @@ its line after a `LOAD`:
 | 10340 | `LOGF$`, the log file, or `""` for none |
 | 10370 | `ITER`, the work in a password's hash, where a login takes longer with more. A change counts for new passwords only. `PWAIT`, the microseconds after a wrong password, `AMAX`, the characters of a name, and `LISTN`, the messages that `L` lists |
 | 10410 | `TMAX`, the addresses that the BBS keeps count of, `ASES`, the callers from one address at once, `ACON`, the connections of one address in a minute, after which it is refused for the rest of the minute, and `LOGIN`, the seconds that a caller has to log in |
-| 10430 | `IDLE`, the minutes without input before a caller is logged off |
+| 10450 | `AWRONG`, the wrong passwords from one address in an hour, after which its callers are asked for no more in that hour, `AREG`, the users who may register from one address in a day, `DREG`, those on the whole board in a day, and `UPOST`, the messages that a user may post in an hour |
+| 10460 | `NOREG$`, the names that no one can register, each between two `\|` |
+| 10480 | `IDLE`, the minutes without input before a caller is logged off |
 
 To keep a change, edit the file on the card.
 
