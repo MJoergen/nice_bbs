@@ -86,7 +86,7 @@ below it in this table, or its own. `make renumber` writes their lines here:
 | 12000–14280 | The sysop's lists of users and of forums |
 | 15000–18750 | The sysop's keys and screen |
 | 19000–20360 | Connections: listen, accept, close, timeouts |
-| 21000–27510 | The states of a session: name, menu, list, read, compose, register, and password |
+| 21000–27610 | The states of a session: name, menu, list, read, compose, register, and password |
 | 28000–29410 | The terminal: the telnet filter, the line editor, `PROCSEND` |
 | 30000–33130 | The store: the only code that touches the card, of the forum in `FM`, and the forums' list |
 | 34000–34740 | The log, and its file |
@@ -817,9 +817,14 @@ No more users can register today. Please try again tomorrow.
 
 Steps, each with its tests:
 
-1. [ ] The line of the banner, and a `Script` with an address of its own: two addresses at
+1. [x] The line of the banner, and a `Script` with an address of its own: two addresses at
        once in niceemu, and TCP's sequence numbers of V3.4, which show no pattern over 100
        connections
+
+   The second address is `Peers` in `tools/bridge.py`, which answers ARP for it, so
+   `tcppeer.py` stays as it is. In niceemu (2026-12-16) each of the 32 bits of the board's
+   first sequence number is set in about half of 100 connections. The board's own are not
+   tested, as a socket of the PC does not show them.
 2. [ ] The table of addresses: `ASES`, `ACON`, the refusals, their lines in the log, and
        `LOGIN`
 3. [ ] The limits of a user and of a day: `AWRONG`, `AREG`, `DREG`, the names that are not

@@ -15,7 +15,8 @@ niceemu's Ethernet goes to the peer of NiceMonMEGA65's tcppeer.py, and
 each connection to the PC's port becomes one from that peer to the BBS,
 whose bytes, FIN, and RST are passed on both ways. NICEMON is the
 checkout of NiceMonMEGA65, ../NiceMonMEGA65 by default. Every caller has
-the peer's address, 10.0.0.2, on the board. The tests import Bbs, and
+the peer's address, 10.0.0.2, on the board, but a Script of a test that
+names another one. The tests import Bbs, and
 LinkedBbs, whose console is on niceemu's debug link, so that a test can
 press a key during a run and read the screen.
 """
@@ -30,7 +31,7 @@ import sys
 import tempfile
 import threading
 import time
-from typing import IO, List, Optional
+from typing import IO, List, Optional, Set
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NICEMON = os.path.abspath(os.environ.get("NICEMON", os.path.join(REPO, "..", "NiceMonMEGA65")))
@@ -43,7 +44,8 @@ for _path, _how in ((NICEEMU, f"make -C {NICEMON}/nice_cpu/emulator build"),
         sys.exit(f"no {_path}: '{_how}' builds it, and NICEMON=DIR names another checkout")
 sys.path.insert(0, os.path.join(NICEMON, "tools"))
 from lib.boardlink import CONTROL, PAUSE, RAM, Link, Tcp  # noqa: E402
-from lib.tcppeer import Conn, Peer, Script  # noqa: E402
+from lib.tcppeer import (PEER_IP, PEER_MAC, SYN, Conn, Peer, Script, Segment, csum,  # noqa: E402
+                         ip_frame, tcp_payload)
 from places import numbered  # noqa: E402
 
 BBS_PORT = 2323                         # PORT in src/bbs.bas
@@ -150,6 +152,63 @@ class Passage(Script):
         self.sock.close()
 
 
+class Addressed(Conn):
+    """A connection that the peer opens from another address than PEER_IP."""
+
+    ip = PEER_IP
+
+    def segment(self, flags: int, seq: int, data: bytes = b"", ack: Optional[int] = None,
+                win: Optional[int] = None, options: bytes = b"", bad: bool = False) -> None:
+        """As Conn's, with the checksums of the address ip."""
+        tcp = bytearray(tcp_payload(self.board_ip, self.pport, self.bport, seq,
+                                    self.rcv_nxt if ack is None else ack, flags,
+                                    self.window if win is None else win, data, options))
+        tcp[16:18] = b"\0\0"
+        c = csum(self.ip + self.board_ip + struct.pack(">BBH", 0, 6, len(tcp)) + tcp)
+        tcp[16:18] = struct.pack(">H", c ^ 0x5555 if bad else c)
+        self.peer.ident = (self.peer.ident + 1) & 0xFFFF
+        frame = bytearray(ip_frame(self.board_mac, self.board_ip, 6, bytes(tcp), self.peer.ident))
+        frame[26:30] = self.ip
+        frame[24:26] = b"\0\0"
+        frame[24:26] = struct.pack(">H", csum(bytes(frame[14:34])))
+        self.peer.to_emu(bytes(frame))
+
+
+class Peers(Peer):
+    """The peer, which also answers for the addresses that its connections
+    are opened from: ARP for them, and the segments to them."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.others: Set[bytes] = set()
+
+    def connect(self, port: int, script: Script, ip: bytes = PEER_IP) -> Conn:
+        c = Addressed.opening(self, port, self.next_port, script)
+        c.ip = ip
+        if ip != PEER_IP:
+            self.others.add(ip)
+        self.next_port += 1
+        self.conns.append(c)
+        self.by_ports[(port, c.pport)] = c
+        c.tick(time.monotonic())
+        return c
+
+    def from_emu(self, f: bytes) -> None:
+        kind, ip = f[12:14], f[38:42] if f[12:14] == b"\x08\x06" else f[30:34]
+        if ip not in self.others:
+            super().from_emu(f)
+        elif kind == b"\x08\x06" and f[20:22] == b"\x00\x01":
+            self.arps.append(ip)
+            self.to_emu(f[6:12] + PEER_MAC + b"\x08\x06" + bytes.fromhex("0001080006040002")
+                        + PEER_MAC + ip + f[22:28] + f[28:32])
+        elif kind == b"\x08\x00" and f[23] == 6:
+            s = Segment(f, time.monotonic())
+            self.frames.append((s.when, f))
+            c = self.by_ports.get((s.sport, s.dport))
+            if c is not None and not (c.state == "CLOSED" and s.flags & SYN):
+                c.take(s)
+
+
 class Bbs:
     """niceemu with the card's image card, or none for "", and its console's input keys,
     and the port of the PC for its callers: a free one when port is 0."""
@@ -160,7 +219,7 @@ class Bbs:
     def __init__(self, card: str, port: int = 0, keys: str = KEYS, window: bool = False) -> None:
         self.server = socket.create_server(("127.0.0.1", port))
         self.port: int = self.server.getsockname()[1]
-        self.peer = Peer()
+        self.peer = Peers()
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.bind(("127.0.0.1", 0))
             self.peer.emu_port = s.getsockname()[1]
@@ -189,10 +248,11 @@ class Bbs:
                 return
             self.connect(Passage(sock))
 
-    def connect(self, script: Script) -> Conn:
-        """A caller with a Script of its own, for what no real stack does."""
+    def connect(self, script: Script, ip: str = caller) -> Conn:
+        """A caller with a Script of its own, for what no real stack does,
+        from the address ip."""
         with self.peer.lock:
-            return self.peer.connect(BBS_PORT, script)
+            return self.peer.connect(BBS_PORT, script, socket.inet_aton(ip))
 
     def read(self) -> None:
         out: Optional[IO[bytes]] = self.emu.stdout

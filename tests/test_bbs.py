@@ -32,7 +32,9 @@ from lib.tcppeer import Conn, Script, Segment  # noqa: E402
 CARD = ""
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "bbs.bas")
 # It starts with DO BINARY, for the letters that GNU telnet would drop
-BANNER = b"\xff\xfd\0\r\nNICE BBS V0.5\r\nA bulletin board in BASIC on a MEGA65\r\n\r\nYour name: "
+WARN = b"Telnet sends your password in the clear: use one that you have nowhere else.\r\n"
+BANNER = (b"\xff\xfd\0\r\nNICE BBS V0.5\r\nA bulletin board in BASIC on a MEGA65\r\n" + WARN
+          + b"\r\nYour name: ")
 FULL = b"\r\nThe board is full, with %s. Please try again later.\r\n"
 # A line that sends each line of the caller back as it was understood, for the
 # tests of the terminal, in place of the session
@@ -124,6 +126,23 @@ class Stuck(Script):
             self.mark = b""
             c.window = 8192
             c.ack_now()
+
+
+class Says(Script):
+    """A caller who sends its lines once it is connected."""
+
+    def __init__(self, lines: bytes) -> None:
+        self.lines = lines
+
+    def on_open(self, c: Conn) -> None:
+        c.send(self.lines)
+
+
+class Opens(Script):
+    """A caller who resets the connection once it is open."""
+
+    def on_open(self, c: Conn) -> None:
+        c.rst()
 
 
 class Server(unittest.TestCase):
@@ -2039,6 +2058,54 @@ class TestSysop(Server):
         rows = bbs.screen()
         self.assertEqual(len([row for row in rows if re.search(r" in \d+$", row)]), errors, rows)
         self.assertEqual(rows[self.LOG], " LOG")
+
+
+class TestInternet(Server):
+    """What a board on the Internet needs."""
+
+    def test_no_warning(self) -> None:
+        """A board on the LAN may leave the banner's line out."""
+        bbs = self.start(LOAD + '@SET WARN$ = ""\rRUN\r')
+        s = self.connect(bbs)
+        banner = BANNER.replace(WARN, b"")
+        self.assertEqual(get(s, len(banner)), banner)
+
+    def test_two_addresses(self) -> None:
+        """Callers from two addresses at once, each in the log with its own."""
+        bbs = self.start()
+        c = bbs.connect(Says(b"bo\r\n" + REGISTER), "10.0.0.3")
+        s = self.login(bbs)
+        self.until_got(c, b"Welcome, BO. ")
+        self.assertRegex(self.ask(s, "w"), r"\r\nBO ")
+        with bbs.peer.lock:
+            c.send(b"w\r\n")
+        self.until_got(c, b"\r\nANNA ")
+        for ip, name in (("10.0.0.3", "BO"), (bbs.caller, "ANNA")):
+            who = rf"  \d  {re.escape(f'{ip:15}')}  "
+            self.assertTrue(bbs.wait(who + "connected$"), bbs.console)
+            self.assertTrue(bbs.wait(who + f"registered {name}$"), bbs.console)
+
+    def until_got(self, c: Conn, text: bytes) -> None:
+        end = time.monotonic() + 10
+        while text not in c.received:
+            self.assertLess(time.monotonic(), end, c.received)
+            time.sleep(0.02)
+
+    def test_sequence_numbers(self) -> None:
+        """The board's first sequence numbers of 100 connections: every bit
+        is set in about half of them, which a counter or a clock is not."""
+        bbs = self.start()
+        firsts = []
+        for _ in range(100):
+            c = bbs.connect(Opens())
+            end = time.monotonic() + 10
+            while c.state != "CLOSED":
+                self.assertLess(time.monotonic(), end, bbs.console)
+                time.sleep(0.01)
+            firsts.append(c.irs)
+        self.assertEqual(len(set(firsts)), 100, firsts)
+        for bit in range(32):
+            self.assertTrue(20 <= sum(n >> bit & 1 for n in firsts) <= 80, (bit, firsts))
 
 
 class TestStore(unittest.TestCase):

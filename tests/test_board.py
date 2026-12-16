@@ -7,7 +7,8 @@ HOST is the board's IP address. What runs on the board is stopped, and
 src/bbs.bas is copied to NICE/BBS on its card, as "make put" does. The
 messages are in TEST.MSG there, the log in TEST.LOG, the users in TEST.USR,
 and the forums in TEST.FRM, TEST02.MSG, and so on, which are deleted at the end. Left out are the tests of a peer
-that vanishes, of a full card, and of no card. The tests of the times print
+that vanishes, of a full card, of no card, and of a Script from another
+address or with the board's sequence numbers. The tests of the times print
 them.
 """
 
@@ -187,6 +188,15 @@ class TestSysop(test_bbs.TestSysop):
             print(f"a round, logins at once {len(names)}: {float(mean):.1f}, the longest {float(longest):.1f} ms, "
                   f"and a login {took:.2f} s", flush=True)
         self.no_errors(bbs)
+
+
+class TestInternet(test_bbs.TestInternet):
+    test_two_addresses = None           # type: ignore[assignment]
+    test_sequence_numbers = None        # type: ignore[assignment]
+    boot = TestBbs.boot                 # type: ignore[assignment]
+
+    def setUp(self) -> None:
+        delete_files()
 
 
 class TestStore(test_bbs.TestStore):

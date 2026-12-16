@@ -128,13 +128,14 @@ its line after a `LOAD`:
 | Line | Setting |
 |---|---|
 | 10120 | `PORT`, the port |
-| 10170 | `NCH`, the callers at once, 1 to 3 |
-| 10220 | `SCRN`, 1 for the sysop's screen, or 0 for a log that scrolls, where `Q` is the only key |
-| 10300 | `USER$`, the users' file, `UMAX`, the most users, and `SEEN$`, the file of what they have seen |
-| 10310 | `WALL$`, the wall's file, `NMAX`, the highest number of a message in a forum, `BMAX`, the most lines of a message, `FORUM$`, the forums' list, `FMAX`, the most forums, and `FPRE$`, what the other forums' files start with |
-| 10320 | `LOGF$`, the log file, or `""` for none |
-| 10350 | `ITER`, the work in a password's hash, where a login takes longer with more. A change counts for new passwords only. `PWAIT`, the microseconds after a wrong password, `AMAX`, the characters of a name, and `LISTN`, the messages that `L` lists |
-| 10370 | `IDLE`, the minutes without input before a caller is logged off |
+| 10140 | `WARN$`, a line of the banner that tells that telnet sends passwords in the clear, or `""` for none |
+| 10190 | `NCH`, the callers at once, 1 to 3 |
+| 10240 | `SCRN`, 1 for the sysop's screen, or 0 for a log that scrolls, where `Q` is the only key |
+| 10320 | `USER$`, the users' file, `UMAX`, the most users, and `SEEN$`, the file of what they have seen |
+| 10330 | `WALL$`, the wall's file, `NMAX`, the highest number of a message in a forum, `BMAX`, the most lines of a message, `FORUM$`, the forums' list, `FMAX`, the most forums, and `FPRE$`, what the other forums' files start with |
+| 10340 | `LOGF$`, the log file, or `""` for none |
+| 10370 | `ITER`, the work in a password's hash, where a login takes longer with more. A change counts for new passwords only. `PWAIT`, the microseconds after a wrong password, `AMAX`, the characters of a name, and `LISTN`, the messages that `L` lists |
+| 10390 | `IDLE`, the minutes without input before a caller is logged off |
 
 To keep a change, edit the file on the card.
 
