@@ -68,7 +68,9 @@ class Soak:
         self.count: Counter[str] = collections.Counter()
         self.slowest = 0.0
         self.registered: Set[str] = set()
-        self.posts: Dict[str, List[float]] = collections.defaultdict(list)
+        # Each user's window of posts, as the board counts them: when its
+        # first post was, and the posts in it, which last an hour
+        self.posts: Dict[str, Tuple[float, int]] = collections.defaultdict(lambda: (0.0, 0))
         self.top = 0                    # the highest message seen in a list
         self.busy: Set[str] = set()          # the users who are on
         self.start = time.monotonic()
@@ -210,8 +212,11 @@ class Soak:
 
     def post(self, s: socket.socket, user: str, kind: str) -> None:
         now = time.monotonic()
-        recent = [t for t in self.posts[user] if now - t < 3600]
-        self.posts[user] = recent
+        start, count = self.posts[user]
+        over = now - start - 3600
+        # The board's clock and this one's differ a little at the window's end
+        unsure = abs(over) < 10
+        full = count >= UPOST and over < 0
         if kind == "a":
             line = f"a {self.rnd.randint(1, self.top)}" if self.top else "a"
             text, end = self.ask(s, line, " 1: ", PROMPT)
@@ -222,16 +227,16 @@ class Soak:
                 text, end = self.ask(s, subject, " 1: ")
         if end == PROMPT:
             if "You may post" in text:
-                if len(recent) < UPOST:
-                    raise Unexpected(f"refused after {len(recent)} posts: {text!r}")
+                if not full and not unsure:
+                    raise Unexpected(f"refused after {count} posts in the window: {text!r}")
                 self.add("posts refused")
             elif "There is no message" in text or "No message was read" in text:
                 self.add("answers to no message")
             else:
                 raise Unexpected(f"no subject or body after {kind}: {text!r}")
             return
-        if len(recent) >= UPOST:
-            raise Unexpected(f"a post was allowed after {len(recent)} in an hour")
+        if full and not unsure:
+            raise Unexpected(f"a post was allowed after {count} in the window")
         lines = self.rnd.randint(1, 5)
         for k in range(2, lines + 2):
             self.ask(s, " ".join(self.rnd.choices(WORDS, k=self.rnd.randint(1, 12))), f"{k:2}: ")
@@ -244,7 +249,11 @@ class Soak:
         if not found:
             raise Unexpected(f"not posted: {text!r}")
         self.top = max(self.top, int(found.group(1)))
-        self.posts[user].append(time.monotonic())
+        start, count = self.posts[user]
+        now = time.monotonic()
+        if count == 0 or now - start >= 3600:
+            start, count = now, 0
+        self.posts[user] = (start, count + 1)
         self.add("posts")
 
     def caller(self) -> None:
