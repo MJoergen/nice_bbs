@@ -58,6 +58,20 @@ class Unexpected(Exception):
     pass
 
 
+def prepare(host: str) -> None:
+    """The BBS of this checkout on the board's card, without the files of
+    an earlier run."""
+    with Board(host, "DIR\r") as board:  # mounts the card, as sd needs
+        if not board.wait("^Files: .*\nREADY"):
+            raise RuntimeError(board.console)
+    sd(host, "mkdir", "BBS")
+    res = sd(host, "put", SOURCE, "BBS/BBS.BAS")
+    if res.returncode:
+        raise RuntimeError(res.stderr.decode())
+    for name in re.findall(r"\bTEST\w*\.\w+", sd(host, "ls", "BBS").stdout.decode("latin-1")):
+        sd(host, "del", "BBS/" + name)
+
+
 class Soak:
     def __init__(self, host: str, report: str, seed: int) -> None:
         self.host = host
@@ -281,15 +295,7 @@ class Soak:
                     f"{free[-1] if free else '?'} last; top message {self.top}")
 
     def run(self, hours: float) -> None:
-        with Board(self.host, "DIR\r") as board:  # mounts the card, as sd needs
-            if not board.wait("^Files: .*\nREADY"):
-                raise RuntimeError(board.console)
-        res = sd(self.host, "mkdir", "BBS")
-        res = sd(self.host, "put", SOURCE, "BBS/BBS.BAS")
-        if res.returncode:
-            raise RuntimeError(res.stderr.decode())
-        for name in re.findall(r"\bTEST\w*\.\w+", sd(self.host, "ls", "BBS").stdout.decode("latin-1")):
-            sd(self.host, "del", "BBS/" + name)
+        prepare(self.host)
         self.note(f"start, {hours} h, on {self.host}")
         free: List[int] = []
         with Board(self.host, KEYS) as board:

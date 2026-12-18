@@ -863,7 +863,20 @@ Steps, each with its tests:
    answered. A flood of SYNs from one address still keeps others out while it lasts.
 5. [ ] A run of a day on the LAN, on the R6, with callers from the PC who log in, read, post,
        and hang up at random, and the memory and the log after it
-6. [ ] The router forwards the port, and a run of some days on the Internet: the log read
+6. [ ] Corner cases on the R6, after the day-long run, which has two callers at most:
+       `tools/corners.py`. With three sessions of an address allowed: three callers at once,
+       so channel 3, and a fourth who finds the board full; three who hang up or reset at
+       the same moment, and three who call right after; the same user twice; a caller who
+       does not read; a byte at a time with telnet's commands and CR NUL; lines and bodies
+       that are too long; a post cut off; the timeouts of three at once; resets while the
+       board sends; 100 connections that close at once. Then with the board's own limits,
+       `ASES` and `ACON`. After each, the memory, and no error trapped
+
+   In niceemu (2026-12-18, NiceMon V4.0): all 14 pass in 9 minutes, with 10 rounds, and the
+   free words stay between 66321 and 67480. Callers who hang up together can meet
+   [#243](https://github.com/MJoergen/NiceMonMEGA65/issues/243), two channels with one
+   handle; the run counts such a stall, and waits for the board to recover.
+7. [ ] The router forwards the port, and a run of some days on the Internet: the log read
        after it, the size of the files, and the README, also on the limits and on how to move
        from V0.5
 
