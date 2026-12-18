@@ -686,7 +686,16 @@
 19800 REM ##
 19810 DEF PROCCLOSE(N)
 19820  PROCPUTSEEN(N)
+19821  REM The session's strings would hold their room until the next caller, and
+19822  REM so would what was not sent
+19823  DO WHILE OT(N) > OH(N)
+19824   OQ$(N, OT(N)) = "": OT(N) -= 1
+19825  LOOP
 19830  UP(N) = 0: TC(N) = TI: RS = 1: OH(N) = 0: OT(N) = 0: PW$(N) = ""
+19834  PROCFRESH(N): SU$(N) = ""
+19836  DO WHILE BN(N) > 0
+19837   BD$(N, BN(N)) = "": BN(N) -= 1
+19838  LOOP
 19840  TCP CLOSE#N
 19850 ENDPROC
 
@@ -1412,7 +1421,7 @@
 30140   A$ = OQ$(N, OH(N) + 1)
 30150   TCP SEND#N, A$, K
 30160   IF K < LEN(A$) THEN OQ$(N, OH(N) + 1) = MID$(A$, K + 1): ENDPROC
-30170   OH(N) += 1
+30170   OQ$(N, OH(N) + 1) = "": OH(N) += 1
 30180  LOOP
 30190  OH(N) = 0: OT(N) = 0
 30200 ENDPROC

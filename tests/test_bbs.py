@@ -2328,10 +2328,19 @@ class TestHostile(Server):
               "command": None, "subject": [("p", "Subject: ")], "body": [("p", "Subject: "), ("x", " 1: ")]}
 
     def free(self, bbs: Bbs) -> int:
-        """The words free once no caller is on, from a line printed after now."""
+        """The words free once no caller is on, from a line printed after now.
+        On the debug link, with the heap's holes, which the line's sweep left
+        when they are the same before it and after it."""
         n = len(re.findall(r"^free ?\d+$", bbs.console, re.M))
         self.assertTrue(bbs.wait(r"^free ?\d+$", 30, count=n + 2), bbs.console[-2000:])
-        return int(re.findall(r"^free ?(\d+)$", bbs.console, re.M)[-1])
+        if not isinstance(bbs, LinkedBbs):
+            return int(re.findall(r"^free ?(\d+)$", bbs.console, re.M)[-1])
+        for _ in range(10):
+            before, n = bbs.holes(), len(re.findall(r"^free ?\d+$", bbs.console, re.M))
+            self.assertTrue(bbs.wait(r"^free ?\d+$", 30, count=n + 1), bbs.console[-2000:])
+            if bbs.holes() == before:
+                return int(re.findall(r"^free ?(\d+)$", bbs.console, re.M)[-1]) + before
+        self.fail("the holes changed at each sweep")
 
     def junk(self, rnd: random.Random, n: int) -> bytes:
         """Bytes of each kind that the terminal's layer treats on its own."""
@@ -2366,7 +2375,10 @@ class TestHostile(Server):
     def test_junk(self) -> None:
         """In each state, twice: the server answers after it, has as many
         words free after the second time as after the first, and no error
-        was trapped, so no frames were lost."""
+        was trapped, so no frames were lost. The words free count the holes
+        of the heap, read on the debug link, as their size depends on when
+        the sweep came."""
+        self.kind = LinkedBbs
         bbs = self.start(LOAD + self.MEMORY + "RUN\r")
         self.login(bbs).close()
         for _ in range(55):             # the log's latest lines are as many as they get

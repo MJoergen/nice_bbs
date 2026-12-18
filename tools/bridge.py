@@ -56,6 +56,9 @@ LOAD_SCREEN = 'IP "10.0.0.9"\rLOAD "/BBS/BBS"\r'
 LOAD = LOAD_SCREEN + "@SET SCRN = 0\r"  # the log printed, with no screen
 KEYS = LOAD + "RUN\r"
 SCREEN = 0xFFFF0000                     # 32 rows of 80 words, a character in bits 7..0
+V_SBOT = 0xFFFFE849                     # BASIC's heap, from its bottom ...
+V_STOP = 0xFFFFE84A                     # ... to the word after its top (basic/INTERNALS.md)
+HOLE = 0xFFFFFFFF                       # the back word of the room that a sweep left
 
 
 def read_screen(link: Link) -> List[str]:
@@ -69,6 +72,27 @@ def read_screen(link: Link) -> List[str]:
         link.control(was)
     text = bytes(w & 0xFF or 32 for w in words).decode("latin-1")
     return [text[k:k + 80].rstrip() for k in range(0, len(text), 80)]
+
+
+def holes(link: Link) -> int:
+    """The words of the holes in BASIC's heap: the room above a pinned block,
+    a channel's, that the last sweep did not fill, as a block goes there only
+    when it fits exactly or leaves 2 words. How much is left depends on the
+    strings that were live, and so on when the sweep came."""
+    was = link.read_word(CONTROL)
+    link.control(was | PAUSE)
+    try:
+        bottom, top = link.read_word(V_SBOT), link.read_word(V_STOP)
+        heap = link.read(bottom, top - bottom)
+    finally:
+        link.control(was)
+    words, end = 0, top                 # a block: its characters, its length, its back word
+    while end - bottom >= 2:
+        size = heap[end - bottom - 2] + 2
+        if heap[end - bottom - 1] == HOLE:
+            words += size
+        end -= size
+    return words
 
 
 class Passage(Script):
@@ -329,6 +353,10 @@ class LinkedBbs(Bbs):
     def screen(self) -> List[str]:
         with self.lock:
             return read_screen(self.link)
+
+    def holes(self) -> int:
+        with self.lock:
+            return holes(self.link)
 
 
 def main(argv: Optional[List[str]] = None) -> None:

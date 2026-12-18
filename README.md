@@ -12,8 +12,9 @@ passwords in the clear.
 
 ## Set it up
 
-You need a MEGA65 R6 with NiceMon V3.4 or later, an SD card, and a network cable. An
-older NiceMon stops the BBS at its start, with a line that says so.
+You need a MEGA65 R6 with NiceMon V4.0 or later, an SD card, and a network cable. A
+NiceMon before V3.4 stops the BBS at its start, with a line that says so. V3.4 and V3.5
+run it, but lose memory with the calls (NiceMonMEGA65 #237 and #239).
 
 1. Copy `src/bbs.bas` to the card as `NICE/BBS/BBS.BAS`. With a checkout of
    NiceMonMEGA65 beside this one, the network can do it: type `DIR` on the board,
@@ -28,8 +29,8 @@ The BBS asks the network for an address if the board has none. `IP`, typed
 before the start, shows the address.
 
 If the start gives `Out of memory`, a program that ran before has lowered BASIC's
-`HIMEM`, as the example `MANDELC` does. Type `NEW` and `HIMEM = 121856`, and start the
-BBS again.
+`HIMEM`, as the example `MANDELC` does. Type `NEW` and `HIMEM = 384000`, V4.0's default,
+and start the BBS again.
 
 ## The sysop's screen
 

@@ -31,7 +31,8 @@ The issue was written before BASIC had TCP. Since then:
 |---|---|
 | V3.3.1 | What V0.1 to V0.5 need. `RUN "/BBS/BBS"` enters the folder `NICE/BBS`, so the program finds its data files beside it. |
 | V3.4 | What the BBS needs after V0.5. [#211](https://github.com/MJoergen/NiceMonMEGA65/issues/211): a random word at `0xFFFFFF52`, for the passwords' salts, and TCP sequence numbers that cannot be guessed, which the Internet needs. `COMPILE`, `WADD`, and `ROR`, which make the hash of V0.4 about 12 times as fast, and more with the last two. `SCROLL`, for the rows of the log on the sysop's screen. |
-| V3.5 | Not planned yet, so nothing depends on it. |
+| V3.5 | [#237](https://github.com/MJoergen/NiceMonMEGA65/issues/237): a new channel's block goes into a hole above a pinned block, where each connection took 291 words for good, and the BBS ran out of memory after about 110 calls that overlapped. |
+| V4.0 | [#239](https://github.com/MJoergen/NiceMonMEGA65/issues/239): the sweep moves strings into the room above a pinned block, which a channel's block low in the heap trapped until it closed: 8513 words on the R6. BASIC's default `HIMEM` is `0x5DC00`, which `tools/board.py` sets again. A board that stays up for days needs it. |
 
 A NiceMon before V3.4 stops the server at its start, with a line that says
 so: `COMPILE` is a `Syntax error` there.
