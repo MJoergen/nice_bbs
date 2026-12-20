@@ -3,7 +3,7 @@
 10020 REM keyboard stops it.
 
 10100 REM ## The settings. A line typed after a LOAD changes one for the run.
-10110 VER$ = "V0.5"
+10110 VER$ = "V0.6"
 10120 PORT = 2323
 10130 REM A line of the banner, or "" for none, which a board on the LAN may have
 10140 WARN$ = "Telnet sends your password in the clear: use one that you have nowhere else."

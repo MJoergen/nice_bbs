@@ -36,7 +36,7 @@ from typing import Callable, List, Optional, Tuple, Union
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from board import Board  # noqa: E402
-from bridge import LOAD, Bbs  # noqa: E402
+from bridge import BBS_PORT, LOAD, Bbs  # noqa: E402
 from soak import plain, prepare  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -186,7 +186,7 @@ class Corners:
             target: Target = Bbs(self.card, keys=keys.replace("RUN\r", "@SET ITER = 1\rRUN\r"))
         else:
             target = Board(self.where, keys)
-        if not target.wait("^Port 2323, ", 120):
+        if not target.wait(f"^Port {BBS_PORT}, ", 120):
             raise RuntimeError("no start: " + target.console[-2000:])
         self.seen = 0
         return target

@@ -30,9 +30,9 @@ from typing import Counter, Dict, List, Optional, Set, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from board import TEST_LOG, Board, sd  # noqa: E402
+from bridge import BBS_PORT as PORT  # noqa: E402
 
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "bbs.bas")
-PORT = 2323
 PROMPT = "\r\n> "
 PASSWORD = "a soak of the board"
 USERS = [f"caller {k}" for k in range(1, 9)]
@@ -299,7 +299,7 @@ class Soak:
         self.note(f"start, {hours} h, on {self.host}")
         free: List[int] = []
         with Board(self.host, KEYS) as board:
-            if not board.wait("^Port 2323, ", 120):
+            if not board.wait(f"^Port {PORT}, ", 120):
                 raise RuntimeError("no start: " + board.console)
             threads = [threading.Thread(target=self.caller, daemon=True) for _ in range(2)]
             for t in threads:

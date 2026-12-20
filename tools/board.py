@@ -41,9 +41,10 @@ def sd(host: str, *args: str) -> "subprocess.CompletedProcess[bytes]":
 class Board:
     port = BBS_PORT
 
-    def __init__(self, host: str, keys: str) -> None:
+    def __init__(self, host: str, keys: str, files: bool = True) -> None:
         """Stops what runs, and types keys, which are as bridge.py's KEYS:
-        the address is the board's own, and RUN gets the line for the files."""
+        the address is the board's own, and RUN gets the line for the files
+        of the tests, unless files is False: then the BBS has its own."""
         self.host = host
         self.console = ""
         self.link = Link(Eth(ETH_PORT, host))
@@ -58,12 +59,14 @@ class Board:
         self.type(f"NEW\rHIMEM = {HIMEM}\r")
         keys = re.sub(r'^IP "[^"]*"\r', "", keys)
         # The files of the tests, before the tests' own settings, which may change them
-        files = (f'@SET WALL$ = "{TEST}": LOGF$ = "{TEST_LOG}": USER$ = "{TEST_USERS}": SEEN$ = "{TEST_SEEN}": '
-                 f'FORUM$ = "{TEST_LIST}": FPRE$ = "{TEST_PREFIX}"\r')
+        line = (f'@SET WALL$ = "{TEST}": LOGF$ = "{TEST_LOG}": USER$ = "{TEST_USERS}": SEEN$ = "{TEST_SEEN}": '
+                f'FORUM$ = "{TEST_LIST}": FPRE$ = "{TEST_PREFIX}": PORT = {BBS_PORT}\r')
+        if not files:
+            line = f"@SET PORT = {BBS_PORT}\r"
         if LOAD_LINE in keys:
-            keys = keys.replace(LOAD_LINE, LOAD_LINE + files, 1)
+            keys = keys.replace(LOAD_LINE, LOAD_LINE + line, 1)
         else:
-            keys = keys.replace("RUN\r", files + "RUN\r", 1)
+            keys = keys.replace("RUN\r", line + "RUN\r", 1)
         # The LOAD reads no keys for some seconds, and the buffer of the keys
         # would be full before its end
         keys = numbered(keys)

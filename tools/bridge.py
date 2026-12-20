@@ -48,7 +48,8 @@ from lib.tcppeer import (PEER_IP, PEER_MAC, SYN, Conn, Peer, Script, Segment, cs
                          ip_frame, tcp_payload)
 from places import numbered  # noqa: E402
 
-BBS_PORT = 2323                         # PORT in src/bbs.bas
+# PORT in src/bbs.bas, or BBS_PORT of the environment, which the board gets too
+BBS_PORT = int(os.environ.get("BBS_PORT", "2323"))
 WINDOW = 8192                           # the bytes held for a side that reads slowly
 # The program with lines that change its settings, and then the RUN.
 # places.py tells what an @NAME is.
