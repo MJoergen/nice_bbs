@@ -18,13 +18,14 @@ In DIR:
 - summary.txt: once an hour, the free words and the kinds of the log's lines
 - probe.pw: the probe's password, made at the first run
 
-At the end, or at CTRL-C, the server stops with Q, and BBS.LOG comes to DIR.
+At the end, or at CTRL-C or a kill, the server stops with Q, and BBS.LOG comes to DIR.
 """
 
 import collections
 import os
 import re
 import secrets
+import signal
 import socket
 import sys
 import threading
@@ -39,7 +40,9 @@ from soak import MEMORY, plain, prepare  # noqa: E402
 PROBE = "probe"
 EVERY = 600
 BANNER = "Your name: "
-PROMPT = "\r\n> "
+FIRST = 60                              # seconds from the start to the first probe
+# With more than one forum the prompt has the number and the name of one
+PROMPT = r"\r\n(\d [^\r\n]*)?> $"
 NOREG = "|SYSOP|ROOT|ADMIN|GUEST|"
 
 
@@ -76,7 +79,7 @@ class Internet:
         data = b""
         while True:
             text = plain(data)
-            if any(text.endswith(e) for e in ends):
+            if any(re.search(e, text) if e == PROMPT else text.endswith(e) for e in ends):
                 return text
             part = s.recv(4096)
             if not part:
@@ -128,8 +131,10 @@ class Internet:
             self.alert(f"the probe failed: {type(e).__name__}: {e}")
 
     def prober(self) -> None:
-        while not self.stop.wait(EVERY):
+        wait = FIRST
+        while not self.stop.wait(wait):
             self.probe()
+            wait = EVERY
 
     # The console
 
@@ -198,6 +203,8 @@ class Internet:
 def main(argv: List[str]) -> None:
     if len(argv) < 4:
         sys.exit(__doc__)
+    # A run in the background has no CTRL-C, so kill does the same
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     noreg: Optional[str] = argv[4] if len(argv) > 4 else None
     Internet(argv[1], argv[3], noreg or "").run(float(argv[2]))
 
