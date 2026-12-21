@@ -861,9 +861,14 @@ Steps, each with its tests:
    as after the first, and after a fourth too in a try by hand, once the log's latest lines
    are counted, and trap no error. With all full, 5792 words are left. `telnet` with a port of `-N` sends 11 options first, as on port 23, and gets none
    answered. A flood of SYNs from one address still keeps others out while it lasts.
-5. [ ] A run of a day on the LAN, on the R6, with callers from the PC who log in, read, post,
+5. [x] A run of a day on the LAN, on the R6, with callers from the PC who log in, read, post,
        and hang up at random, and the memory and the log after it
-6. [ ] Corner cases on the R6, after the day-long run, which has two callers at most:
+
+   On the R6 (2026-12-21, NiceMon V4.0.1): 24 hours, 1145 calls, 1129 logins, and 1000 posts,
+   which filled the forum. The slowest answer took 2.0 s, and no error was trapped. After the
+   first minutes the free words stay between 60800 and 61700. All messages in the file are
+   whole, and the log file grew to 390 KB.
+6. [x] Corner cases on the R6, after the day-long run, which has two callers at most:
        `tools/corners.py`. With three sessions of an address allowed: three callers at once,
        so channel 3, and a fourth who finds the board full; three who hang up or reset at
        the same moment, and three who call right after; the same user twice; a caller who
@@ -876,6 +881,11 @@ Steps, each with its tests:
    free words stay between 66321 and 67480. Callers who hang up together can meet
    [#243](https://github.com/MJoergen/NiceMonMEGA65/issues/243), two channels with one
    handle; the run counts such a stall, and waits for the board to recover.
+
+   On the R6 (2026-12-21, NiceMon V4.0.1, which fixes #243): 12 of the 14 pass in 10 minutes,
+   with no stall. The other two are "three at once", which failed by a fault of the tool
+   ([#2](https://github.com/MJoergen/nice_bbs/issues/2)): the board's log has the callers on
+   channel 3. The free words stay between 60768 and 62269.
 7. [ ] The router forwards the port, and a run of some days on the Internet: the log read
        after it, the size of the files, and the README, also on the limits and on how to move
        from V0.5
