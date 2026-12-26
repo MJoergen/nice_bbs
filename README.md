@@ -5,16 +5,18 @@ A bulletin board system in BASIC for the MEGA65 R6 with
 `telnet`, and read, post, and answer messages in up to 8 forums that are kept on the SD
 card.
 
-This is V0.5: three callers at once, each with an account and a password, forums that the
-sysop names on the board, replies, and the messages that are new for each user.
-**Keep it on your own network**: it is not ready for the Internet, and `telnet` sends
-passwords in the clear.
+This is V0.6: three callers at once, each with an account and a password, forums that the
+sysop names on the board, replies, the messages that are new for each user, and limits
+for each address that make it fit for the Internet. `telnet` still sends passwords in the
+clear, and the banner says so: read [On the Internet](#on-the-internet) before you open a
+port.
 
 ## Set it up
 
-You need a MEGA65 R6 with NiceMon V4.0 or later, an SD card, and a network cable. A
+You need a MEGA65 R6 with NiceMon V4.0.1 or later, an SD card, and a network cable. A
 NiceMon before V3.4 stops the BBS at its start, with a line that says so. V3.4 and V3.5
-run it, but lose memory with the calls (NiceMonMEGA65 #237 and #239).
+run it, but lose memory with the calls (NiceMonMEGA65 #237 and #239), and V4.0 can stall
+when callers hang up together (#243).
 
 1. Copy `src/bbs.bas` to the card as `NICE/BBS/BBS.BAS`. With a checkout of
    NiceMonMEGA65 beside this one, the network can do it: type `DIR` on the board,
@@ -22,8 +24,8 @@ run it, but lose memory with the calls (NiceMonMEGA65 #237 and #239).
    address in place of `IP`.
 2. On the board, type `RUN "/BBS/BBS"`.
 
-If you used V0.4, read [Move from V0.4](#move-from-v04) first, or for V0.3 [Move from
-V0.3](#move-from-v03).
+If you used V0.5, read [Move from V0.5](#move-from-v05) first, for V0.4 [Move from
+V0.4](#move-from-v04), or for V0.3 [Move from V0.3](#move-from-v03).
 
 The BBS asks the network for an address if the board has none. `IP`, typed
 before the start, shows the address.
@@ -175,6 +177,48 @@ What each user has seen is in `NICE/BBS/SEEN.TXT`, a line for each call that cha
 of which the last of a name counts. It is written when a call ends, so if the BBS stops
 without its `Q`, the calls that were on lose theirs, and those messages are new again. Delete
 the file while the BBS is stopped, and everything counts as unseen.
+
+## On the Internet
+
+Forward one outside port of the router to the BBS's port, 2323, for TCP only. Give the
+board a fixed address on the LAN, so the forward keeps pointing at it. **Never forward
+port 4510**, NiceMon's link for development, which has no password, and use no DMZ and no
+UPnP for the board.
+
+Scanners will find the port within hours, connect, send `root` or nothing, and come back;
+a week on the Internet brought about 500 connections a day from 350 addresses. The BBS
+keeps each of them cheap:
+
+| Limit | Default | What it does |
+|---|---|---|
+| `ASES` | 2 | callers from one address at once |
+| `ACON` | 6 | connections from one address in a minute; more, and it is refused for the rest of the minute, with one line in the log |
+| `LOGIN` | 60 | seconds to log in, after which the caller is logged off |
+| `AWRONG` | 10 | wrong passwords from one address in an hour, after which it is asked for no more |
+| `AREG` | 2 | users that may register from one address in a day |
+| `DREG` | 10 | users that may register on the whole board in a day |
+| `UPOST` | 10 | messages that a user may post in an hour |
+| `NOREG$` | `SYSOP`, `ROOT`, `ADMIN`, `GUEST` | names that no one can register |
+
+They are in [Change the settings](#change-the-settings). The counts are kept for `TMAX`,
+32, addresses, in memory only, and start afresh with the BBS. Register your own name
+before you open the port, or add it to `NOREG$` until you do.
+
+The log grows by about 70 KB a day on the Internet, most of it scanners that connect and
+hang up, so look at the card's room now and then. GNU `telnet` with no port, on 23, shows
+`^M` after each line that the caller types (#3); `telnet HOST 23` does not.
+
+## Move from V0.5
+
+Nothing needs a conversion: the forums, the users, and what they have seen stay as they
+are.
+
+1. Stop the BBS, and copy the new `bbs.bas` to the card, as in [Set it up](#set-it-up).
+2. Start it. The banner now has a line that says that telnet sends passwords in the clear;
+   set `WARN$` to `""` to leave it out on a LAN.
+
+The new limits hold on the LAN too. A test or a family that calls from one address, such as
+the PCs behind a router, may need a higher `ASES` or `ACON`.
 
 ## Move from V0.4
 

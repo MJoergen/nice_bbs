@@ -33,6 +33,7 @@ The issue was written before BASIC had TCP. Since then:
 | V3.4 | What the BBS needs after V0.5. [#211](https://github.com/MJoergen/NiceMonMEGA65/issues/211): a random word at `0xFFFFFF52`, for the passwords' salts, and TCP sequence numbers that cannot be guessed, which the Internet needs. `COMPILE`, `WADD`, and `ROR`, which make the hash of V0.4 about 12 times as fast, and more with the last two. `SCROLL`, for the rows of the log on the sysop's screen. |
 | V3.5 | [#237](https://github.com/MJoergen/NiceMonMEGA65/issues/237): a new channel's block goes into a hole above a pinned block, where each connection took 291 words for good, and the BBS ran out of memory after about 110 calls that overlapped. |
 | V4.0 | [#239](https://github.com/MJoergen/NiceMonMEGA65/issues/239): the sweep moves strings into the room above a pinned block, which a channel's block low in the heap trapped until it closed: 8513 words on the R6. BASIC's default `HIMEM` is `0x5DC00`, which `tools/board.py` sets again. A board that stays up for days needs it. |
+| V4.0.1 | [#243](https://github.com/MJoergen/NiceMonMEGA65/issues/243): two channels with one handle, when callers hang up together. BASIC's default `HIMEM` is `0x5C800`, 5120 words lower, so the free words are about 5100 fewer than with V4.0; the `HIMEM` that `tools/board.py` sets is then out of memory, and harmless. |
 
 A NiceMon before V3.4 stops the server at its start, with a line that says
 so: `COMPILE` is a `Syntax error` there.
@@ -886,9 +887,31 @@ Steps, each with its tests:
    with no stall. The other two are "three at once", which failed by a fault of the tool
    ([#2](https://github.com/MJoergen/nice_bbs/issues/2)): the board's log has the callers on
    channel 3. The free words stay between 60768 and 62269.
-7. [ ] The router forwards the port, and a run of some days on the Internet: the log read
+7. [x] The router forwards the port, and a run of some days on the Internet: the log read
        after it, the size of the files, and the README, also on the limits and on how to move
        from V0.5
+
+   On the R6 (2026-12-21 15:18 to 2026-12-27 00:18, NiceMon V4.0.1, `tools/internet.py`),
+   129 hours with outside port 23 forwarded to 2323, on the card's own files. 2607
+   connections came from 350 outside addresses, 1299 of them on the first full day and
+   190 on the last; one address made 969. None but the sysop's own logged in, no wrong
+   password was given, and nobody registered from outside but in a test by hand. The board
+   refused 13 floods for `ACON`, one for `ASES`, and turned 7 away when it was full; 41 were
+   logged off by `LOGIN`. A probe logged in every 10 minutes, 773 times, all ok, the
+   slowest login 1.4 s, and no error was trapped. The card's log, `BBS.LOG`, grew by 7636 lines,
+   to 392 KB, about 70 KB a day, most of it the scanners' connected and hung up.
+
+   A test by hand from the Internet (2026-12-25, 25 minutes): bytes at random, long lines,
+   telnet's options with no end, a flood of connections, a slow sender, the reserved names,
+   bad numbers for `R`, `A`, and `L`, and 11 posts, of which the 11th met `UPOST`. All
+   held, with the free words the same before and after.
+
+   The free words: 62086 at the start, 60239 at the end, and 56642 at the least. They fall
+   by about 160 words a call, and come back 1500 to 4000 at once, each time to about 60700
+   ([#4](https://github.com/MJoergen/nice_bbs/issues/4)). Four times no caller came from
+   outside for 2 hours or so, while the board answered on the LAN: the router's or the
+   provider's doing. GNU `telnet` with no port shows a `^M` at each line
+   ([#3](https://github.com/MJoergen/nice_bbs/issues/3)).
 
 Not in it: a list of addresses that the sysop bars, limits for whole networks and not only
 addresses, a cipher, which BASIC cannot do, and a sysop who calls over the network.
