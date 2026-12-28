@@ -59,7 +59,8 @@
 10700 REM ## The input. IB$: bytes not looked at yet. LN$: the line so far.
 10710 REM CR: 1 after a CR. TN: the state of the telnet filter. UL, UB: the
 10720 REM bytes of a letter in UTF-8 still to come, and what its last one adds.
-10730 DIM IB$(NCH), LN$(NCH), CR(NCH), TN(NCH), UL(NCH), UB(NCH)
+10725 REM EC: 1 when the caller's telnet lets the BBS echo, EH: 1 while it echoes not.
+10730 DIM IB$(NCH), LN$(NCH), CR(NCH), TN(NCH), UL(NCH), UB(NCH), EC(NCH), EH(NCH)
 
 10800 REM ## The output: row N of OQ$ is the queue, sent up to OH, filled up to OT.
 10810 REM It holds one visit's: a page, telnet's answers, and the last words.
@@ -782,9 +783,9 @@
 
 21000 REM ### The session. A routine that ends it calls PROCEND, and the connections'
 21010 REM layer closes it. GNU telnet drops a byte of a typed letter until it
-21020 REM has DO BINARY.
+21020 REM has DO BINARY. WILL ECHO and WILL SGA offer the echo of the BBS.
 21030 DEF PROCBANNER(N)
-21040  PROCRAW(N, CHR$(255) + CHR$(253) + CHR$(0))
+21040  PROCRAW(N, CHR$(255) + CHR$(253) + CHR$(0) + CHR$(255) + CHR$(251) + CHR$(1) + CHR$(255) + CHR$(251) + CHR$(3))
 21050  PROCSEND(N, NL$ + "NICE BBS " + VER$ + NL$)
 21060  PROCSEND(N, "A bulletin board in BASIC on a MEGA65" + NL$)
 21070  IF WARN$ <> "" THEN PROCSEND(N, WARN$ + NL$)
@@ -943,9 +944,14 @@
 23130  ST(N) = 1: NA$(N) = ""
 23140 ENDPROC
 
-23200 REM ## telnet shows what is typed, but not after WILL ECHO, up to WONT ECHO
-23210 DEF PROCHIDE(N): PROCRAW(N, CHR$(255) + CHR$(251) + CHR$(1)): ENDPROC
-23220 DEF PROCUNHIDE(N): PROCRAW(N, CHR$(255) + CHR$(252) + CHR$(1) + NL$): ENDPROC
+23200 REM ## A password is not shown. The BBS's echo stops, or else telnet's own,
+23202 REM which stops after WILL ECHO, up to WONT ECHO.
+23204 DEF PROCHIDE(N)
+23206  IF EC(N) THEN EH(N) = 1 ELSE PROCRAW(N, CHR$(255) + CHR$(251) + CHR$(1))
+23208 ENDPROC
+23210 DEF PROCUNHIDE(N)
+23215  IF EC(N) THEN EH(N) = 0 ELSE PROCRAW(N, CHR$(255) + CHR$(252) + CHR$(1) + NL$)
+23220 ENDPROC
 23230 DEF PROCPASSWORD(N, A$)
 23240  LOCAL K
 23250  PROCUNHIDE(N)
@@ -1332,7 +1338,7 @@
 
 29000 REM ### The terminal: the input of a new caller
 29010 DEF PROCFRESH(N)
-29020  IB$(N) = "": LN$(N) = "": CR(N) = 0: TN(N) = 0: UL(N) = 0
+29020  IB$(N) = "": LN$(N) = "": CR(N) = 0: TN(N) = 0: UL(N) = 0: EC(N) = 0: EH(N) = 0
 29030 ENDPROC
 
 29100 REM ## Takes bytes up to the end of a line. GOT: there were some.
@@ -1346,20 +1352,22 @@
 29180   I += 1
 29190   PROCTELNET(N, ASC(MID$(A$, I, 1)))
 29200  LOOP
+29205  IF WHOLE AND EC(N) THEN PROCRAW(N, NL$)
 29210  IB$(N) = MID$(A$, I + 1)
 29220 ENDPROC
 
 29300 REM ## The telnet filter. TN: 0 text, 1 after IAC (255), 2 before the option
 29310 REM of WILL, WONT, or DONT, 3 in a subnegotiation, 4 after IAC in it,
-29320 REM 5 before the option of DO
+29320 REM 5 before the option of DO, 6 before the option of DONT
 29330 DEF PROCTELNET(N, C)
-29340  ON TN(N) GOTO 29370, 29420, 29440, 29460, 29490
+29340  ON TN(N) GOTO 29370, 29420, 29440, 29460, 29490, 29530
 29350  IF C = 255 THEN TN(N) = 1 ELSE PROCDECODE(N, C)
 29360 ENDPROC
 29370 TN(N) = 0
 29380 IF C = 250 THEN TN(N) = 3
 29390 IF C > 250 AND C < 255 THEN TN(N) = 2
 29400 IF C = 253 THEN TN(N) = 5
+29405 IF C = 254 THEN TN(N) = 6
 29410 ENDPROC
 29420 TN(N) = 0
 29430 ENDPROC
@@ -1370,7 +1378,12 @@
 29480 REM After a Ctrl-C, telnet shows nothing until DO TIMING-MARK has its WONT
 29490 TN(N) = 0
 29500 IF C = 6 THEN PROCRAW(N, CHR$(255) + CHR$(252) + CHR$(6))
+29505 IF C = 1 THEN EC(N) = 1
 29510 ENDPROC
+29520 REM DONT ECHO: telnet shows what is typed itself
+29530 TN(N) = 0
+29540 IF C = 1 THEN EC(N) = 0: EH(N) = 0
+29550 ENDPROC
 
 29600 REM ## UTF-8 to ISO 8859-1. A character that has no code there is one ?, and
 29610 REM a byte that is no UTF-8 is dropped.
@@ -1398,12 +1411,16 @@
 29840  IF C = 13 THEN CR(N) = 1: WHOLE = 1: ENDPROC
 29850  IF C = 10 THEN WHOLE = 1 - P: ENDPROC
 29860  IF C = 8 OR C = 127 THEN
-29870   IF LN$(N) <> "" THEN LN$(N) = LEFT$(LN$(N), LEN(LN$(N)) - 1)
+29870   IF LN$(N) = "" THEN ENDPROC
+29872   LN$(N) = LEFT$(LN$(N), LEN(LN$(N)) - 1)
+29874   IF EC(N) AND EH(N) = 0 THEN PROCRAW(N, CHR$(8) + " " + CHR$(8))
 29880  ENDPROC
 29890 ENDIF
 29900 REM The controls, also 128 to 159, could be escape sequences
 29910 IF C < 32 OR C > 127 AND C < 160 THEN ENDPROC
-29920 IF LEN(LN$(N)) < LMAX THEN LN$(N) += CHR$(C)
+29920 IF LEN(LN$(N)) >= LMAX THEN ENDPROC
+29925 LN$(N) += CHR$(C)
+29927 IF EC(N) AND EH(N) = 0 THEN PROCSEND(N, CHR$(C))
 29930 ENDPROC
 
 30000 REM ## Adds the bytes of B$ to the queue, joined to its last string if they fit

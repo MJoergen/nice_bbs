@@ -31,9 +31,10 @@ from lib.tcppeer import Conn, Script, Segment  # noqa: E402
 
 CARD = ""
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "bbs.bas")
-# It starts with DO BINARY, for the letters that GNU telnet would drop
+# It starts with DO BINARY, for the letters that GNU telnet would drop, and
+# offers the echo of the BBS with WILL ECHO and WILL SGA
 WARN = b"Telnet sends your password in the clear: use one that you have nowhere else.\r\n"
-BANNER = (b"\xff\xfd\0\r\nNICE BBS V0.6\r\nA bulletin board in BASIC on a MEGA65\r\n" + WARN
+BANNER = (b"\xff\xfd\0\xff\xfb\x01\xff\xfb\x03\r\nNICE BBS V0.6\r\nA bulletin board in BASIC on a MEGA65\r\n" + WARN
           + b"\r\nYour name: ")
 FULL = b"\r\nThe board is full, with %s. Please try again later.\r\n"
 MANY = "\r\nToo many connections from your address. Please try again in a minute.\r\n"
@@ -325,6 +326,21 @@ class TestBbs(Server):
             self.check(s, data + b"\r\n", answer + b"\r\n")
         self.check(s, b"a\xff\xf4\xff\xfd\x06b\r\n", b"\xff\xfc\x06ab\r\n")
         self.check(s, b"a\r\xff\xfb\x01\nb\n", b"a\r\nb\r\n")
+
+    def test_echo(self) -> None:
+        """After DO ECHO the BBS shows what is typed, as the line editor keeps
+        it, and a new line at its end; after DONT ECHO no more."""
+        s = self.call(self.start())
+        s.sendall(b"\xff\xfd\x01")
+        for data, shown, answer in ((b"ab\x7fc\r\n", b"ab\x08 \x08c", b"ac"),
+                                    (b"\x08x\x1b[\r\0", b"x[", b"x["),
+                                    ("søl\x08\r".encode(), "søl\x08 \x08".encode(), "sø".encode()),
+                                    (b"y" * 80 + b"\n", b"y" * 78, b"y" * 78)):
+            s.sendall(data)
+            answer = shown + b"\r\n" + answer + b"\r\n"
+            self.assertEqual(get(s, len(answer)), answer, data)
+        s.sendall(b"\xff\xfe\x01")
+        self.check(s, b"z\r\n", b"z\r\n")
 
     def test_utf8(self) -> None:
         s = self.call(self.start())
@@ -1089,6 +1105,20 @@ class TestLogin(Server):
                          "\r\nWelcome, ANNA. There are 0 messages. Type ? for help.\r\n"
                          "There was 1 wrong password since your last call.\r\n")
 
+    def test_echo(self) -> None:
+        """With the BBS's echo, a password is not shown, and no option hides it."""
+        bbs = self.quick()
+        s = self.call(bbs)
+        s.sendall(b"\xff\xfd\x01\xff\xfd\x03")
+        for line, answer in (
+                ("anna", "anna\r\n" + self.ASK.format("ANNA")),
+                ("y", "y\r\n" + self.CHOOSE + "Password: "),
+                ("PassWord æøå", "\r\nAgain: "),
+                ("PassWord æøå", "\r\nWelcome, ANNA. There are 0 messages. Type ? for help.\r\n\r\n> "),
+                ("w", "w\r\n")):
+            s.sendall(line.encode() + b"\r\n")
+            self.assertEqual(get(s, len(answer.encode())), answer.encode())
+
     def test_record(self) -> None:
         """What the card has is the hash, and it is enough after a restart."""
         bbs = self.start(LOAD + "@SET ITER = 7\r@COMMAND IF C$ = \"STOP\" THEN DONE = 1\rRUN\r")
@@ -1308,10 +1338,11 @@ class TestLogin(Server):
         os.close(tty)
         screen = b""
 
-        def until(text: bytes) -> None:
+        def until(text: bytes, since: int = -1) -> None:
+            """The screen ends with text, or has it after byte since."""
             nonlocal screen
             end = time.monotonic() + 10
-            while not screen.endswith(text):
+            while not (text in screen[since:] if since >= 0 else screen.endswith(text)):
                 self.assertLess(time.monotonic(), end, screen)
                 if select.select([fd], [], [], 0.1)[0]:
                     screen += os.read(fd, 4096)
@@ -1320,9 +1351,11 @@ class TestLogin(Server):
                              (b"Again: ", b"secret words"), (b"\r\n\r\n> ", b"w"), (b"\r\n\r\n> ", b"q")):
             until(prompt)
             time.sleep(0.2)             # telnet has answered the options
+            mark = len(screen)
             os.write(fd, line + b"\r")
             if not prompt.endswith((b"Password: ", b"Again: ")):
-                until(line + b"\r\n")
+                # The BBS's echo, with its answer right after it
+                until(line + b"\r\n", mark)
         self.assertIn(b"Register this name (Y/N)? y\r\n", screen)
         self.assertNotIn(b"secre", screen)
         self.assertNotIn(b"words", screen)
@@ -2480,7 +2513,8 @@ class TestHostile(Server):
 
     def test_telnet_options_first(self) -> None:
         """GNU telnet with a port of -N sends its options first, as on port
-        23, and gets no answer to them, but a session as with any port."""
+        23, and gets no answer to them but to ECHO and SGA, and a session as
+        with any port: the BBS's echo, with no ^M, and no password (#3)."""
         telnet = shutil.which("telnet")
         if telnet is None:
             self.skipTest("no telnet")
@@ -2510,6 +2544,10 @@ class TestHostile(Server):
             os.write(fd, line + b"\r")
         until(b"Goodbye, ANNA.\r\n")
         self.assertIn(b"\r\nANNA ", screen)
+        self.assertIn(b"Your name: anna\r\nThere is no user ANNA", screen)
+        self.assertIn(b"> w\r\nName ", screen)
+        self.assertNotIn(b"^M", screen)
+        self.assertNotIn(b"secret", screen)
         self.assertNotRegex(bbs.console, r" in \d+$")
 
 

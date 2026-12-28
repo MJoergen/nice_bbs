@@ -125,6 +125,14 @@ has a line number: `tools/places.py` finds its places.
 - The banner starts with `IAC DO BINARY`. Without it, GNU `telnet` 2.5 drops the
   byte `85` that is typed, so an `Å` is lost. `nc` strips nothing, and passes
   the 3 bytes on to the terminal, which may show them as strange characters.
+- The banner also offers `WILL ECHO` and `WILL SGA`. A client that answers `DO ECHO`
+  shows nothing of its own, and the BBS echoes each character that the line editor
+  keeps, `BS SPACE BS` for one it deletes, and CR LF at the end of a line, but nothing
+  of a password. A client that does not answer, such as `nc`, echoes for itself, and a
+  password is hidden from it with `WILL ECHO` and `WONT ECHO` as before. Without the
+  BBS's echo, GNU `telnet` on port 23, or with no port, agrees to binary in a mode that
+  sends a bare CR and shows it as `^M`, with the answer on the same row
+  ([#3](https://github.com/MJoergen/nice_bbs/issues/3)).
 - CR, LF, CR LF, and CR NUL each end one line, so `telnet`, PuTTY, and `nc`
   all work.
 - After the telnet filter, UTF-8 is decoded to ISO 8859-1. The decoder's state
@@ -910,8 +918,9 @@ Steps, each with its tests:
    by about 160 words a call, and come back 1500 to 4000 at once, each time to about 60700
    ([#4](https://github.com/MJoergen/nice_bbs/issues/4)). Four times no caller came from
    outside for 2 hours or so, while the board answered on the LAN: the router's or the
-   provider's doing. GNU `telnet` with no port shows a `^M` at each line
-   ([#3](https://github.com/MJoergen/nice_bbs/issues/3)).
+   provider's doing. GNU `telnet` with no port showed a `^M` at each line
+   ([#3](https://github.com/MJoergen/nice_bbs/issues/3)), which the BBS's echo fixes
+   (see Input).
 
 Not in it: a list of addresses that the sysop bars, limits for whole networks and not only
 addresses, a cipher, which BASIC cannot do, and a sysop who calls over the network.

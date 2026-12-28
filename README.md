@@ -205,8 +205,7 @@ They are in [Change the settings](#change-the-settings). The counts are kept for
 before you open the port, or add it to `NOREG$` until you do.
 
 The log grows by about 70 KB a day on the Internet, most of it scanners that connect and
-hang up, so look at the card's room now and then. GNU `telnet` with no port, on 23, shows
-`^M` after each line that the caller types (#3); `telnet HOST 23` does not.
+hang up, so look at the card's room now and then.
 
 ## Move from V0.5
 
