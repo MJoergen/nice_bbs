@@ -98,6 +98,8 @@
 11330 DIM ST(NCH), NA$(NCH), SU$(NCH), UR(NCH), PW$(NCH), SL$(NCH), TR(NCH), HJ(NCH), HW(NCH), CF(NCH), LP(NCH)
 11340 REM LR: the message read last, RE: the one that the post being written answers
 11350 DIM LR(NCH), RE(NCH)
+11352 REM CM: 1 in the client mode, at PROCMODE. HUSH: 1 when a line gets no answer.
+11354 DIM CM(NCH): HUSH = 0
 11360 REM SN%(K, F): 1 more than the mark of user K in forum F, the last message that
 11370 REM counts as seen, or 0 for none. SC: 1 when a call moved a mark.
 11380 DIM SN%(UMAX, FMAX), SC(NCH)
@@ -803,9 +805,10 @@
 21260  IF GOT THEN TL(N) = TI
 21270  IF WHOLE = 0 THEN ENDPROC
 21280  A$ = LN$(N): LN$(N) = ""
+21285  IF CM(N) AND ST(N) <> 4 THEN A$ = LEFT$(A$, LMAX)
 21290  PROCLINE(N, A$)
 21300  RS = 1
-21310  PROCPROMPT(N)
+21310  IF HUSH THEN HUSH = 0 ELSE PROCPROMPT(N)
 21320 ENDPROC
 
 21400 REM ## A line of the caller, by the state of the session
@@ -824,6 +827,7 @@
 
 21600 REM ## What the next line is asked with
 21610 DEF PROCPROMPT(N)
+21615  IF CM(N) THEN PROCSTATE(N): ENDPROC
 21620  ON ST(N) GOTO 21640, 21650, 21660, 21670, 21690, 21700, 21700, 21730
 21630 ENDPROC
 21640 PROCSEND(N, "Your name: "): ENDPROC
@@ -842,6 +846,7 @@
 21810 DEF PROCNAME(N, A$)
 21820  LOCAL B$
 21830  IF A$ = "" THEN ENDPROC
+21835  IF LEFT$(A$, 8) = "@CLIENT " THEN IF FNWHOLE(MID$(A$, 9)) > 0 THEN PROCMODE(N): ENDPROC
 21840  IF FNISNAME(A$) = 0 THEN
 21850   PROCSEND(N, "A name has up to " + STR$(AMAX) + " letters, digits, blanks, and . - _ '" + NL$)
 21860  ENDPROC
@@ -878,7 +883,7 @@
 22200  CF(N) = FNFIRST: FM = CF(N): LP(N) = 0: LR(N) = 0
 22210  PROCSEND(N, "Welcome, " + NA$(N) + ". ")
 22220  PROCREADY
-22230  IF FAIL THEN PROCNOCARD(N) ELSE PROCSEND(N, FNCOUNT$(K) + " Type ? for help." + NL$): PROCOTHERS(N)
+22230  IF FAIL THEN PROCNOCARD(N) ELSE PROCSEND(N, FNCOUNT$(K) + LEFT$(" Type ? for help.", 17 * (1 - CM(N))) + NL$): PROCOTHERS(N)
 22240  IF WR(K) = 1 THEN PROCSEND(N, "There was 1 wrong password since your last call." + NL$)
 22250  IF WR(K) > 1 THEN PROCSEND(N, "There were " + STR$(WR(K)) + " wrong passwords since your last call." + NL$)
 22260  WR(K) = 0
@@ -947,9 +952,11 @@
 23200 REM ## A password is not shown. The BBS's echo stops, or else telnet's own,
 23202 REM which stops after WILL ECHO, up to WONT ECHO.
 23204 DEF PROCHIDE(N)
+23205  IF CM(N) THEN ENDPROC
 23206  IF EC(N) THEN EH(N) = 1 ELSE PROCRAW(N, CHR$(255) + CHR$(251) + CHR$(1))
 23208 ENDPROC
 23210 DEF PROCUNHIDE(N)
+23212  IF CM(N) THEN ENDPROC
 23215  IF EC(N) THEN EH(N) = 0 ELSE PROCRAW(N, CHR$(255) + CHR$(252) + CHR$(1) + NL$)
 23220 ENDPROC
 23230 DEF PROCPASSWORD(N, A$)
@@ -1100,6 +1107,7 @@
 25110   IF MP%(FM, M) > 0 THEN PROCHEAD(M)
 25120   IF FAIL THEN PROCNOCARD(N): ENDPROC
 25130   IF HNO > 0 THEN K += 1
+25135   IF CM(N) THEN PROCMESSAGE(N, M): GOTO 25160
 25140   IF HNO > 0 AND K = 1 THEN PROCSEND(N, "  No  Date              " + FNPAD$("Author", AMAX) + "  Subject" + NL$)
 25150   IF HNO > 0 THEN PROCSEND(N, LEFT$(STR$(M, 4) + "  " + FNPAD$(HT$, 16) + "  " + FNPAD$(HA$, AMAX) + "  " + HS$, 79) + NL$)
 25160   M -= 1
@@ -1111,6 +1119,7 @@
 25220   M -= 1
 25230  LOOP
 25240  LP(N) = M
+25245  IF CM(N) THEN PROCSEND(N, "@O|" + STR$(M) + NL$): ENDPROC
 25250  IF M > 0 THEN PROCSEND(N, "RETURN lists older ones." + NL$)
 25260 ENDPROC
 
@@ -1122,6 +1131,7 @@
 25350  IF FAIL THEN PROCNOCARD(N): ENDPROC
 25360  IF HNO = 0 THEN PROCSEND(N, "There is no message " + STR$(M) + "." + NL$): ENDPROC
 25370  PROCLOG(N, "read message " + FNNUMBER$(M)): LR(N) = M
+25375  IF CM(N) THEN PROCWHOLE(N, M): ENDPROC
 25380  PROCSEND(N, "Message " + STR$(M) + ", by " + HA$ + ", " + LEFT$(HT$, 16) + NL$)
 25390  PROCSEND(N, "Subject: " + HS$ + NL$)
 25400  IF HR > 0 THEN PROCREPLYTO(N, HR)
@@ -1195,9 +1205,10 @@
 26200 REM ## Who is on, without those who did not log in yet, and without addresses
 26210 DEF PROCWHO(N)
 26220  LOCAL I
+26225  IF CM(N) THEN GOTO 26240
 26230  PROCSEND(N, FNPAD$("Name", AMAX) + "  Since     Idle   State" + NL$)
 26240  FOR I = 1 TO NCH
-26250   IF UP(I) AND ST(I) > 0 AND UR(I) > 0 THEN PROCSEND(N, FNPAD$(NA$(I), AMAX) + "  " + FNPAD$(SI$(I), 10) + FNPAD$(FNIDLE$(I), 7) + FNSTATE$(I) + NL$)
+26250   IF UP(I) AND ST(I) > 0 AND UR(I) > 0 THEN IF CM(N) THEN PROCCALLER(N, I) ELSE PROCSEND(N, FNPAD$(NA$(I), AMAX) + "  " + FNPAD$(SI$(I), 10) + FNPAD$(FNIDLE$(I), 7) + FNSTATE$(I) + NL$)
 26260  NEXT I
 26270 ENDPROC
 
@@ -1248,12 +1259,13 @@
 26970  IF A$ = "" THEN PROCSEND(N, "There is no forum " + STR$(F) + "." + NL$): ENDPROC
 26980  CF(N) = F: FM = F: LR(N) = 0
 26990  PROCREADY
-27000  IF FAIL THEN PROCNOCARD(N) ELSE PROCSEND(N, A$ + ": " + FNCOUNT$(UR(N)) + NL$)
+27000  IF FAIL THEN PROCNOCARD(N) ELSE IF CM(N) = 0 THEN PROCSEND(N, A$ + ": " + FNCOUNT$(UR(N)) + NL$)
 27010 ENDPROC
 
 27100 REM ##
 27110 DEF PROCFORUMLIST(N)
 27120  LOCAL F, S$
+27125  IF CM(N) THEN PROCFORUMRECS(N): ENDPROC
 27130  PROCSEND(N, "  No  Forum                           Messages   New" + NL$)
 27140  FOR F = 1 TO FMAX
 27150   IF WOK(F) THEN S$ = STR$(MCNT(F), 8) ELSE S$ = "       ?"
@@ -1267,7 +1279,7 @@
 27220  IF FNMANYPOSTS(N) THEN ENDPROC
 27230  PROCREADY
 27240  IF FAIL THEN PROCNOCARD(N): ENDPROC
-27250  IF MTOP(FM) >= NMAX THEN PROCSEND(N, FT$(FM) + " is full." + NL$): ENDPROC
+27250  IF MTOP(FM) >= NMAX THEN PROCSEND(N, LEFT$("Forum ", 6 * CM(N)) + FT$(FM) + " is full." + NL$): ENDPROC
 27260  ST(N) = 3
 27270 ENDPROC
 
@@ -1283,7 +1295,7 @@
 27390  IF FAIL THEN PROCNOCARD(N): ENDPROC
 27400  IF HNO > 0 THEN IF HD THEN HNO = 0
 27410  IF HNO = 0 THEN PROCSEND(N, "There is no message " + STR$(M) + "." + NL$): ENDPROC
-27420  IF MTOP(FM) >= NMAX THEN PROCSEND(N, FT$(FM) + " is full." + NL$): ENDPROC
+27420  IF MTOP(FM) >= NMAX THEN PROCSEND(N, LEFT$("Forum ", 6 * CM(N)) + FT$(FM) + " is full." + NL$): ENDPROC
 27430  IF UPPER$(LEFT$(HS$, 4)) <> "RE: " THEN HS$ = "Re: " + HS$
 27440  HS$ = LEFT$(HS$, 78)
 27450  PROCSEND(N, "Answer to message " + STR$(M) + ": " + HS$ + NL$)
@@ -1302,7 +1314,7 @@
 27610 DEF PROCSUBJECT(N, A$)
 27620  IF A$ = "" OR UPPER$(A$) = "/A" THEN PROCDROP(N): ENDPROC
 27630  SU$(N) = A$: BN(N) = 0: ST(N) = 4: RE(N) = 0
-27640  PROCSEND(N, "Up to " + STR$(BMAX) + " lines. A line with only . ends the message, /A drops it." + NL$)
+27640  IF CM(N) = 0 THEN PROCSEND(N, "Up to " + STR$(BMAX) + " lines. A line with only . ends the message, /A drops it." + NL$)
 27650 ENDPROC
 
 27700 REM ##
@@ -1316,11 +1328,15 @@
 27820 DEF PROCBODY(N, A$)
 27830  LOCAL C$, S
 27840  C$ = UPPER$(TRIM$(A$))
+27841  IF CM(N) THEN
+27842   IF LEFT$(A$, 1) = " " THEN A$ = MID$(A$, 2): C$ = "": HUSH = 1
+27844   IF HUSH = 0 AND C$ <> "." AND C$ <> "/A" THEN PROCSEND(N, "A line of a body starts with a blank." + NL$): ENDPROC
+27846  ENDIF
 27850  IF C$ = "/A" THEN PROCDROP(N): ENDPROC
 27860  IF C$ <> "." THEN
 27870   IF BN(N) >= BMAX THEN ENDPROC
 27880   BN(N) += 1: BD$(N, BN(N)) = A$
-27890   IF BN(N) < BMAX THEN ENDPROC
+27890   IF BN(N) < BMAX OR CM(N) THEN ENDPROC
 27900  ENDIF
 27910  REM A post of one's own counts as seen when nothing was new before it
 27920  S = FNNEXT(UR(N), FM)
@@ -1336,9 +1352,64 @@
 28020  PROCSEND(N, "Message " + STR$(HNO) + " is posted." + NL$)
 28030 ENDPROC
 
+28100 REM ## The client mode, which the line @CLIENT 1 at the name asks for. The
+28110 REM answers are then records for a program, lines that start with @, and the
+28120 REM last one of an answer is @P. Other lines are remarks for its user. No
+28130 REM remark starts with a text of a user or of the sysop, which may have an @.
+28140 DEF PROCMODE(N)
+28150  CM(N) = 1: EC(N) = 0: EH(N) = 0
+28160  PROCSEND(N, NL$ + "@HELLO|1|" + VER$ + "|" + STR$(LMAX) + "|" + STR$(BMAX) + "|" + STR$(LISTN) + NL$)
+28170 ENDPROC
+
+28200 REM ## In place of a prompt: the state, and the forum after the login
+28210 DEF PROCSTATE(N)
+28220  LOCAL A$, F
+28230  IF ST(N) < 1 OR ST(N) > 8 THEN ENDPROC
+28240  IF ST(N) = 2 THEN PROCHIDDEN(N)
+28250  F = CF(N): A$ = "0|0|0|"
+28260  IF UR(N) > 0 THEN A$ = STR$(F) + "|" + FNCOUNTS$(N, F) + "|" + FT$(F)
+28270  PROCSEND(N, "@P|" + STR$(ST(N)) + "|" + A$ + NL$)
+28280 ENDPROC
+
+28300 REM ## The messages of forum F and the new ones, 100 for more than 99, or -1
+28310 DEF FNCOUNTS$(N, F)
+28320  IF WOK(F) = 0 THEN = "-1|-1"
+28330 = STR$(MCNT(F)) + "|" + STR$(FNNEW(UR(N), F))
+
+28400 REM ##
+28410 DEF PROCFORUMRECS(N)
+28420  LOCAL F
+28430  FOR F = 1 TO FMAX
+28440   IF FT$(F) <> "" THEN PROCSEND(N, "@F|" + STR$(F) + "|" + FNCOUNTS$(N, F) + "|" + FT$(F) + NL$)
+28450  NEXT F
+28460 ENDPROC
+
+28500 REM ## Message M of a list, whose header was read, or none with an HNO of 0
+28510 DEF PROCMESSAGE(N, M)
+28520  IF HNO = 0 THEN ENDPROC
+28530  PROCSEND(N, "@M|" + STR$(M) + "|" + LEFT$(HT$, 16) + "|" + HA$ + "|" + STR$(ABS(M > FNMARK(UR(N), FM))) + "|" + HS$ + NL$)
+28540 ENDPROC
+
+28600 REM ## Message M, which was read, with the message that it answers, or 0, and
+28610 REM the author of that one, or none if it is deleted
+28620 DEF PROCWHOLE(N, M)
+28630  LOCAL A$, B$, K
+28640  A$ = "@R|" + STR$(M) + "|" + LEFT$(HT$, 16) + "|" + HA$ + "|" + STR$(HR) + "|"
+28650  B$ = "|" + HS$
+28660  IF HR > 0 THEN PROCHEAD(HR): IF HNO > 0 AND HD = 0 THEN A$ += HA$
+28670  FAIL = 0
+28680  PROCSEND(N, A$ + B$ + NL$)
+28690  DO WHILE K < BN(N)
+28700   K += 1: PROCSEND(N, "@T| " + BD$(N, K) + NL$)
+28710  LOOP
+28720 ENDPROC
+
+28800 REM ##
+28810 DEF PROCCALLER(N, I): PROCSEND(N, "@W|" + NA$(I) + "|" + SI$(I) + "|" + FNIDLE$(I) + "|" + FNSTATE$(I) + NL$): ENDPROC
+
 29000 REM ### The terminal: the input of a new caller
 29010 DEF PROCFRESH(N)
-29020  IB$(N) = "": LN$(N) = "": CR(N) = 0: TN(N) = 0: UL(N) = 0: EC(N) = 0: EH(N) = 0
+29020  IB$(N) = "": LN$(N) = "": CR(N) = 0: TN(N) = 0: UL(N) = 0: EC(N) = 0: EH(N) = 0: CM(N) = 0
 29030 ENDPROC
 
 29100 REM ## Takes bytes up to the end of a line. GOT: there were some.
@@ -1378,7 +1449,7 @@
 29480 REM After a Ctrl-C, telnet shows nothing until DO TIMING-MARK has its WONT
 29490 TN(N) = 0
 29500 IF C = 6 THEN PROCRAW(N, CHR$(255) + CHR$(252) + CHR$(6))
-29505 IF C = 1 THEN EC(N) = 1
+29505 IF C = 1 AND CM(N) = 0 THEN EC(N) = 1
 29510 ENDPROC
 29520 REM DONT ECHO: telnet shows what is typed itself
 29530 TN(N) = 0
@@ -1418,7 +1489,7 @@
 29890 ENDIF
 29900 REM The controls, also 128 to 159, could be escape sequences
 29910 IF C < 32 OR C > 127 AND C < 160 THEN ENDPROC
-29920 IF LEN(LN$(N)) >= LMAX THEN ENDPROC
+29920 IF LEN(LN$(N)) >= LMAX + CM(N) THEN ENDPROC
 29925 LN$(N) += CHR$(C)
 29927 IF EC(N) AND EH(N) = 0 THEN PROCSEND(N, CHR$(C))
 29930 ENDPROC

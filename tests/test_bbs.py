@@ -2551,6 +2551,149 @@ class TestHostile(Server):
         self.assertNotRegex(bbs.console, r" in \d+$")
 
 
+class TestClientMode(Server):
+    """The records that a client gets after @CLIENT 1 (PLAN.md, V0.7)."""
+
+    DATE = r"\d{4}-\d\d-\d\d \d\d:\d\d"
+
+    def answer(self, s: socket.socket) -> List[str]:
+        """The lines up to the @P that ends an answer, or up to the close."""
+        data = b""
+        while not re.search(rb"(^|\n)@P\|[^\n]*\r\n$", data):
+            part = s.recv(4096)
+            if not part:
+                break
+            data += part
+        self.assertNotIn(b"\xff", data)
+        return data.decode().split("\r\n")[:-1]
+
+    def say(self, s: socket.socket, line: str) -> List[str]:
+        s.sendall(line.encode() + b"\r\n")
+        return self.answer(s)
+
+    def client(self, bbs: Bbs, name: str = "anna") -> socket.socket:
+        """A client that is logged in, and registered first if its name is new."""
+        s = self.call(bbs)
+        self.assertRegex("\n".join(self.say(s, "@CLIENT 1")), r"^\n@HELLO\|1\|V[\d.]+\|78\|20\|20\n@P\|1\|0\|0\|0\|$")
+        state = self.say(s, name)[-1]
+        if state == "@P|5|0|0|0|":
+            self.assertEqual(self.say(s, "y")[-1], "@P|7|0|0|0|")
+            self.assertEqual(self.say(s, PASSWORD), ["@P|8|0|0|0|"])
+        else:
+            self.assertEqual(state, "@P|6|0|0|0|")
+        answer = self.say(s, PASSWORD)
+        self.assertRegex(answer[0], f"^Welcome, {name.upper()}\\. There (is|are) .*\\.$")
+        self.assertTrue(answer[-1].startswith("@P|2|1|"), answer)
+        return s
+
+    def send(self, s: socket.socket, subject: str, *body: str) -> List[str]:
+        """A post, whose lines are sent all at once."""
+        self.assertEqual(self.say(s, "p")[-1][:4], "@P|3")
+        self.assertEqual([line[:4] for line in self.say(s, subject)], ["@P|4"])
+        return self.say(s, "".join(f" {line}\r\n" for line in body) + ".")
+
+    def test_session(self) -> None:
+        """Post, list, read, and answer; a body with lines that would end or drop
+        one, and one of 78 characters; and what a telnet caller sees of it."""
+        bbs = self.start()
+        s = self.client(bbs)
+        body = [".", "/A", "", " @P|2|x", "\xe6" * 78]
+        self.assertEqual(self.send(s, "a | b", *body), ["Message 1 is posted.", "@P|2|1|1|0|The wall"])
+        self.assertEqual(self.say(s, "a 1"), ["Answer to message 1: Re: a | b", "@P|4|1|1|0|The wall"])
+        self.assertEqual(self.say(s, " yes\r\n."), ["Message 2 is posted.", "@P|2|1|2|0|The wall"])
+        rows = self.say(s, "l")
+        self.assertRegex(rows[0], rf"^@M\|2\|{self.DATE}\|ANNA\|0\|Re: a \| b$")
+        self.assertRegex(rows[1], rf"^@M\|1\|{self.DATE}\|ANNA\|0\|a \| b$")
+        self.assertEqual(rows[2:], ["@O|0", "@P|2|1|2|0|The wall"])
+        page = self.say(s, "r 1")
+        self.assertRegex(page[0], rf"^@R\|1\|{self.DATE}\|ANNA\|0\|\|a \| b$")
+        self.assertEqual(page[1:], ["@T| " + line for line in body] + ["@P|2|1|2|0|The wall"])
+        self.assertRegex(self.say(s, "r 2")[0], rf"^@R\|2\|{self.DATE}\|ANNA\|1\|ANNA\|Re: a \| b$")
+        self.assertEqual(self.say(s, "r 9"), ["There is no message 9.", "@P|2|1|2|0|The wall"])
+        t = self.login(bbs, "bo")
+        self.assertIn("\r\n.\r\n/A\r\n\r\n @P|2|x\r\n" + "\xe6" * 78 + "\r\n", self.ask(t, "r 1"))
+        who = self.say(s, "w")
+        self.assertRegex(who[0], r"^@W\|ANNA\|\d\d:\d\d:\d\d\|0:0\d\|menu$")
+        self.assertRegex(who[1], r"^@W\|BO\|\d\d:\d\d:\d\d\|0:0\d\|menu$")
+        self.assertEqual(len(who), 3)
+        self.assertEqual(self.say(s, "q"), ["Goodbye, ANNA."])
+        self.assertNotRegex(bbs.console, r" in \d+$")
+
+    def test_new(self) -> None:
+        """The new messages of another caller: in @P, @M, and @F, and N and N *;
+        and a list that goes on at the message of @O."""
+        bbs = self.start()
+        s = self.client(bbs)
+        self.assertEqual(self.say(s, "l"), ["There are no messages yet. P posts one.", "@P|2|1|0|0|The wall"])
+        self.say(s, "n *")
+        t = self.client(bbs, "bo")
+        for k in range(1, 23):
+            self.assertEqual(self.send(t, f"number {k}", "x")[0], f"Message {k} is posted.")
+        self.assertEqual(self.say(s, "f"), ["@F|1|22|22|The wall", "@P|2|1|22|22|The wall"])
+        rows = self.say(s, "n")
+        self.assertRegex(rows[0], r"^@R\|1\|.*\|BO\|0\|\|number 1$")
+        self.assertEqual(rows[1:], ["@T| x", "@P|2|1|22|21|The wall"])
+        rows = self.say(s, "l")
+        self.assertEqual([r.split("|")[1] for r in rows[:20]], [str(k) for k in range(22, 2, -1)])
+        self.assertEqual({r.split("|")[4] for r in rows[:20]}, {"1"})
+        self.assertEqual(rows[20:], ["@O|2", "@P|2|1|22|21|The wall"])
+        rows = self.say(s, "l 2")
+        self.assertEqual([r.split("|")[4] for r in rows[:2]], ["1", "0"])
+        self.assertEqual(self.say(s, "n *")[1:], ["@P|2|1|22|0|The wall"])
+
+    def test_body(self) -> None:
+        """A line with no blank, more lines than BMAX, and a post that is dropped."""
+        bbs = self.start()
+        s = self.client(bbs)
+        self.say(s, "p")
+        self.say(s, "x" * 79)
+        self.assertEqual(self.say(s, "oops"), ["A line of a body starts with a blank.", "@P|4|1|0|0|The wall"])
+        answer = self.say(s, "".join(f" {k}\r\n" for k in range(25)) + ".")
+        self.assertEqual(answer, ["Message 1 is posted.", "@P|2|1|1|0|The wall"])
+        page = self.say(s, "r 1")
+        self.assertTrue(page[0].endswith("||" + "x" * 78), page[0])
+        self.assertEqual(page[1:-1], [f"@T| {k}" for k in range(20)])
+        self.say(s, "p")
+        self.say(s, "gone")
+        self.assertEqual(self.say(s, " x\r\n/A"), ["The message is dropped.", "@P|2|1|1|0|The wall"])
+
+    def test_passwords(self) -> None:
+        """A wrong password, whose @P comes after the wait, a change, and the names
+        that start the mode or do not."""
+        bbs = self.start(LOAD + "@SET PWAIT = 1000000\rRUN\r")
+        s = self.client(bbs)
+        self.assertEqual(self.say(s, "c"), ["@P|6|1|0|0|The wall"])
+        self.assertEqual(self.say(s, "wrong one"), ["That is not the password.", "@P|6|1|0|0|The wall"])
+        self.assertEqual(self.say(s, PASSWORD)[-1], "@P|7|1|0|0|The wall")
+        self.assertEqual(self.say(s, "another one"), ["@P|8|1|0|0|The wall"])
+        self.assertEqual(self.say(s, "another one"), ["The password is changed.", "@P|2|1|0|0|The wall"])
+        t = self.call(bbs)
+        for line in ("@CLIENT", "@CLIENT x", "@CLIENT 0", "@CLIENTS 1"):
+            self.assertIn("A name has up to 16 letters", self.ask(t, line, "Your name: "))
+        self.assertIn("@HELLO|1|", "\n".join(self.say(t, "@client 2")))
+
+    def test_telnet_after_it(self) -> None:
+        """The mode ends with the call: the next one on the channel gets text. And
+        an echo that was asked for stops with the mode."""
+        bbs = self.start(LOAD + ONE + "RUN\r")
+        s = self.call(bbs)
+        s.sendall(b"\xff\xfd\x01@CLIENT 1\r\n")
+        self.assertIn("@HELLO|1|", "\n".join(self.answer(s)))
+        s.sendall(b"\xff\xfd\x01")
+        self.assertEqual(self.say(s, "anna"), ["@P|5|0|0|0|"])
+        s.close()
+        self.assertIn("There are 0 messages. Type ? for help.", self.enter(self.call(bbs), "anna"))
+
+    def test_forum_names(self) -> None:
+        """A forum whose name looks like a record starts no line of an answer, and one
+        that was not read has counts of -1."""
+        bbs = self.start(LOAD + '@READY FT$(1) = "@P|2|x": FT$(2) = "Two": FCNT = 2: NMAX = 0\rRUN\r')
+        s = self.client(bbs)
+        self.assertEqual(self.say(s, "p"), ["Forum @P|2|x is full.", "@P|2|1|0|0|@P|2|x"])
+        self.assertEqual(self.say(s, "f"), ["@F|1|0|0|@P|2|x", "@F|2|-1|-1|Two", "@P|2|1|0|0|@P|2|x"])
+        self.assertEqual(self.say(s, "f 2"), ["@P|2|2|0|0|Two"])
+
+
 class TestStore(unittest.TestCase):
     """The store alone: lines from 60000 on, in place of the main loop, call it."""
 

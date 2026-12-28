@@ -89,7 +89,7 @@ below it in this table, or its own. `make renumber` writes their lines here:
 | 12000–14280 | The sysop's lists of users and of forums |
 | 15000–18750 | The sysop's keys and screen |
 | 19000–20960 | Connections: listen, accept, close, timeouts |
-| 21000–28030 | The states of a session: name, menu, list, read, compose, register, and password |
+| 21000–28810 | The states of a session: name, menu, list, read, compose, register, and password |
 | 29000–30410 | The terminal: the telnet filter, the line editor, `PROCSEND` |
 | 31000–34130 | The store: the only code that touches the card, of the forum in `FM`, and the forums' list |
 | 35000–35740 | The log, and its file |
@@ -947,27 +947,31 @@ people, as each new wording would break it. It asks the server for records inste
   the client tells that the server is too old. A server that knows the mode answers `@HELLO`,
   and the client drops all that came before it, the banner and telnet's options too.
 - **The commands stay as they are**, and so do the states of a session, the limits, and the
-  log. Only what the server sends differs, in `PROCPROMPT` and in the lists of `L`, `R`, `N`,
-  `F`, and `W`.
+  log. Only what the server sends differs, in place of the prompt and in the lists of `L`, `R`,
+  `N`, `F`, and `W`.
 - **A record** is a line that starts with `@`, with `|` between its fields. A text that may
   have a `|` is the last field.
 - **Each answer ends with `@P`**, in place of the prompt, so the client knows when it is whole,
-  and what the next line is taken for.
+  and what the next line is taken for. After a password it comes when the hash is made, or the
+  wait is over. A call that the server ends has no `@P`, but a remark and the close.
 - **Any other line is a remark for the user**, such as `There is no message 99.`, which the
-  client shows as it is. So the server's refusals and errors need no records of their own.
+  client shows as it is. So the server's refusals and errors need no records of their own. No remark
+  starts with a text that a user or the sysop chose, which may have an `@`.
 - **A body** goes both ways with a blank before each line, as on the card, so a line with only
-  `.` or `/A` can be posted. The server takes the blank away.
+  `.` or `/A` can be posted. The server takes the blank away. A line of a body that it takes has
+  no answer, so the client sends all of them and the `.` at once, and that one has. Lines past
+  `BMAX` are dropped, and only the `.` ends the message.
 - **No echo and no telnet options** in this mode. The client hides the password itself. The
   text is UTF-8 as for all callers, which leaves the terminal's layer as it is.
 
 | Record | When |
 |---|---|
 | `@HELLO\|1\|V0.7\|78\|20\|20` | The answer to `@CLIENT 1`: the version of the records, the server's, `LMAX`, `BMAX`, and `LISTN` |
-| `@P\|STATE\|FORUM\|NAME` | The end of an answer: the session's state, as in `ST`, and its forum |
-| `@F\|NO\|MESSAGES\|NEW\|NAME` | A forum, of `F` |
+| `@P\|STATE\|FORUM\|MESSAGES\|NEW\|NAME` | The end of an answer: the session's state, as in `ST`, and its forum, 0 before the login. `NEW` is 100 for more than 99, and both counts are -1 when the forum cannot be read |
+| `@F\|NO\|MESSAGES\|NEW\|NAME` | A forum, of `F`, with the counts as in `@P` |
 | `@M\|NO\|DATE\|AUTHOR\|NEW\|SUBJECT` | A message of a list, with `NEW` 1 above the user's mark |
-| `@O\|NO` | After a list: the message that older ones start at |
-| `@R\|NO\|DATE\|AUTHOR\|REPLY TO\|SUBJECT` | The header of a message, before its body |
+| `@O\|NO` | After a list: the message that older ones start at, or 0 for none |
+| `@R\|NO\|DATE\|AUTHOR\|REPLY TO\|ITS AUTHOR\|SUBJECT` | The header of a message, before its body: the message that it answers, or 0, and the author of that one, or nothing when it is deleted |
 | `@T\| TEXT` | A line of a body |
 | `@W\|NAME\|SINCE\|IDLE\|STATE` | A caller, of `W` |
 
@@ -1055,8 +1059,11 @@ Steps, each with its tests:
    link; the keyboards themselves are for step 8. With the Nexys4DDR's `HIMEM`, 52700 words
    are left during a call. In niceemu (2026-12-28) the client takes 0.19 s for 1600
    characters of ASCII, and 1.07 s for 1600 Danish letters, which step 3 should make faster.
-2. [ ] The client mode of the server, tested with plain sockets, and the tests of V0.1 to V0.6
+2. [x] The client mode of the server, tested with plain sockets, and the tests of V0.1 to V0.6
        as they are
+
+   With all full, 31550 words are left on the MEGA65, 1400 fewer than before. The banner says
+   V0.6 until the last step.
 3. [ ] The client's frame: the screen, the keys, the line input, the records, and the end of a
        call
 4. [ ] The phone book, log in, register, and the change of a password
