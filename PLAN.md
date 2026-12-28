@@ -925,6 +925,146 @@ Steps, each with its tests:
 Not in it: a list of addresses that the sysop bars, limits for whole networks and not only
 addresses, a cipher, which BASIC cannot do, and a sysop who calls over the network.
 
+### V0.7: the client
+
+A program in BASIC, `src/client.bas`, that calls the BBS from another board, a MEGA65 or a
+Nexys4DDR, with menus, lists to walk through with the cursor keys, and an editor for a whole
+message. `telnet` and `nc` work as before. The server's program was `BBS.BAS` until now, and
+is `SERVER.BAS` beside it: `RUN "/BBS/SERVER"` and `RUN "/BBS/CLIENT"`.
+
+Tried in niceemu (2026-12-28), with BASIC's `HIMEM` of each board: an empty BASIC has 116200
+words free on the MEGA65 and 55800 on the Nexys4DDR. The server's 2026 lines take 36900 of
+them, before its arrays. So a client of 1000 lines leaves about 37000 on the Nexys4DDR.
+The server has 32900 words left with all full, on NiceMon V4.0.1's `HIMEM`, so the client mode
+below fits in it.
+
+**The client mode of the server.** The client does not read the text that is meant for
+people, as each new wording would break it. It asks the server for records instead:
+
+- **The start**: at `Your name:` the client sends the line `@CLIENT 1`, where 1 is the version
+  of the records. No name can have an `@`, so a server of V0.6 answers that it is no name, and
+  the client tells that the server is too old. A server that knows the mode answers `@HELLO`,
+  and the client drops all that came before it, the banner and telnet's options too.
+- **The commands stay as they are**, and so do the states of a session, the limits, and the
+  log. Only what the server sends differs, in `PROCPROMPT` and in the lists of `L`, `R`, `N`,
+  `F`, and `W`.
+- **A record** is a line that starts with `@`, with `|` between its fields. A text that may
+  have a `|` is the last field.
+- **Each answer ends with `@P`**, in place of the prompt, so the client knows when it is whole,
+  and what the next line is taken for.
+- **Any other line is a remark for the user**, such as `There is no message 99.`, which the
+  client shows as it is. So the server's refusals and errors need no records of their own.
+- **A body** goes both ways with a blank before each line, as on the card, so a line with only
+  `.` or `/A` can be posted. The server takes the blank away.
+- **No echo and no telnet options** in this mode. The client hides the password itself. The
+  text is UTF-8 as for all callers, which leaves the terminal's layer as it is.
+
+| Record | When |
+|---|---|
+| `@HELLO\|1\|V0.7\|78\|20\|20` | The answer to `@CLIENT 1`: the version of the records, the server's, `LMAX`, `BMAX`, and `LISTN` |
+| `@P\|STATE\|FORUM\|NAME` | The end of an answer: the session's state, as in `ST`, and its forum |
+| `@F\|NO\|MESSAGES\|NEW\|NAME` | A forum, of `F` |
+| `@M\|NO\|DATE\|AUTHOR\|NEW\|SUBJECT` | A message of a list, with `NEW` 1 above the user's mark |
+| `@O\|NO` | After a list: the message that older ones start at |
+| `@R\|NO\|DATE\|AUTHOR\|REPLY TO\|SUBJECT` | The header of a message, before its body |
+| `@T\| TEXT` | A line of a body |
+| `@W\|NAME\|SINCE\|IDLE\|STATE` | A caller, of `W` |
+
+The rules of the client:
+
+- **One program for both boards**, with no setting for either: it uses no TLS, no SSH, and no
+  sprites, which only the MEGA65 has, and stays within the Nexys4DDR's memory. It needs
+  NiceMon V4.0.1, as the server does.
+- **The card is not needed**, but for the phone book. Without one the client asks for the
+  address each time.
+- **The phone book**, `PHONE.TXT` beside the program, has lines `NAME|HOST|PORT|USER`, which the
+  client writes. It never has a password.
+- **The network**: with no IP address the client does `DHCP`. A name in place of an address
+  needs a DNS server, which `DHCP` gives.
+- **The screen** is drawn with `CHAR` in colors: a title with the board and the forum, the rows
+  of a list or a message, a row for remarks, and a row with the keys that work. Only what
+  changed is drawn.
+- **The keys** are the same everywhere: up and down move the bar, RETURN opens, ESC goes back,
+  and a letter does what the bottom row says. While an answer is on its way, keys are kept
+  for after it, but ESC, which closes a call that hangs.
+- **The editor** has all `BMAX` lines on the screen. The cursor keys move in it, a word that
+  does not fit goes to the next line, and nothing is sent before the user says so.
+- **A post is not lost** with the connection, or by `UPOST`: the text stays in the client until
+  the server has said that it is posted, or the user drops it.
+- **A call that ends**, by the idle limit, the sysop, or the network, goes back to the phone
+  book with the server's last remark. The client sends nothing on its own to stay on, as the
+  idle limit is there for the others.
+- **What comes from the server is not trusted**: a control character, a field that is missing, a
+  number out of range, or a line without an end is dropped, and never stops the client.
+
+A draft of the messages of a forum, of 80×32 characters:
+
+```
++--------------------------------------------------------------------------------+
+| NICE BBS     Michael's board                         ANNA in 1 The wall        |
+|                                                                                |
+|     NO  DATE              AUTHOR            SUBJECT                            |
+|--------------------------------------------------------------------------------|
+|  *  17  2026-12-28 14:30  MICHAEL           Hello world                        |
+|> *  16  2026-12-28 11:02  SØREN             Blåbærgrød, the recipe            <|
+|     14  2026-12-27 20:15  ANNA              Which SD card do you use?          |
+|     13  2026-12-27 19:58  MICHAEL           Re: the fan of the R6              |
+| (...)                                                                          |
+|--------------------------------------------------------------------------------|
+| 17 messages, 2 of them new                                                     |
+| RETURN Read  N Next new  P Post  A Answer  F Forums  W Who  ESC Back           |
++--------------------------------------------------------------------------------+
+```
+
+And of the editor:
+
+```
++--------------------------------------------------------------------------------+
+| NICE BBS     Michael's board                         ANNA in 1 The wall        |
+|                                                                                |
+| Answer to message 14, by ANNA                                                  |
+| Subject: Re: Which SD card do you use?                                         |
+|--------------------------------------------------------------------------------|
+|  1 An old one of 8 GB.                                                         |
+|  2 It works fine, også med æ, ø og å._                                         |
+|  3                                                                             |
+| (...)                                                                          |
+| 20                                                                             |
+|--------------------------------------------------------------------------------|
+|                                                                                |
+| F1 Send   ESC Drop                                                             |
++--------------------------------------------------------------------------------+
+```
+
+**The tests** run two niceemus, one with the server and one with the client, whose keys and
+screen they use over the debug link, as for the sysop's screen. `tools/bridge.py` learns to
+pass a connection that a program opens on to a port of the PC. Each test of the client runs
+with `HIMEM = 0x4DC00`, the Nexys4DDR's. What a real server does not send, such as damaged
+records, comes from a server in Python.
+
+Steps, each with its tests:
+
+1. [ ] The tools for two programs: `format`, `renumber`, `put`, `card`, and `places.py` for
+       both, a bridge for calls out of niceemu, and `make play-client`. A client that
+       connects and shows what comes. Which codes the cursor keys and F1 give with `GET`, on
+       both boards
+2. [ ] The client mode of the server, tested with plain sockets, and the tests of V0.1 to V0.6
+       as they are
+3. [ ] The client's frame: the screen, the keys, the line input, the records, and the end of a
+       call
+4. [ ] The phone book, log in, register, and the change of a password
+5. [ ] The forums, the lists with older messages, reading, `N`, `N *`, and who is on
+6. [ ] The editor: posts and answers, and a text that is kept when the call ends
+7. [ ] Damaged and hostile records, a server that stops in the middle of an answer, and one of
+       V0.6
+8. [ ] A run with the R6 as the server and the Nexys4DDR as the client, and the other way round
+       with the server in niceemu and the client on the R6: the times of a page, the memory
+       left, and the README, for the callers too
+
+Not in it: chat, files to fetch, a board that is server and client at once, a sysop who calls
+with the client, and a cipher: the password goes in the clear, as with `telnet`, and the client
+says so at a registration.
+
 ### V1.0: the look
 
 ANSI colors that each user may turn on, a choice of characters for terminals
