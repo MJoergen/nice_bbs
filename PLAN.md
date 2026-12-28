@@ -1069,8 +1069,7 @@ Steps, each with its tests:
 
    The screen has the title in row 0, what the page has in row 2, 22 rows of the page from row
    4, 3 rows of remarks from row 27, the line that is typed in row 30, and the keys in row 31.
-   Three rows of remarks, where the draft has one, as a login has several. Until step 6 a message
-   is typed in row 30, and a line with only `.` or `/A` cannot be posted, as it ends or drops it.
+   Three rows of remarks, where the draft has one, as a login has several.
 
    A compiled function, `FNTEXT`, takes telnet's options, control characters, and UTF-8 out of
    the text in place. In niceemu (2026-12-28) a page of 20 lines of 78 letters takes 0.15 s with
@@ -1098,7 +1097,21 @@ Steps, each with its tests:
 
    An ESC during an answer waits with the other keys, and ends the call only once the client has
    said `Please wait`, after half a second, as a second ESC would else hang up by mistake.
-6. [ ] The editor: posts and answers, and a text that is kept when the call ends
+6. [x] The editor: posts and answers, and a text that is kept when the call ends
+
+   The server hears of a message only at F1. The client then sends the `P` or `A n`, the subject,
+   and the text, with an `F n` first when the user is in another forum. What the server does not
+   take is in the editor again, with its remark. When the call ends the message is kept, and `P`
+   goes on with it after the next login. When it ends right after the text was sent, the client
+   cannot know if it was posted, and says so. While the user writes, nothing is sent, so the
+   server's idle limit may end the call.
+
+   A line has 76 characters, as the row has its number too, and a subject 70. The subject of an
+   answer is the server's. The keys go through a queue, as fast typing was lost while the client
+   drew. With the Nexys4DDR's `HIMEM`, 37200 words are left.
+
+   `TestHostile.test_junk` failed at times, and found a fault of the server: the output that a
+   caller had not got when the connection was lost kept its room until a later caller used it.
 7. [ ] Damaged and hostile records, a server that stops in the middle of an answer, and one of
        V0.6
 8. [ ] A run with the R6 as the server and the Nexys4DDR as the client, and the other way round

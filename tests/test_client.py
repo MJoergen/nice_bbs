@@ -56,7 +56,7 @@ class Calls(unittest.TestCase):
 
     def called(self, keys: str = CLIENT_KEYS) -> Tuple[LinkedClient, socket.socket]:
         """The client, and the socket that it called."""
-        server = socket.create_server(("127.0.0.1", 0))
+        self.server = server = socket.create_server(("127.0.0.1", 0))
         self.addCleanup(server.close)
         server.settimeout(0.2)
         client = self.client(server.getsockname()[1], keys)
@@ -99,21 +99,26 @@ class Calls(unittest.TestCase):
     def said_hello(self, keys: str = CLIENT_KEYS) -> Tuple[LinkedClient, socket.socket]:
         """The same, once the client mode is on and the BBS has asked for the name."""
         client, s = self.called(keys)
+        self.hello(client, s)
+        return client, s
+
+    def hello(self, client: LinkedClient, s: socket.socket) -> None:
         s.sendall(b"NICE BBS\r\n\r\nYour name: ")
         self.assertEqual(self.line(s), b"@CLIENT 1\r\n")
         s.sendall(b"\r\n@HELLO|1|V0.7|78|20|20\r\n@P|1|0|0|0|\r\n")
         self.shows(client, "^Your name:")
-        return client, s
 
     def at_menu(self, *rows: str, end: str = "@P|2|1|12|0|w") -> Tuple[LinkedClient, socket.socket]:
         """The same, logged in, with these rows in the list that the client asks for by itself."""
         client, s = self.said_hello()
+        self.log_in(client, s, *rows, end=end)
+        return client, s
+
+    def log_in(self, client: LinkedClient, s: socket.socket, *rows: str, end: str = "@P|2|1|12|0|w") -> None:
         client.type("x\r")
-        self.assertEqual(self.line(s), b"X\r\n")
-        s.sendall(b"@P|2|1|12|0|w\r\n")
+        self.answer(s, "X", end)
         self.answer(s, "L", *rows, end)
         self.shows(client, "^ RETURN Read ")
-        return client, s
 
     def answer(self, s: socket.socket, line: str, *answer: str) -> None:
         """The client sends this line, and gets this answer."""
@@ -150,17 +155,25 @@ class TestClient(Calls):
             text = self.shows(client, r"^ There are no messages yet\.(.*\n)+ RETURN Read", 60)
             self.assertRegex(text, r"^ NICE BBS     10\.0\.0\.2 +S\xd8REN in 1 The wall\n")
             self.assertRegex(text, r"(?m)^ Welcome, S\xd8REN\.")
-            client.type("pbl\xe5b\xe6r | gr\xf8d\r")         # typed ahead of the answer
-            self.shows(client, "^Text:")
-            client.type("one\r@P|2\r.\r")
+            client.type("pbl\xe5b\xe6r | gr\xf8d\r")
+            client.type("one\r@P|2\r.\r/A\r\r\xe6nd\r")
+            text = self.shows(client, "^ 6 \xe6nd$")
+            self.assertRegex(text, r"\n A new message in 1 The wall\n-{80}\n Subject: bl\xe5b\xe6r \| gr\xf8d\n\n"
+                             r" 1 one\n 2 @P\|2\n 3 \.\n 4 /A\n 5\n 6 \xe6nd\n 7\n")
+            client.type("\x1bOP")
             self.shows(client, r"^ Message 1 is posted\.$")
             text = self.shows(client, r"^ RETURN Read")
             self.assertRegex(text, r"(?m)^ {5}NO  DATE {14}AUTHOR {12}SUBJECT\n-{80}\n"
                              r"> {5}1  \d{4}-\d\d-\d\d \d\d:\d\d  S\xd8REN {13}bl\xe5b\xe6r \| gr\xf8d\n\n")
             client.type("\r")
             text = self.shows(client, r"^ Message 1, by S\xd8REN, ")
-            self.assertRegex(text, r"\n-{80}\n bl\xe5b\xe6r \| gr\xf8d\n\n one\n @P\|2\n\n")
-            client.type("ayes\r.\r\r")
+            self.assertRegex(text, r"\n-{80}\n bl\xe5b\xe6r \| gr\xf8d\n\n one\n @P\|2\n \.\n /A\n\n \xe6nd\n\n")
+            client.type("a")
+            self.shows(client, r"^ Answer to message 1, by S\xd8REN\n-+\n Subject: Re: bl\xe5b\xe6r \| gr\xf8d$")
+            client.type("yes")
+            client.type("\x1bOP")
+            self.shows(client, r"^ Message 2 is posted\.(.*\n)+ RETURN Read")
+            client.type("\r")
             self.shows(client, r"^ Message 2, by S\xd8REN, .*, answers 1 by S\xd8REN$")
             client.type("\x1b")
             self.shows(client, "^> {5}2 .*\n {6}1 ")
@@ -179,7 +192,7 @@ class TestClient(Calls):
             free = re.findall(r"^FREE ?(\d+)", client.console, re.M)
             self.assertEqual(len(free), 1, client.console)
             print(free[0], "words free")
-            self.assertGreater(int(free[0]), 40000)
+            self.assertGreater(int(free[0]), 35000)
             self.assertNotRegex(bbs.console, r" in \d+$")
 
     def test_text(self) -> None:
@@ -303,12 +316,14 @@ class TestClient(Calls):
         self.answer(s, "R 5", f"@R|5|{DATE}|BO|0||s5", "@P|2|1|12|0|w")
         self.shows(client, "^ Message 5, ")
         client.type("a")
-        self.answer(s, "A 5", "@P|3|1|12|0|w")
-        self.shows(client, "^Subject:")
-        client.type("\x1b")
-        self.answer(s, "/A", "The message is dropped.", "@P|2|1|12|0|w")
+        self.shows(client, "^ Answer to message 5, by BO\n-+\n Subject: Re: s5$")
+        client.type("\x1b")                 # nothing is written, so it asks nothing
+        self.answer(s, "L 6", *page(6, 5, older=3))
+        self.shows(client, "^      6 .*\n>     5 ")
+        client.type("\x1b[5~")
         self.answer(s, "L", *page(9, 8, older=6))
-        self.shows(client, r"^>     9 (.*\n)* The message is dropped\.$")
+        self.shows(client, "^      9 .*\n>     8 ")
+        client.type(up)
         client.type(down)
         client.type("\r")
         self.answer(s, "R 8", f"@R|8|{DATE}|BO|0||s8", "@P|2|1|12|0|w")
@@ -411,6 +426,150 @@ class TestClient(Calls):
         self.shows(client, "^READY")
 
 
+class TestEditor(Calls):
+    """The editor, and a message on its way to the BBS."""
+
+    F1 = "\x1bOP"
+    UP, DOWN, RIGHT, LEFT, HOME = ("\x1b[" + k for k in "ABCDH")
+
+    def keys(self, client: LinkedClient, *keys: str) -> None:
+        """Each alone, as LinkedBbs.type may split a longer text in a key."""
+        for key in keys:
+            client.type(key)
+
+    def lines(self, client: LinkedClient, *lines: str) -> str:
+        """Waits for these lines on the page, and none behind them."""
+        text = "".join(re.escape(f"{k:2} {line}".rstrip()) + r"\n" for k, line in enumerate(lines, 1))
+        return self.shows(client, "^" + text + (f"{len(lines) + 1:2}\\n" if len(lines) < 20 else "-"))
+
+    def test_keys(self) -> None:
+        """The cursor over the ends of lines, RETURN and DEL in them, and words
+        that go to the next line."""
+        client, s = self.at_menu()
+        client.type("pHello\rone two")
+        self.keys(client, *[self.LEFT] * 3, "\r")
+        self.lines(client, "one", "two")
+        self.keys(client, "\x7f")
+        self.lines(client, "one two")
+        self.keys(client, self.HOME, "\x7f", "X", self.LEFT, self.LEFT, "!")    # LEFT goes to the subject
+        self.shows(client, "^ Subject: Hello!$")
+        self.keys(client, self.RIGHT, "Y", self.DOWN, "Z", self.UP, self.UP, self.UP, "?")
+        self.lines(client, "YXone two", "Z")
+        self.shows(client, r"^ Subject: H\?ello!$")
+        self.keys(client, self.DOWN, self.DOWN, self.DOWN, "a" * 70 + " ", "bbbb c")
+        self.lines(client, "YXone two", "Z", "a" * 70 + " bbbb", "c")
+        self.keys(client, self.UP, self.HOME, "d ")
+        self.lines(client, "YXone two", "Z", "d " + "a" * 70, "bbbb c")
+        self.keys(client, self.DOWN, self.HOME, "e" * 60 + "\r")
+        self.keys(client, self.UP, self.HOME, "f" * 20)      # a long word takes 16 more
+        self.lines(client, "YXone two", "Z", "d " + "a" * 70, "f" * 16 + "e" * 60, "bbbb c")
+        self.keys(client, *[self.RIGHT] * 60, "ghi")        # but goes on behind its end
+        self.lines(client, "YXone two", "Z", "d " + "a" * 70, "f" * 16 + "e" * 60, "ghi", "bbbb c")
+        self.keys(client, self.DOWN, "k" * 60 + " ", self.UP, "j" * 9 + " ", "l" * 66)   # no room below
+        self.lines(client, "YXone two", "Z", "d " + "a" * 70, "f" * 16 + "e" * 60, "ghi" + "j" * 9, "l" * 66,
+                   "bbb" + "k" * 60 + " b c")
+
+    def test_full(self) -> None:
+        """The last line, a word that finds no line, and the most of a subject."""
+        client, s = self.at_menu()
+        client.type("p" + "s" * 75 + "\r")
+        client.type("\r".join(str(k) for k in range(1, 21)) + "\r")
+        text = self.shows(client, r"^ A message has up to 20 lines\.$")
+        self.assertRegex(text, r"\n Subject: s{70}\n\n 1 1\n(.*\n)*20 20\n-")
+        client.type("x" * 80)
+        self.lines(client, *(str(k) for k in range(1, 20)), "20" + "x" * 74)
+        self.keys(client, self.UP, "\r")
+        text = self.lines(client, *(str(k) for k in range(1, 20)), "20" + "x" * 74)
+        client.type(self.F1)
+        self.answer(s, "P", "@P|3|1|0|0|w")
+        self.answer(s, "s" * 70, "@P|4|1|0|0|w")
+        for k in range(1, 20):
+            self.assertEqual(self.line(s), f" {k}\r\n".encode())
+        self.assertEqual(self.line(s), b" 20" + b"x" * 74 + b"\r\n")
+        self.answer(s, ".", "Message 1 is posted.", "@P|2|1|1|0|w")
+        self.assertEqual(self.line(s), b"L\r\n")
+
+    def test_refused(self) -> None:
+        """Nothing is sent without a subject and a text. A message that the BBS does
+        not take, or cannot save, is in the editor again; and ESC, which asks."""
+        client, s = self.at_menu()
+        client.type("p")
+        client.type(self.F1)
+        self.shows(client, r"^ The message needs a subject\.$")
+        client.type("sub")
+        client.type(self.F1)
+        self.shows(client, r"^ The message has no text\.$")
+        client.type("text")
+        client.type(self.F1)
+        self.answer(s, "P", "You may post 10 messages in an hour.", "@P|2|1|0|0|w")
+        text = self.shows(client, r"^ You may post 10 messages in an hour\.$")
+        self.assertRegex(text, r"\n Subject: sub\n\n 1 text\n(.*\n)* F1 Send ")
+        client.type(self.F1)
+        self.answer(s, "P", "@P|3|1|0|0|w")
+        self.answer(s, "sub", "@P|4|1|0|0|w")
+        self.assertEqual(self.line(s), b" text\r\n")
+        self.answer(s, ".", "The message cannot be saved now.", "@P|4|1|0|0|w")
+        self.answer(s, "/A", "The message is dropped.", "@P|2|1|0|0|w")
+        text = self.shows(client, r"^ The message cannot be saved now\.$")
+        self.assertNotIn("dropped", text)
+        self.assertRegex(text, r"\n Subject: sub\n\n 1 text\n(.*\n)* F1 Send ")
+        client.type("\x1b")
+        self.shows(client, r"^ Drop this message\?$")
+        client.type("n!")
+        self.lines(client, "text!")
+        client.type("\x1b")
+        self.shows(client, r"^ Drop this message\?$")
+        client.type("y")
+        self.answer(s, "L", "@P|2|1|0|0|w")
+        self.shows(client, "^ RETURN Read")
+        client.type("p")                    # a new one, which is empty
+        self.shows(client, "^ Subject:\n\n 1\n")
+
+    def test_kept(self) -> None:
+        """An answer is kept when the call ends, while it is written and with its end
+        on the way, and goes to its forum after the next login."""
+        client, s = self.at_menu(f"@M|9|{DATE}|BO|0|nine", "@O|0")
+        client.type("abl\xe5")
+        self.lines(client, "bl\xe5")
+        s.sendall(b"You were idle for too long. Goodbye.\r\n")
+        s.close()
+        self.shows(client, r"^ The BBS ended the call\.\n Your message is kept\. ")
+        client.type("\x1b")
+        self.shows(client, r"^ Your message is not posted\. Leave and lose it\?$")
+        client.type("n")
+        self.shows(client, "^ RETURN Call")
+        client.type("nw\r10.0.0.2\r\r\r")
+        self.shows(client, "^> w ")
+        for again in (True, False):
+            client.type("\r")
+            s, _ = self.server.accept()
+            s.settimeout(10)
+            if again:
+                self.hello(client, s)
+                self.log_in(client, s, end="@P|2|2|0|0|v")
+            else:                           # the entry has the name now
+                s.sendall(b"Your name: ")
+                self.answer(s, "@CLIENT 1", "@HELLO|1|V0.7|78|20|20", "@P|1|0|0|0|")
+                self.answer(s, "X", "@P|2|2|0|0|v")
+                self.answer(s, "L", "@P|2|2|0|0|v")
+                self.shows(client, "^ RETURN Read")
+            client.type("p")
+            self.shows(client, "^ Answer to message 9, by BO\n(.*\n)* This message is not posted yet")
+            self.lines(client, "bl\xe5")
+            client.type(self.F1)
+            self.answer(s, "F 1", "@P|2|1|9|0|w")
+            self.answer(s, "A 9", "Answer to message 9: Re: nine", "@P|4|1|9|0|w")
+            self.assertEqual(self.line(s), " bl\xe5\r\n".encode())
+            if again:
+                self.assertEqual(self.line(s), b".\r\n")
+                s.close()
+                self.shows(client, "^ Your message is kept, but it may be posted")
+            else:
+                self.answer(s, ".", "Message 10 is posted.", "@P|2|1|10|0|w")
+                self.answer(s, "L", f"@M|10|{DATE}|X|0|Re: nine", "@O|0", "@P|2|1|10|0|w")
+                self.shows(client, r"^>    10 (.*\n)* Message 10 is posted\.$")
+
+
 class TestBook(Calls):
     """The phone book, and the login."""
 
@@ -443,9 +602,7 @@ class TestBook(Calls):
         row = r"^>.S\xf8rens {20}bbs\.example\.org {14}23     BJ\xd8RN$"
         self.shows(client, row)
         self.assertEqual(self.book(), "S\xf8rens|bbs.example.org|23|BJ\xd8RN\n")
-        client.type("n\x1b")
-        self.shows(client, row)
-        client.type("nTwo\r10.0.0.2\r\r\r")
+        client.type("n\x1bnTwo\r10.0.0.2\r\r\r")
         self.shows(client, "^> Two .*2323$")
         client.type("\x1b[A")
         self.shows(client, row)
