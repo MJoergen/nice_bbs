@@ -2,8 +2,8 @@
 
 A bulletin board system in BASIC for the MEGA65 R6 with
 [NiceMon](https://github.com/MJoergen/NiceMonMEGA65). Callers reach it with
-`telnet`, and read, post, and answer messages in up to 8 forums that are kept on the SD
-card.
+`telnet`, or with the [client](#the-client) from another MEGA65 or a Nexys4DDR, and read,
+post, and answer messages in up to 8 forums that are kept on the SD card.
 
 This is V0.6: three callers at once, each with an account and a password, forums that the
 sysop names on the board, replies, the messages that are new for each user, and limits
@@ -18,7 +18,8 @@ NiceMon before V3.4 stops the BBS at its start, with a line that says so. V3.4 a
 run it, but lose memory with the calls (NiceMonMEGA65 #237 and #239), and V4.0 can stall
 when callers hang up together (#243).
 
-The BBS does not run on NiceMon's other board, the Nexys4DDR. It has half the MEGA65's
+The BBS does not run on NiceMon's other board, the Nexys4DDR, but the
+[client](#the-client) is made for both. The Nexys4DDR has half the MEGA65's
 memory, so the BBS starts with about 2000 words free, and runs out of memory as soon as
 callers come. Lower limits in the settings do not make it fit, as the program itself
 takes most of the memory.
@@ -126,6 +127,79 @@ The terminal must use UTF-8. Danish letters and the rest of ISO 8859-1 work, and
 any other character becomes a `?`. A line holds 78 characters. A
 fourth caller is told that the board is full, and a caller who types nothing for 5
 minutes is logged off.
+
+## The client
+
+`src/client.bas` calls the BBS from another board, a MEGA65 or a Nexys4DDR, with menus, a bar
+that the cursor keys move, and an editor for a whole message. It needs NiceMon V4.0.1 or
+later, and a BBS of V0.7 or later: it says so when a BBS is too old. A board is server or
+client, not both at once. So far the client has run in the emulator only, not on a board.
+
+1. Copy `src/client.bas` to the card as `NICE/BBS/CLIENT.BAS`. `make put ETH=IP` copies
+   it with the server.
+2. Type `RUN "/BBS/CLIENT"`.
+
+The bottom row always shows the keys that work, and the rows above it what the BBS says. ESC
+goes back a step everywhere.
+
+### The phone book
+
+The client starts with the BBSs that you call, up to 20, and every call ends there.
+
+| Key | What it does |
+|---|---|
+| Up, down | Move the bar |
+| RETURN | Calls the BBS under the bar |
+| `N`, `E` | Adds a BBS, or changes the one under the bar: its name, its address, its port, and your user name there. RETURN goes to the next field, and up to the one before |
+| `D` | Deletes it, after a `Y` |
+| ESC | Leaves the client |
+
+The address is an IP address, or a name if the network has a DNS server. With a user name in
+the entry you type only the password. Without one the BBS asks for it, and the first login
+puts it in the entry.
+
+The book is in `NICE/BBS/PHONE.TXT`, with lines `NAME|ADDRESS|PORT|USER` in ISO 8859-1. It
+never has a password. Without a card the client works too, but forgets the book when it ends.
+
+### Log in
+
+If no one has the name that you give, `Y` registers it. The rules for passwords are those of
+[Call it](#call-it), and the client shows a `*` for each character. **The password goes over the
+network in the clear**, as with `telnet`, so use one that you have nowhere else.
+
+### Read and write
+
+After the login you see the latest messages of the forum, with a `*` at the new ones.
+
+| Key | Where | What it does |
+|---|---|---|
+| Up, down | Lists | Move the bar, and past the end of a page of messages to the next one. Page up and page down go there at once: CTRL with cursor up or down on the MEGA65 |
+| RETURN | Lists | Reads the message, or opens the forum |
+| Up, down | A message | Read the one above or below it in the list |
+| `N` | Everywhere | Reads the next new message, here or in the next forum that has one |
+| `M` | The messages | Marks all messages in this forum as seen |
+| `P` | The messages, a message | Writes a message |
+| `A` | The messages, a message | Answers the one under the bar, or the one that you read |
+| `F` | Everywhere | The forums |
+| `W` | Everywhere | Who is on |
+| `C` | The forums | Changes your password |
+| ESC | Everywhere | Goes from a message to the list, from there to the forums, and then ends the call |
+
+While you wait for an answer, the keys that you type are kept for after it. When the bottom row
+says `Please wait`, ESC ends the call.
+
+In the editor the cursor keys, HOME, DEL, and RETURN work as you expect, and a word that does
+not fit goes to the next line. A message has 20 lines of 76 characters, and a subject 70. **F1
+sends the message**, and ESC drops it, after a `Y`.
+
+The BBS knows nothing of your message until F1, so it may log you off as idle while you write.
+Your text is not lost: log in again, and `P` goes on with it. It is kept until it is posted, you
+drop it, or you leave the client.
+
+### Its settings
+
+They are at the top of the program, as those of the BBS below. With an address in `HOST$`, and
+its port in `PORT`, the client calls that BBS at once when it starts.
 
 ## Change the settings
 
