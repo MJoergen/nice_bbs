@@ -2739,6 +2739,15 @@ class TestStore(unittest.TestCase):
             self.assertTrue(bbs.wait(r"^DONE\nREADY\.\n", START if load == LOAD else TYPED), bbs.console)
             return bbs.console.split("\nRUN\n", 1)[1]
 
+    def test_lost_queue(self) -> None:
+        """What a caller whose connection is lost was not sent takes no room after it."""
+        out = self.run_lines('UP(1) = 1: ST(1) = 1: PROCSEND(1, STRING$(200, "x")): PROCSEND(1, STRING$(200, "y"))',
+                             'PRINT "before"; OT(1); LEN(OQ$(1, 1)); LEN(OQ$(1, 2))',
+                             'PROCLOST(1, -54)',
+                             'PRINT "after"; OT(1); LEN(OQ$(1, 1)); LEN(OQ$(1, 2))')
+        self.assertRegex(out, r"(?m)^before *2 *200 *200$")
+        self.assertRegex(out, r"(?m)^after *0 *0 *0$")
+
     def test_address(self) -> None:
         """The sysop's screen shows it. From 128.0.0.0 up it is a negative number."""
         out = self.run_lines(*(f"HEADER = {a}: PRINT FNIP$" for a in (0x0A000009, -1062731453, -1)),

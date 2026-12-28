@@ -642,7 +642,7 @@
 19310 REM end in one, but not behind a login. Nobody gets the answers.
 19320 DEF PROCLOST(N, S)
 19330  DO
-19340   OH(N) = 0: OT(N) = 0: GOT = 0
+19340   PROCUNSENT(N): GOT = 0
 19350   IF ST(N) > 0 AND ST(N) < 9 THEN PROCINPUT(N)
 19360  LOOP WHILE GOT
 19370  IF ST(N) > 0 THEN PROCLOG(N, "lost, error " + STR$(-S))
@@ -691,16 +691,22 @@
 19820  PROCPUTSEEN(N)
 19821  REM The session's strings would hold their room until the next caller, and
 19822  REM so would what was not sent
-19823  DO WHILE OT(N) > OH(N)
-19824   OQ$(N, OT(N)) = "": OT(N) -= 1
-19825  LOOP
-19830  UP(N) = 0: TC(N) = TI: RS = 1: OH(N) = 0: OT(N) = 0: PW$(N) = ""
+19823  PROCUNSENT(N)
+19830  UP(N) = 0: TC(N) = TI: RS = 1: PW$(N) = ""
 19834  PROCFRESH(N): SU$(N) = ""
 19836  DO WHILE BN(N) > 0
 19837   BD$(N, BN(N)) = "": BN(N) -= 1
 19838  LOOP
 19840  TCP CLOSE#N
 19850 ENDPROC
+
+19860 REM ## Drops what was not sent
+19870 DEF PROCUNSENT(N)
+19875  DO WHILE OT(N) > OH(N)
+19880   OQ$(N, OT(N)) = "": OT(N) -= 1
+19885  LOOP
+19890  OH(N) = 0: OT(N) = 0
+19895 ENDPROC
 
 19900 REM ## The session is over, and the channel closes when the queue is sent
 19910 DEF PROCEND(N)
