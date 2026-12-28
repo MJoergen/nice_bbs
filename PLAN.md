@@ -1064,8 +1064,20 @@ Steps, each with its tests:
 
    With all full, 31550 words are left on the MEGA65, 1400 fewer than before. The banner says
    V0.6 until the last step.
-3. [ ] The client's frame: the screen, the keys, the line input, the records, and the end of a
+3. [x] The client's frame: the screen, the keys, the line input, the records, and the end of a
        call
+
+   The screen has the title in row 0, what the page has in row 2, 22 rows of the page from row
+   4, 3 rows of remarks from row 27, the line that is typed in row 30, and the keys in row 31.
+   Three rows of remarks, where the draft has one, as a login has several. Until steps 4 to 6
+   the server's commands are typed in row 30, a call that ends offers to call again, and a line
+   of a message with only `.` or `/A` cannot be posted, as it ends or drops it.
+
+   A compiled function, `FNTEXT`, takes telnet's options, control characters, and UTF-8 out of
+   the text in place. In niceemu (2026-12-28) a page of 20 lines of 78 letters takes 0.15 s with
+   Danish letters and 0.09 s with ASCII, and 47700 words are left after a call with the
+   Nexys4DDR's `HIMEM`. The question of a registration is no line of its own in the client mode,
+   so the client asks it by the state.
 4. [ ] The phone book, log in, register, and the change of a password
 5. [ ] The forums, the lists with older messages, reading, `N`, `N *`, and who is on
 6. [ ] The editor: posts and answers, and a text that is kept when the call ends
