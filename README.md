@@ -31,7 +31,7 @@ The BBS asks the network for an address if the board has none. `IP`, typed
 before the start, shows the address.
 
 If the start gives `Out of memory`, a program that ran before has lowered BASIC's
-`HIMEM`, as the example `MANDELC` does. Type `NEW` and `HIMEM = 384000`, V4.0's default,
+`HIMEM`, as the example `MANDELC` does. Type `NEW` and `HIMEM = 378880`, V4.0.1's default,
 and start the BBS again.
 
 ## The sysop's screen

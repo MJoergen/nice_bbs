@@ -244,6 +244,8 @@ class Soak:
                 if not full and not unsure:
                     raise Unexpected(f"refused after {count} posts in the window: {text!r}")
                 self.add("posts refused")
+            elif " is full." in text:
+                self.add("posts refused, the forum is full")
             elif "There is no message" in text or "No message was read" in text:
                 self.add("answers to no message")
             else:

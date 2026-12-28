@@ -272,7 +272,9 @@ class Corners:
             for c in callers:
                 slowest = max(slowest, c.slowest)
                 c.quit()
-        if not re.search(r"^\d\d:\d\d:\d\d\s+3\s", t.console[mark:], re.M):
+        # The board's console comes in only while the target waits
+        third = r"^\d\d:\d\d:\d\d\s+3\s"
+        if not t.wait(third, 5, len(re.findall(third, t.console[:mark], re.M)) + 1):
             raise Unexpected("no caller on channel 3")
         return f"{self.rounds} rounds, slowest answer {slowest:.1f} s"
 

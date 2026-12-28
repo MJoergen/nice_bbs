@@ -29,7 +29,7 @@ TEST_SEEN = "TEST.SEN"
 TEST_PREFIX = "TEST"
 BREAK = b"\x03"
 LOAD_LINE = 'LOAD "/BBS/BBS"\r'
-HIMEM = 0x5DC00                         # BASIC's default on the MEGA65
+HIMEM = 0x5C800                         # BASIC's default on the MEGA65, NiceMon V4.0.1
 
 
 def sd(host: str, *args: str) -> "subprocess.CompletedProcess[bytes]":
