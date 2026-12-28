@@ -16,8 +16,9 @@
 10230 KPGUP = 134: KPGDN = 135: KF1 = 136: KF3 = 137
 10240 REM The rows of the page, the remarks, the fields of a record, the labels of
 10250 REM the states, and the phone book with its lines that are no entries
-10260 PMAX = 22: RMAX = 3
+10260 PMAX = 22: RMAX = 3: TMAX = 60
 10270 DIM RM$(RMAX), FD$(6), LB$(8), FL$(4), FM(4), FV$(4)
+10275 DIM RT$(PMAX), RF(PMAX), RK(PMAX), LM(PMAX), TS(TMAX)
 10280 DIM PN$(BMOST), PH$(BMOST), PP$(BMOST), PU$(BMOST), BL$(BMOST)
 10290 FOR I = 1 TO 8: READ LB$(I): NEXT I
 10300 DATA "Your name", "Command", "Subject", "Text", "Register (Y/N)", "Password", "New password", "Again"
@@ -27,22 +28,23 @@
 10340 DONE = 0: LIVE = 0: BUSY = 0: FAIL = 0: BAD = 0: E$ = "": KQ$ = "": MODE = 0
 10350 IN$ = "": CP = 0: ST = 0: NP = 0: OP = 0: FRESH = 0: NM = 0: SM = 0: BT = 0
 10360 LA$ = "": MX = LMAX: HIDE = 0: US$ = "": CF = 0: FT$ = "": CE = 0: BAR = 1: BN$ = ""
+10365 VW = 0: WANT = 0: BR = 0: LC = 0: OL = 0: TD = 0: CUR = 0: LAST = 0: LF = 0
 10370 TN% = 0: UL% = 0: XQ% = 0: XC% = 0: XK% = 0: XI% = 0
 10380 IF PEEK(0xFFFFFFB0) = 0 THEN DHCP
 10390 IF PEEK(0xFFFFFFB0) = 0 THEN PRINT "The client needs an IP address": END
 10400 COMPILE FNTEXT
-10410 TRAP 19000
+10410 TRAP 20000
 10420 CURSOR OFF
 10430 PROCFRAME
 10440 PROCREADBOOK
 10450 IF HOST$ = "" THEN PROCBOOK ELSE BN$ = HOST$: PROCCALL
 
 10500 REM ## The main loop. While an answer is on its way, BUSY, the keys wait in
-10510 REM KQ$ for its end, but ESC.
+10510 REM KQ$ for its end, but an ESC after the user was told to wait.
 10520 DO
 10530  IF LIVE THEN PROCNET
 10540  IF KQ$ <> "" AND BUSY = 0 THEN K = ASC(KQ$): KQ$ = MID$(KQ$, 2) ELSE K = FNKEY
-10550  IF BUSY AND K <> 27 AND K <> 3 THEN PROCKEEP(K): K = 0
+10550  IF BUSY AND (BT <> 0 OR K <> 27 AND K <> 3) THEN PROCKEEP(K): K = 0
 10560  IF K > 0 THEN PROCKEY(K)
 10570 LOOP UNTIL DONE
 10580 CLS: CURSOR ON
@@ -63,10 +65,11 @@
 11130  IF BT <> 0 THEN IF TI - BT > 500000 THEN BT = 0: PROCKEYS("Please wait...   ESC End the call")
 11140 ENDPROC
 
-11150 REM ## A key of a call. ESC goes back, which the BBS has an answer for in most
-11160 REM states, and at the name, the menu, and during an answer it ends the call.
+11150 REM ## A key of a call. ESC goes back, which the BBS has an answer for, but at
+11160 REM the name and during an answer it ends the call.
 11170 DEF PROCCALLKEY(K)
-11180  IF K = 27 AND (BUSY OR ST < 3) THEN PROCOVER("The call is ended."): ENDPROC
+11180  IF K = 27 AND (BUSY OR ST = 1) THEN PROCOVER("The call is ended."): ENDPROC
+11185  IF ST = 2 THEN PROCMENUKEY(K): ENDPROC
 11190  IF K = 27 THEN PROCASK(TRIM$(MID$("/A/AN   /A/A", 2 * ST - 5, 2))): ENDPROC
 11200  IF ST = 5 THEN IF INSTR("YNyn", CHR$(K)) > 0 THEN PROCASK(CHR$(K)): ENDPROC ELSE ENDPROC
 11210  IF K = 13 THEN PROCRETURN ELSE PROCEDIT(K)
@@ -178,10 +181,12 @@
 12550  PROCROW(2, A$, 3, 0)
 12560 ENDPROC
 
-12600 REM ## A row more of the page
+12600 REM ## A row more of the page. RT$, RF: its text and color, for the bar, and
+12605 REM RK: the number of its forum or message, or 0
 12610 DEF PROCADD(A$, F)
 12620  IF NP >= PMAX THEN ENDPROC
-12630  PROCROW(4 + NP, A$, F, 0): NP += 1
+12630  PROCROW(4 + NP, A$, F, 0)
+12635  NP += 1: RT$(NP) = A$: RF(NP) = F: RK(NP) = 0
 12640 ENDPROC
 
 12700 REM ## A remark, of which the last RMAX are kept
@@ -249,28 +254,30 @@
 13410 REM CF, its messages MC, the new ones NW, 100 for more than 99, and its name.
 13420 REM Both counts are -1 when it cannot be read.
 13430 DEF PROCANSWERED
-13440  LOCAL S, F, M, W
+13440  LOCAL S, F, G, M, W
 13450  S = FNNUM(1, 1, 8): F = FNNUM(2, 0, 9): M = FNNUM(3, -1, 999999): W = FNNUM(4, -1, 100)
 13460  IF BAD THEN ENDPROC
-13470  IF S = 2 AND (ST = 1 OR ST > 4) THEN PROCTOP("")
+13470  G = CF
 13480  ST = S: CF = F: MC = M: NW = W: FT$ = FD$(5): BUSY = 0: HIDE = ST > 5
 13490  IF ST = 1 AND CE > 0 THEN IF PU$(CE) <> "" AND NAMED = 0 THEN NAMED = 1: US$ = PU$(CE): PROCASK(US$): ENDPROC
 13500  IF CF > 0 THEN PROCKEEPNAME
-13510  IF ST = 1 OR ST > 4 THEN FRESH = 1: PROCTOP(" " + FNDOING$)
+13510  IF ST = 2 THEN PROCTITLE: PROCMENU(G): ENDPROC
+13515  IF ST = 1 OR ST > 4 THEN FRESH = 1: PROCTOP(" " + FNDOING$)
 13520  IF ST = 5 THEN PROCREMARK("There is no user " + US$ + ".")
-13530  IF ST = 2 AND NM = 0 THEN PROCREMARK(FNCOUNTS$)
+
 13540  IF ST = 4 THEN FRESH = 1: PROCTOP(" The message. A line with only . posts it, and /A drops it.")
 13550  PROCTIDY: PROCTITLE
 13560  M = LMAX: IF ST = 1 THEN M = 16 ELSE IF ST > 5 THEN M = 64
 13570  PROCTYPE(LB$(ST), "", M)
 13580  IF ST = 5 THEN PROCKEYS("Y Register   N Another name"): ENDPROC
-13590  IF ST < 3 THEN PROCKEYS("RETURN Send   ESC End the call") ELSE PROCKEYS("RETURN Send   ESC Go back")
+13590  IF ST = 1 THEN PROCKEYS("RETURN Send   ESC End the call") ELSE PROCKEYS("RETURN Send   ESC Go back")
 13595 ENDPROC
 
 13600 REM ##
 13610 DEF FNCOUNTS$
 13620  LOCAL A$
 13630  IF MC < 0 THEN = "The messages cannot be read now."
+13635  IF MC = 0 THEN = "There are no messages here yet."
 13640  A$ = STR$(MC) + " messages": IF MC = 1 THEN A$ = "1 message"
 13650  IF NW = 0 THEN = A$ + ", none of them new"
 13660 = A$ + ", " + FNNEW$(NW) + " of them new"
@@ -296,6 +303,7 @@
 13860  A$ = "       -     -": IF M >= 0 THEN A$ = STR$(M, 8) + STR$(W, 6)
 13870  IF W > 99 THEN A$ = STR$(M, 8) + "   >99"
 13880  PROCADD(STR$(F, 7) + "  " + LEFT$(FD$(4) + STRING$(32, " "), 32) + A$, 15 - 14 * ABS(W > 0))
+13885  RK(NP) = F
 13890 ENDPROC
 
 13900 REM ## @M, a message of a list: its number, date, author, if it is new, and
@@ -306,6 +314,7 @@
 13950  IF BAD THEN ENDPROC
 13960  PROCTOP("     NO  DATE              AUTHOR            SUBJECT")
 13970  PROCADD("  " + MID$(" *", W + 1, 1) + STR$(M, 4) + "  " + FNPAD$(FD$(2)) + FNPAD$(FD$(3)) + FD$(5), 15 - 14 * W)
+13975  RK(NP) = M
 13980 ENDPROC
 
 14000 REM ##
@@ -316,7 +325,7 @@
 14120  LOCAL M
 14130  M = FNNUM(1, 0, 999999)
 14140  IF BAD THEN ENDPROC
-14150  IF M > 0 THEN PROCREMARK("RETURN lists older messages.")
+14150  OL = M
 14160 ENDPROC
 
 14200 REM ## @R, a message: its number, date, author, the message that it answers,
@@ -328,7 +337,7 @@
 14260  A$ = " Message " + STR$(M) + ", by " + FD$(3) + ", " + FD$(2)
 14270  IF R > 0 THEN A$ += ", answers " + STR$(R)
 14280  IF R > 0 AND FD$(5) <> "" THEN A$ += " by " + FD$(5)
-14290  PROCTOP(A$)
+14290  PROCTOP(A$): CUR = M
 14300  PROCADD(" " + FD$(6), 7): PROCADD("", 15)
 14310 ENDPROC
 
@@ -338,294 +347,404 @@
 14430  PROCADD(" " + FNPAD$(FD$(1)) + FNPAD$(FD$(2)) + FNPAD$(FD$(3)) + FD$(4), 15)
 14440 ENDPROC
 
-15000 REM ### The phone book, the BC lines NAME|HOST|PORT|USER of a file. Its lines
-15010 REM that are no entries, BL$, are written back as they were. RO$: why the book
-15020 REM is not written, as when it could not be read, or "".
-15030 DEF PROCREADBOOK
-15040  LOCAL A$, F$
-15050  BC = 0: BX = 0: RO$ = "": FAIL = 0
-15060  F$ = DIR$("", BOOK$)
-15070  DCLOSE
-15080  IF FAIL = 0 AND F$ = "" THEN ENDPROC
-15090  IF FAIL = 0 THEN DOPEN#1, BOOK$
-15100  DO WHILE FAIL = 0
-15110   IF EOF(1) THEN EXIT
-15120   LINE INPUT#1, A$
-15130   IF FAIL = 0 AND A$ <> "" THEN PROCENTRY(A$)
-15140  LOOP
-15150  DCLOSE
-15160  IF FAIL THEN RO$ = "Changes are not kept: " + E$
-15170  IF RO$ <> "" THEN PROCREMARK(RO$)
-15180  IF BX > 0 THEN PROCREMARK("Lines of " + BOOK$ + " that are no entries: " + STR$(BX))
-15190 ENDPROC
+14500 REM ### The menu. VW: what the page is, 1 the forums, 2 a list of messages, 3 a
+14510 REM message, and 4 the callers. WANT: what the BBS was asked for, or 0 for no
+14520 REM page, after which the latest messages come by themselves.
+14530 DEF PROCMENU(G)
+14540  IF WANT = 0 OR WANT = 2 AND G <> CF THEN PROCLATEST: ENDPROC
+14550  IF WANT = 2 THEN PROCTOP(""): LF = CF
+14560  IF FRESH = 0 THEN VW = WANT: PROCPLACE
+14570  IF NM = 0 THEN PROCREMARK(FNCOUNTS$ + LEFT$(". More below.", 13 * ABS(VW = 2 AND OL > 0)))
+14580  PROCTIDY: PROCNOINPUT
+14590  IF VW = 0 THEN PROCKEYS("L List   F Forums   ESC End the call")
+14600  IF VW = 1 THEN PROCKEYS("RETURN Open  N Next new  W Who is on  C Change password  ESC End the call")
+14610  IF VW = 2 THEN PROCKEYS("RETURN Read  N Next new  M Mark all seen  P Post  A Answer  W Who  ESC Forums")
+14620  IF VW = 3 THEN PROCKEYS("N Next new  UP DOWN The others of the list  P Post  A Answer  ESC Back")
+14630  IF VW = 4 THEN PROCKEYS("W Look again  ESC Back")
+14640 ENDPROC
 
-15200 REM ## A line of the file
-15210 DEF PROCENTRY(A$)
-15220  LOCAL I
-15230  BAD = 0: PROCSPLIT(A$, 4)
-15240  FOR I = 1 TO 4
-15250   IF BAD = 0 THEN IF FNWRONG$(I, FD$(I)) <> "" THEN BAD = 1
-15260  NEXT I
-15270  IF BAD = 0 AND BC < BMOST THEN BC += 1: PN$(BC) = FD$(1): PH$(BC) = FD$(2): PP$(BC) = FD$(3): PU$(BC) = UPPER$(FD$(4)): ENDPROC
-15280  IF BX < BMOST THEN BX += 1: BL$(BX) = A$ ELSE RO$ = "Changes are not kept: " + BOOK$ + " has too many lines."
-15290 ENDPROC
+14650 REM ## Where the bar is on a new page, its row BR, or 0 for none: the forum, or
+14660 REM the message read last, or else the first row, or with LAST the last one
+14670 DEF PROCPLACE
+14680  LOCAL I, N
+14690  N = CUR: BR = 0
+14700  IF VW > 2 THEN ENDPROC
+14710  IF VW = 1 THEN N = CF ELSE LC = 0
+14720  DO WHILE I < NP
+14730   I += 1
+14740   IF VW = 2 THEN IF RK(I) > 0 THEN LC += 1: LM(LC) = RK(I)
+14750   IF RK(I) > 0 AND (BR = 0 OR LAST OR RK(I) = N) THEN BR = I
+14760  LOOP
+14770  LAST = 0: PROCMARK(1)
+14780 ENDPROC
 
-15300 REM ## What is wrong with A$ as the field I of an entry, or ""
-15310 DEF FNWRONG$(I, A$)
-15320  IF INSTR(A$, "|") > 0 THEN = "It cannot have a |."
-15330  IF LEN(A$) > FM(I) THEN = "It has up to " + STR$(FM(I)) + " characters."
-15340  IF I = 4 THEN = ""
-15350  IF A$ = "" THEN = "It cannot be empty."
-15360  IF I = 2 AND INSTR(A$, " ") > 0 THEN = "It is an IP address or a name, with no blanks."
-15370  IF I <> 3 THEN = ""
-15380  BAD = 0
-15390  IF FNWHOLE(A$, 1, 65535) < 1 OR BAD THEN = "It is a number from 1 to 65535."
-15400 = ""
+14790 REM ## The bar on its row, or that row without it
+14800 DEF PROCMARK(X)
+14810  IF BR = 0 THEN ENDPROC
+14820  IF X THEN PROCROW(3 + BR, ">" + MID$(RT$(BR), 2), 0, 3) ELSE PROCROW(3 + BR, RT$(BR), RF(BR), 0)
+14830 ENDPROC
 
-15410 REM ##
-15420 DEF PROCWRITEBOOK
-15430  LOCAL I
-15440  IF RO$ <> "" THEN PROCREMARK(RO$): ENDPROC
-15450  FAIL = 0
-15460  DOPEN#1, BOOK$, W
-15470  DO WHILE I < BC AND FAIL = 0
-15480   I += 1: PRINT#1, PN$(I); "|"; PH$(I); "|"; PP$(I); "|"; PU$(I)
-15490  LOOP
-15500  I = 0
-15510  DO WHILE I < BX AND FAIL = 0
-15520   I += 1: PRINT#1, BL$(I)
-15530  LOOP
-15540  IF FAIL = 0 THEN DCLOSE#1
-15550  IF FAIL THEN PROCREMARK("The phone book is not saved: " + E$)
-15560  DCLOSE
-15570 ENDPROC
+14840 REM ## Asks for the page V with the line A$
+14850 DEF PROCWANT(V, A$): PROCASK(A$): WANT = V: ENDPROC
 
-15580 REM ## The first login with an entry that has no user name gives it one
-15590 DEF PROCKEEPNAME
-15600  IF CE = 0 THEN ENDPROC
-15610  IF PU$(CE) <> "" THEN ENDPROC
-15620  PU$(CE) = US$: IF RO$ = "" THEN PROCWRITEBOOK
-15630 ENDPROC
+14860 REM ## The list from the message TS(TD) down, or the latest for 0. TS has the
+14870 REM starts of the pages above it, for the way back. The remarks stay.
+14880 DEF PROCLIST
+14890  LOCAL A$, N
+14900  N = NM: OL = 0: A$ = "L"
+14910  IF TS(TD) > 0 THEN A$ = "L " + STR$(TS(TD))
+14920  PROCWANT(2, A$): NM = N
+14930 ENDPROC
 
-15640 REM ## The page of the book, with the bar on entry BAR
-15650 DEF PROCBOOK
-15660  LOCAL I
-15670  MODE = 0: BN$ = "Phone book": CF = 0: CE = 0
-15680  BAR = MAX(MIN(BAR, BC), 1)
-15690  PROCTITLE
-15700  FRESH = 1: PROCTOP("  NAME                      ADDRESS                      PORT   USER")
-15710  IF BC = 0 THEN PROCADD("  The phone book is empty. N adds a BBS.", 15)
-15720  DO WHILE I < BC
-15730   I += 1: PROCADD(FNENTRY$(I), 15)
-15740  LOOP
-15750  PROCBAR(1)
-15760  PROCTIDY: PROCNOINPUT
-15770  PROCKEYS("RETURN Call   N New   E Edit   D Delete   ESC Leave")
-15780 ENDPROC
+14940 REM ##
+14950 DEF PROCLATEST: TD = 0: CUR = 0: LAST = 0: PROCLIST: ENDPROC
 
-15790 REM ##
-15800 DEF FNENTRY$(I) = "  " + FNFILL$(PN$(I), 24) + "  " + FNFILL$(PH$(I), 27) + "  " + FNFILL$(PP$(I), 5) + "  " + PU$(I)
-15810 DEF FNFILL$(A$, W) = LEFT$(A$ + STRING$(W, " "), W)
+14960 REM ## A key of the menu. With no page, as after a damaged answer, some work.
+14970 DEF PROCMENUKEY(K)
+14980  LOCAL K$, N
+14990  K$ = UPPER$(CHR$(K))
+15000  IF BR > 0 AND VW < 3 THEN N = RK(BR)
+15010  IF VW = 3 THEN N = CUR
+15020  IF K = KUP OR K = KDOWN THEN PROCMOVE(2 * ABS(K = KDOWN) - 1): ENDPROC
+15030  IF K = KPGUP OR K = KPGDN THEN PROCPAGE(2 * ABS(K = KPGDN) - 1): ENDPROC
+15040  IF K = 27 THEN PROCBACK: ENDPROC
+15050  IF K = 13 AND VW = 1 AND N > 0 THEN PROCASK("F " + STR$(N)): ENDPROC
+15060  IF K = 13 AND VW = 2 AND N > 0 THEN PROCWANT(3, "R " + STR$(N)): ENDPROC
+15070  IF K$ = "N" THEN PROCWANT(3, "N"): ENDPROC
+15080  IF K$ = "M" AND VW = 2 THEN PROCASK("N *"): ENDPROC
+15090  IF K$ = "F" THEN PROCWANT(1, "F"): ENDPROC
+15100  IF K$ = "W" THEN PROCWANT(4, "W"): ENDPROC
+15110  IF K$ = "L" THEN NM = 0: PROCLATEST: ENDPROC
+15120  IF K$ = "P" AND (VW = 2 OR VW = 3) THEN PROCASK("P"): ENDPROC
+15130  IF K$ = "A" AND (VW = 2 OR VW = 3) AND N > 0 THEN PROCASK("A " + STR$(N)): ENDPROC
+15140  IF K$ = "C" AND VW = 1 THEN PROCASK("C")
+15150 ENDPROC
 
-15820 REM ## The bar on its entry, or that entry without it
-15830 DEF PROCBAR(X)
-15840  IF BC = 0 THEN ENDPROC
-15850  IF X THEN PROCROW(3 + BAR, ">" + MID$(FNENTRY$(BAR), 2), 0, 3) ELSE PROCROW(3 + BAR, FNENTRY$(BAR), 15, 0)
-15860 ENDPROC
+15160 REM ## ESC: from a message or the callers to the list, on to the forums, and
+15170 REM from there out of the BBS
+15180 DEF PROCBACK
+15190  NM = 0
+15200  IF VW < 2 THEN PROCASK("Q"): ENDPROC
+15210  IF VW = 2 THEN PROCWANT(1, "F"): ENDPROC
+15220  IF LF <> CF THEN PROCLATEST ELSE PROCLIST
+15230 ENDPROC
 
-15870 REM ##
-15880 DEF PROCBOOKKEY(K)
-15890  LOCAL K$
-15900  K$ = UPPER$(CHR$(K))
-15910  IF K = 27 THEN DONE = 1: ENDPROC
-15920  IF K = KUP AND BAR > 1 THEN PROCBAR(0): BAR -= 1: PROCBAR(1)
-15930  IF K = KDOWN AND BAR < BC THEN PROCBAR(0): BAR += 1: PROCBAR(1)
-15940  IF K$ = "N" AND BC = BMOST THEN NM = 0: PROCREMARK("The phone book is full."): PROCTIDY: ENDPROC
-15950  IF K$ = "N" THEN PROCFORM(BC + 1)
-15960  IF BC = 0 THEN ENDPROC
-15970  IF K$ = "E" THEN PROCFORM(BAR)
-15980  IF K$ = "D" THEN MODE = 2: NM = 0: PROCREMARK("Delete " + PN$(BAR) + "?"): PROCTIDY: PROCKEYS("Y Delete   N Keep")
-15990  IF K = 13 THEN CE = BAR: BN$ = PN$(BAR): HOST$ = PH$(BAR): PORT = VAL(PP$(BAR)): PROCCALL
-16000 ENDPROC
+15240 REM ## The bar a row up, D = -1, or down, 1, and past the end of a list to the
+15250 REM next page. In a message it is the one above or below it in the list.
+15260 DEF PROCMOVE(D)
+15270  LOCAL I
+15280  IF VW = 3 THEN
+15290   IF LF <> CF THEN ENDPROC
+15300   DO WHILE I < LC
+15310    I += 1
+15320    IF LM(I) = CUR THEN IF I + D > 0 AND I + D <= LC THEN PROCWANT(3, "R " + STR$(LM(I + D))): ENDPROC
+15330   LOOP
+15340  ENDPROC
+15350 ENDIF
+15360 IF VW > 2 OR BR = 0 THEN ENDPROC
+15370 I = BR + D
+15380 IF I > 0 AND I <= NP THEN IF RK(I) > 0 THEN PROCMARK(0): BR = I: PROCMARK(1): ENDPROC
+15390 IF VW = 2 THEN PROCPAGE(D)
+15400 ENDPROC
 
-16010 REM ## The answer to D's question
-16020 DEF PROCDELETEKEY(K)
-16030  LOCAL I
-16040  IF K <> 27 AND INSTR("YNyn", CHR$(K)) = 0 THEN ENDPROC
-16050  NM = 0
-16060  IF K <> 89 AND K <> 121 THEN PROCBOOK: ENDPROC
-16070  I = BAR: BC -= 1
-16080  DO WHILE I <= BC
-16090   PN$(I) = PN$(I + 1): PH$(I) = PH$(I + 1): PP$(I) = PP$(I + 1): PU$(I) = PU$(I + 1): I += 1
-16100  LOOP
-16110  PROCWRITEBOOK
-16120  PROCBOOK
-16130 ENDPROC
+15410 REM ## The page of older messages, D = 1, or the one above, -1
+15420 DEF PROCPAGE(D)
+15430  IF VW <> 2 THEN ENDPROC
+15440  IF D = 1 AND (OL = 0 OR TD = TMAX) THEN ENDPROC
+15450  IF D = -1 AND TD = 0 THEN ENDPROC
+15460  TD += D: CUR = 0: LAST = D < 0: NM = 0
+15470  IF D = 1 THEN TS(TD) = OL
+15480  PROCLIST
+15490 ENDPROC
 
-16140 REM ## The form of the entry FE, a new one or one of the book. FQ: its field
-16150 REM that is typed.
-16160 DEF PROCFORM(I)
-16170  MODE = 1: FE = I: FQ = 1: NM = 0
-16180  FV$(1) = "": FV$(2) = "": FV$(3) = "2323": FV$(4) = ""
-16190  IF I <= BC THEN FV$(1) = PN$(I): FV$(2) = PH$(I): FV$(3) = PP$(I): FV$(4) = PU$(I)
-16200  PROCFIELDS
-16210  PROCKEYS("RETURN Next   UP Back   ESC Drop")
-16220 ENDPROC
+16000 REM ### The phone book, the BC lines NAME|HOST|PORT|USER of a file. Its lines
+16010 REM that are no entries, BL$, are written back as they were. RO$: why the book
+16020 REM is not written, as when it could not be read, or "".
+16030 DEF PROCREADBOOK
+16040  LOCAL A$, F$
+16050  BC = 0: BX = 0: RO$ = "": FAIL = 0
+16060  F$ = DIR$("", BOOK$)
+16070  DCLOSE
+16080  IF FAIL = 0 AND F$ = "" THEN ENDPROC
+16090  IF FAIL = 0 THEN DOPEN#1, BOOK$
+16100  DO WHILE FAIL = 0
+16110   IF EOF(1) THEN EXIT
+16120   LINE INPUT#1, A$
+16130   IF FAIL = 0 AND A$ <> "" THEN PROCENTRY(A$)
+16140  LOOP
+16150  DCLOSE
+16160  IF FAIL THEN RO$ = "Changes are not kept: " + E$
+16170  IF RO$ <> "" THEN PROCREMARK(RO$)
+16180  IF BX > 0 THEN PROCREMARK("Lines of " + BOOK$ + " that are no entries: " + STR$(BX))
+16190 ENDPROC
 
-16230 REM ##
-16240 DEF PROCFIELDS
-16250  LOCAL I
-16260  FRESH = 1
-16270  IF FE > BC THEN PROCTOP(" A new BBS") ELSE PROCTOP(" Change " + PN$(FE))
-16280  FOR I = 1 TO 4
-16290   PROCADD("  " + FNFILL$(FL$(I), 16) + FV$(I), 15 - 8 * ABS(I = FQ))
-16300  NEXT I
-16310  PROCADD("", 15): PROCADD("  With no user name, the BBS asks for it, and the first login puts it here.", 15)
-16320  PROCTIDY
-16330  HIDE = 0: PROCTYPE(FL$(FQ), FV$(FQ), FM(FQ))
-16340 ENDPROC
+16200 REM ## A line of the file
+16210 DEF PROCENTRY(A$)
+16220  LOCAL I
+16230  BAD = 0: PROCSPLIT(A$, 4)
+16240  FOR I = 1 TO 4
+16250   IF BAD = 0 THEN IF FNWRONG$(I, FD$(I)) <> "" THEN BAD = 1
+16260  NEXT I
+16270  IF BAD = 0 AND BC < BMOST THEN BC += 1: PN$(BC) = FD$(1): PH$(BC) = FD$(2): PP$(BC) = FD$(3): PU$(BC) = UPPER$(FD$(4)): ENDPROC
+16280  IF BX < BMOST THEN BX += 1: BL$(BX) = A$ ELSE RO$ = "Changes are not kept: " + BOOK$ + " has too many lines."
+16290 ENDPROC
 
-16350 REM ##
-16360 DEF PROCFORMKEY(K)
-16370  LOCAL A$
-16380  IF K = 27 THEN NM = 0: PROCBOOK: ENDPROC
-16390  IF K <> 13 AND K <> KUP AND K <> KDOWN THEN PROCEDIT(K): ENDPROC
-16400  NM = 0: FV$(FQ) = TRIM$(IN$)
-16410  IF FQ = 4 THEN FV$(4) = UPPER$(FV$(4))
-16420  IF K = KUP THEN FQ = MAX(FQ - 1, 1): PROCFIELDS: ENDPROC
-16430  A$ = FNWRONG$(FQ, FV$(FQ))
-16440  IF A$ <> "" THEN PROCREMARK(A$): PROCFIELDS: ENDPROC
-16450  IF FQ < 4 THEN FQ += 1: PROCFIELDS: ENDPROC
-16460  IF K = KDOWN THEN PROCFIELDS: ENDPROC
-16470  BC = MAX(BC, FE): BAR = FE
-16480  PN$(FE) = FV$(1): PH$(FE) = FV$(2): PP$(FE) = FV$(3): PU$(FE) = FV$(4)
-16490  PROCWRITEBOOK
-16500  PROCBOOK
-16510 ENDPROC
+16300 REM ## What is wrong with A$ as the field I of an entry, or ""
+16310 DEF FNWRONG$(I, A$)
+16320  IF INSTR(A$, "|") > 0 THEN = "It cannot have a |."
+16330  IF LEN(A$) > FM(I) THEN = "It has up to " + STR$(FM(I)) + " characters."
+16340  IF I = 4 THEN = ""
+16350  IF A$ = "" THEN = "It cannot be empty."
+16360  IF I = 2 AND INSTR(A$, " ") > 0 THEN = "It is an IP address or a name, with no blanks."
+16370  IF I <> 3 THEN = ""
+16380  BAD = 0
+16390  IF FNWHOLE(A$, 1, 65535) < 1 OR BAD THEN = "It is a number from 1 to 65535."
+16400 = ""
 
-17000 REM ### The network, on channel 1. HI: the BBS has answered @CLIENT, or -1
-17010 REM once that is sent. RS$: a line that has begun, and SKIP: it is too long.
-17020 REM CE: the entry of the phone book, or 0, and NAMED: its user name was sent.
-17030 DEF PROCCALL
-17040  US$ = "": CF = 0: FT$ = "": MC = 0: NW = 0: ST = 1: KQ$ = "": NAMED = 0
-17050  HI = 0: RS$ = "": SKIP = 0: TN% = 0: UL% = 0
-17060  PROCTITLE: PROCNOINPUT
-17070  FRESH = 1: PROCTOP("")
-17080  NM = 0: PROCREMARK("Calling " + HOST$ + "..."): PROCTIDY: NM = 0
-17090  PROCKEYS("ESC End the call")
-17100  LIVE = 1: BUSY = 1: BT = 0: FRESH = 1: FAIL = 0
-17110  TCP OPEN#1, HOST$, PORT, RSIZE, 512
-17120  IF FAIL THEN PROCOVER(E$)
+16410 REM ##
+16420 DEF PROCWRITEBOOK
+16430  LOCAL I
+16440  IF RO$ <> "" THEN PROCREMARK(RO$): ENDPROC
+16450  FAIL = 0
+16460  DOPEN#1, BOOK$, W
+16470  DO WHILE I < BC AND FAIL = 0
+16480   I += 1: PRINT#1, PN$(I); "|"; PH$(I); "|"; PP$(I); "|"; PU$(I)
+16490  LOOP
+16500  I = 0
+16510  DO WHILE I < BX AND FAIL = 0
+16520   I += 1: PRINT#1, BL$(I)
+16530  LOOP
+16540  IF FAIL = 0 THEN DCLOSE#1
+16550  IF FAIL THEN PROCREMARK("The phone book is not saved: " + E$)
+16560  DCLOSE
+16570 ENDPROC
+
+16580 REM ## The first login with an entry that has no user name gives it one
+16590 DEF PROCKEEPNAME
+16600  IF CE = 0 THEN ENDPROC
+16610  IF PU$(CE) <> "" THEN ENDPROC
+16620  PU$(CE) = US$: IF RO$ = "" THEN PROCWRITEBOOK
+16630 ENDPROC
+
+16640 REM ## The page of the book, with the bar on entry BAR
+16650 DEF PROCBOOK
+16660  LOCAL I
+16670  MODE = 0: BN$ = "Phone book": CF = 0: CE = 0
+16680  BAR = MAX(MIN(BAR, BC), 1)
+16690  PROCTITLE
+16700  FRESH = 1: PROCTOP("  NAME                      ADDRESS                      PORT   USER")
+16710  IF BC = 0 THEN PROCADD("  The phone book is empty. N adds a BBS.", 15)
+16720  DO WHILE I < BC
+16730   I += 1: PROCADD(FNENTRY$(I), 15)
+16740  LOOP
+16750  PROCBAR(1)
+16760  PROCTIDY: PROCNOINPUT
+16770  PROCKEYS("RETURN Call   N New   E Edit   D Delete   ESC Leave")
+16780 ENDPROC
+
+16790 REM ##
+16800 DEF FNENTRY$(I) = "  " + FNFILL$(PN$(I), 24) + "  " + FNFILL$(PH$(I), 27) + "  " + FNFILL$(PP$(I), 5) + "  " + PU$(I)
+16810 DEF FNFILL$(A$, W) = LEFT$(A$ + STRING$(W, " "), W)
+
+16820 REM ## The bar on its entry, or that entry without it
+16830 DEF PROCBAR(X)
+16840  IF BC = 0 THEN ENDPROC
+16850  IF X THEN PROCROW(3 + BAR, ">" + MID$(FNENTRY$(BAR), 2), 0, 3) ELSE PROCROW(3 + BAR, FNENTRY$(BAR), 15, 0)
+16860 ENDPROC
+
+16870 REM ##
+16880 DEF PROCBOOKKEY(K)
+16890  LOCAL K$
+16900  K$ = UPPER$(CHR$(K))
+16910  IF K = 27 THEN DONE = 1: ENDPROC
+16920  IF K = KUP AND BAR > 1 THEN PROCBAR(0): BAR -= 1: PROCBAR(1)
+16930  IF K = KDOWN AND BAR < BC THEN PROCBAR(0): BAR += 1: PROCBAR(1)
+16940  IF K$ = "N" AND BC = BMOST THEN NM = 0: PROCREMARK("The phone book is full."): PROCTIDY: ENDPROC
+16950  IF K$ = "N" THEN PROCFORM(BC + 1)
+16960  IF BC = 0 THEN ENDPROC
+16970  IF K$ = "E" THEN PROCFORM(BAR)
+16980  IF K$ = "D" THEN MODE = 2: NM = 0: PROCREMARK("Delete " + PN$(BAR) + "?"): PROCTIDY: PROCKEYS("Y Delete   N Keep")
+16990  IF K = 13 THEN CE = BAR: BN$ = PN$(BAR): HOST$ = PH$(BAR): PORT = VAL(PP$(BAR)): PROCCALL
+17000 ENDPROC
+
+17010 REM ## The answer to D's question
+17020 DEF PROCDELETEKEY(K)
+17030  LOCAL I
+17040  IF K <> 27 AND INSTR("YNyn", CHR$(K)) = 0 THEN ENDPROC
+17050  NM = 0
+17060  IF K <> 89 AND K <> 121 THEN PROCBOOK: ENDPROC
+17070  I = BAR: BC -= 1
+17080  DO WHILE I <= BC
+17090   PN$(I) = PN$(I + 1): PH$(I) = PH$(I + 1): PP$(I) = PP$(I + 1): PU$(I) = PU$(I + 1): I += 1
+17100  LOOP
+17110  PROCWRITEBOOK
+17120  PROCBOOK
 17130 ENDPROC
 
-17200 REM ## The end of a call, for the reason A$, below the BBS's last remarks
-17210 DEF PROCOVER(A$)
-17220  PROCHANGUP
-17230  LIVE = 0: BUSY = 0: KQ$ = ""
-17240  PROCREMARK(A$): PROCBOOK
-17250 ENDPROC
+17140 REM ## The form of the entry FE, a new one or one of the book. FQ: its field
+17150 REM that is typed.
+17160 DEF PROCFORM(I)
+17170  MODE = 1: FE = I: FQ = 1: NM = 0
+17180  FV$(1) = "": FV$(2) = "": FV$(3) = "2323": FV$(4) = ""
+17190  IF I <= BC THEN FV$(1) = PN$(I): FV$(2) = PH$(I): FV$(3) = PP$(I): FV$(4) = PU$(I)
+17200  PROCFIELDS
+17210  PROCKEYS("RETURN Next   UP Back   ESC Drop")
+17220 ENDPROC
 
-17300 REM ## Closes the channel, for the next call, or resets it after a second
-17310 DEF PROCHANGUP
-17320  LOCAL T
-17330  TCP CLOSE#1
-17340  T = TI
-17350  DO UNTIL TCPSTATE(1) <= 0 OR TI - T > 1000000: LOOP
-17360  TCP CLOSE#1, 1
-17370 ENDPROC
+17230 REM ##
+17240 DEF PROCFIELDS
+17250  LOCAL I
+17260  FRESH = 1
+17270  IF FE > BC THEN PROCTOP(" A new BBS") ELSE PROCTOP(" Change " + PN$(FE))
+17280  FOR I = 1 TO 4
+17290   PROCADD("  " + FNFILL$(FL$(I), 16) + FV$(I), 15 - 8 * ABS(I = FQ))
+17300  NEXT I
+17310  PROCADD("", 15): PROCADD("  With no user name, the BBS asks for it, and the first login puts it here.", 15)
+17320  PROCTIDY
+17330  HIDE = 0: PROCTYPE(FL$(FQ), FV$(FQ), FM(FQ))
+17340 ENDPROC
 
-17400 REM ## What came, and the end of the call. The state is taken first, so that
-17410 REM no byte that comes after the last read is lost.
-17420 DEF PROCNET
-17430  LOCAL A$, S
-17440  S = TCPSTATE(1)
-17450  A$ = TCP$(1)
-17460  IF A$ <> "" THEN PROCTAKE(A$): ENDPROC
-17470  IF S = 1 OR S = 2 THEN ENDPROC
-17480  A$ = "The BBS ended the call."
-17490  IF S = -53 THEN A$ = "No BBS answers at " + HOST$ + ", port " + STR$(PORT) + "."
-17500  IF S = -54 THEN A$ = "The connection was reset."
-17510  IF S = -55 THEN A$ = "No answer from " + HOST$ + "."
-17520  PROCOVER(A$)
-17530 ENDPROC
+17350 REM ##
+17360 DEF PROCFORMKEY(K)
+17370  LOCAL A$
+17380  IF K = 27 THEN NM = 0: PROCBOOK: ENDPROC
+17390  IF K <> 13 AND K <> KUP AND K <> KDOWN THEN PROCEDIT(K): ENDPROC
+17400  NM = 0: FV$(FQ) = TRIM$(IN$)
+17410  IF FQ = 4 THEN FV$(4) = UPPER$(FV$(4))
+17420  IF K = KUP THEN FQ = MAX(FQ - 1, 1): PROCFIELDS: ENDPROC
+17430  A$ = FNWRONG$(FQ, FV$(FQ))
+17440  IF A$ <> "" THEN PROCREMARK(A$): PROCFIELDS: ENDPROC
+17450  IF FQ < 4 THEN FQ += 1: PROCFIELDS: ENDPROC
+17460  IF K = KDOWN THEN PROCFIELDS: ENDPROC
+17470  BC = MAX(BC, FE): BAR = FE
+17480  PN$(FE) = FV$(1): PH$(FE) = FV$(2): PP$(FE) = FV$(3): PU$(FE) = FV$(4)
+17490  PROCWRITEBOOK
+17500  PROCBOOK
+17510 ENDPROC
 
-17600 REM ## Cuts what came into lines. No line of the BBS has over 200 characters.
-17610 DEF PROCTAKE(A$)
-17620  LOCAL B$, N, P, Q
-17630  N = FNTEXT(POINTER(A$), LEN(A$))
-17640  A$ = LEFT$(A$, N): P = 1
-17650  DO WHILE P <= N AND LIVE
-17660   Q = INSTR(A$, LF$, P)
-17670   IF Q = 0 THEN B$ = MID$(A$, P) ELSE B$ = MID$(A$, P, Q - P)
-17680   IF LEN(RS$) + LEN(B$) > 200 THEN SKIP = 1: RS$ = ""
-17690   IF SKIP = 0 THEN RS$ += B$
-17700   IF Q = 0 THEN EXIT
-17710   B$ = RS$: RS$ = "": P = Q + 1
-17720   IF SKIP = 0 AND B$ <> "" THEN PROCLINE(B$)
-17730   SKIP = 0
-17740  LOOP
-17750  IF HI < 1 AND INSTR(RS$, "Your name:") > 0 THEN PROCHELLO
-17760 ENDPROC
+18000 REM ### The network, on channel 1. HI: the BBS has answered @CLIENT, or -1
+18010 REM once that is sent. RS$: a line that has begun, and SKIP: it is too long.
+18020 REM CE: the entry of the phone book, or 0, and NAMED: its user name was sent.
+18030 DEF PROCCALL
+18040  US$ = "": CF = 0: FT$ = "": MC = 0: NW = 0: ST = 1: KQ$ = "": NAMED = 0
+18050  HI = 0: RS$ = "": SKIP = 0: TN% = 0: UL% = 0
+18060  PROCTITLE: PROCNOINPUT
+18070  FRESH = 1: PROCTOP(""): VW = 0: WANT = 0: BR = 0
+18080  NM = 0: PROCREMARK("Calling " + HOST$ + "..."): PROCTIDY: NM = 0
+18090  PROCKEYS("ESC End the call")
+18100  LIVE = 1: BUSY = 1: BT = 0: FRESH = 1: FAIL = 0
+18110  TCP OPEN#1, HOST$, PORT, RSIZE, 512
+18120  IF FAIL THEN PROCOVER(E$)
+18130 ENDPROC
 
-17800 REM ## A BBS before V0.7 takes the @CLIENT 1 for a name, and asks once more.
-17810 DEF PROCHELLO
-17820  RS$ = ""
-17830  IF HI = -1 THEN NM = 0: PROCOVER("This BBS is too old for the client, which needs V0.7."): ENDPROC
-17840  HI = -1: PROCPUT("@CLIENT 1")
-17850 ENDPROC
+18200 REM ## The end of a call, for the reason A$, below the BBS's last remarks
+18210 DEF PROCOVER(A$)
+18220  PROCHANGUP
+18230  LIVE = 0: BUSY = 0: KQ$ = ""
+18240  PROCREMARK(A$): PROCBOOK
+18250 ENDPROC
 
-17900 REM ## A whole line: a record, or a remark for the user
-17910 DEF PROCLINE(A$)
-17920  IF HI = 1 AND LEFT$(A$, 1) = "@" THEN PROCRECORD(A$): ENDPROC
-17930  IF LEFT$(A$, 7) <> "@HELLO|" THEN PROCREMARK(A$): ENDPROC
-17940  HI = 1: NM = 0
-17950  IF MID$(A$, 8, 2) <> "1|" THEN PROCOVER("This BBS needs another version of the client.")
-17960 ENDPROC
+18300 REM ## Closes the channel, for the next call, or resets it after a second
+18310 DEF PROCHANGUP
+18320  LOCAL T
+18330  TCP CLOSE#1
+18340  T = TI
+18350  DO UNTIL TCPSTATE(1) <= 0 OR TI - T > 1000000: LOOP
+18360  TCP CLOSE#1, 1
+18370 ENDPROC
 
-18000 REM ## In the string of XN% characters at XP%, one a word, leaves those of the
-18010 REM text, in ISO 8859-1, and gives their count. UL% is the first byte of a
-18020 REM letter in UTF-8, and TN% the place in an option of telnet, both of which
-18030 REM may go on in the next string. Of the control characters only LF stays.
-18040 REM It is compiled, and makes no string, which could move this one.
-18050 DEF FNTEXT(XP%, XN%)
-18060  XQ% = XP%
-18070  FOR XI% = XP% TO XP% + XN% - 1
-18080   XC% = PEEK(XI%): XK% = 0
-18090   IF TN% > 0 THEN
-18100    IF TN% = 1 AND XC% >= 251 AND XC% < 255 THEN TN% = 2 ELSE TN% = 0
-18110   ELSE
-18120    IF XC% >= 32 AND XC% < 127 OR XC% = 10 THEN XK% = XC%
-18130    IF UL% > 0 AND XC% >= 128 AND XC% < 192 THEN XK% = XC% + 64 * (UL% - 194)
-18140    IF XK% > 127 AND XK% < 160 THEN XK% = 0
-18150    UL% = 0
-18160    IF XC% = 194 OR XC% = 195 THEN UL% = XC%
-18170    IF XC% = 255 THEN TN% = 1
-18180   ENDIF
-18190   IF XK% > 0 THEN POKE XQ%, XK%: XQ% += 1
-18200  NEXT XI%
-18210 = XQ% - XP%
+18400 REM ## What came, and the end of the call. The state is taken first, so that
+18410 REM no byte that comes after the last read is lost.
+18420 DEF PROCNET
+18430  LOCAL A$, S
+18440  S = TCPSTATE(1)
+18450  A$ = TCP$(1)
+18460  IF A$ <> "" THEN PROCTAKE(A$): ENDPROC
+18470  IF S = 1 OR S = 2 THEN ENDPROC
+18480  A$ = "The BBS ended the call."
+18490  IF S = -53 THEN A$ = "No BBS answers at " + HOST$ + ", port " + STR$(PORT) + "."
+18500  IF S = -54 THEN A$ = "The connection was reset."
+18510  IF S = -55 THEN A$ = "No answer from " + HOST$ + "."
+18520  PROCOVER(A$)
+18530 ENDPROC
 
-18300 REM ## Sends A$ as a line, and waits for its answer
-18310 DEF PROCASK(A$)
-18320  PROCPUT(A$)
-18330  BUSY = 1: BT = TI: FRESH = 1: NM = 0
-18340  PROCNOINPUT
-18350 ENDPROC
+18600 REM ## Cuts what came into lines. No line of the BBS has over 200 characters.
+18610 DEF PROCTAKE(A$)
+18620  LOCAL B$, N, P, Q
+18630  N = FNTEXT(POINTER(A$), LEN(A$))
+18640  A$ = LEFT$(A$, N): P = 1
+18650  DO WHILE P <= N AND LIVE
+18660   Q = INSTR(A$, LF$, P)
+18670   IF Q = 0 THEN B$ = MID$(A$, P) ELSE B$ = MID$(A$, P, Q - P)
+18680   IF LEN(RS$) + LEN(B$) > 200 THEN SKIP = 1: RS$ = ""
+18690   IF SKIP = 0 THEN RS$ += B$
+18700   IF Q = 0 THEN EXIT
+18710   B$ = RS$: RS$ = "": P = Q + 1
+18720   IF SKIP = 0 AND B$ <> "" THEN PROCLINE(B$)
+18730   SKIP = 0
+18740  LOOP
+18750  IF HI < 1 AND INSTR(RS$, "Your name:") > 0 THEN PROCHELLO
+18760 ENDPROC
 
-18400 REM ## Sends A$ as a line, in UTF-8
-18410 DEF PROCPUT(A$)
-18420  LOCAL B$, C, I
-18430  DO WHILE I < LEN(A$)
-18440   I += 1: C = ASC(MID$(A$, I, 1))
-18450   IF C < 128 THEN B$ += CHR$(C) ELSE B$ += CHR$(192 + C DIV 64) + CHR$(128 + C MOD 64)
-18460  LOOP
-18470  TCP SEND#1, B$ + NL$
-18480 ENDPROC
+18800 REM ## A BBS before V0.7 takes the @CLIENT 1 for a name, and asks once more.
+18810 DEF PROCHELLO
+18820  RS$ = ""
+18830  IF HI = -1 THEN NM = 0: PROCOVER("This BBS is too old for the client, which needs V0.7."): ENDPROC
+18840  HI = -1: PROCPUT("@CLIENT 1")
+18850 ENDPROC
 
-19000 REM ### The error handler. A failure of the card or the network has a DS$, and
-19010 REM who asked for it tells the user. Row 1 shows an error of the program.
-19020 FAIL = 1
-19030 IF ER = 4 OR ER = 5 OR ER = 112 OR ER = 113 THEN E$ = DS$: RESUME NEXT
-19040 E$ = ERR$(ER) + " in " + STR$(EL)
-19045 PROCROW(1, " " + E$, 10, 0)
-19050 RESUME NEXT
+18900 REM ## A whole line: a record, or a remark for the user
+18910 DEF PROCLINE(A$)
+18920  IF HI = 1 AND LEFT$(A$, 1) = "@" THEN PROCRECORD(A$): ENDPROC
+18930  IF LEFT$(A$, 7) <> "@HELLO|" THEN PROCREMARK(A$): ENDPROC
+18940  HI = 1: NM = 0
+18950  IF MID$(A$, 8, 2) <> "1|" THEN PROCOVER("This BBS needs another version of the client.")
+18960 ENDPROC
+
+19000 REM ## In the string of XN% characters at XP%, one a word, leaves those of the
+19010 REM text, in ISO 8859-1, and gives their count. UL% is the first byte of a
+19020 REM letter in UTF-8, and TN% the place in an option of telnet, both of which
+19030 REM may go on in the next string. Of the control characters only LF stays.
+19040 REM It is compiled, and makes no string, which could move this one.
+19050 DEF FNTEXT(XP%, XN%)
+19060  XQ% = XP%
+19070  FOR XI% = XP% TO XP% + XN% - 1
+19080   XC% = PEEK(XI%): XK% = 0
+19090   IF TN% > 0 THEN
+19100    IF TN% = 1 AND XC% >= 251 AND XC% < 255 THEN TN% = 2 ELSE TN% = 0
+19110   ELSE
+19120    IF XC% >= 32 AND XC% < 127 OR XC% = 10 THEN XK% = XC%
+19130    IF UL% > 0 AND XC% >= 128 AND XC% < 192 THEN XK% = XC% + 64 * (UL% - 194)
+19140    IF XK% > 127 AND XK% < 160 THEN XK% = 0
+19150    UL% = 0
+19160    IF XC% = 194 OR XC% = 195 THEN UL% = XC%
+19170    IF XC% = 255 THEN TN% = 1
+19180   ENDIF
+19190   IF XK% > 0 THEN POKE XQ%, XK%: XQ% += 1
+19200  NEXT XI%
+19210 = XQ% - XP%
+
+19300 REM ## Sends A$ as a line, and waits for its answer
+19310 DEF PROCASK(A$)
+19320  PROCPUT(A$)
+19330  BUSY = 1: BT = TI: FRESH = 1: NM = 0: WANT = 0
+19340  PROCNOINPUT
+19350 ENDPROC
+
+19400 REM ## Sends A$ as a line, in UTF-8
+19410 DEF PROCPUT(A$)
+19420  LOCAL B$, C, I
+19430  DO WHILE I < LEN(A$)
+19440   I += 1: C = ASC(MID$(A$, I, 1))
+19450   IF C < 128 THEN B$ += CHR$(C) ELSE B$ += CHR$(192 + C DIV 64) + CHR$(128 + C MOD 64)
+19460  LOOP
+19470  TCP SEND#1, B$ + NL$
+19480 ENDPROC
+
+20000 REM ### The error handler. A failure of the card or the network has a DS$, and
+20010 REM who asked for it tells the user. Row 1 shows an error of the program.
+20020 FAIL = 1
+20030 IF ER = 4 OR ER = 5 OR ER = 112 OR ER = 113 THEN E$ = DS$: RESUME NEXT
+20040 E$ = ERR$(ER) + " in " + STR$(EL)
+20045 PROCROW(1, " " + E$, 10, 0)
+20050 RESUME NEXT

@@ -105,6 +105,24 @@ class Calls(unittest.TestCase):
         self.shows(client, "^Your name:")
         return client, s
 
+    def at_menu(self, *rows: str, end: str = "@P|2|1|12|0|w") -> Tuple[LinkedClient, socket.socket]:
+        """The same, logged in, with these rows in the list that the client asks for by itself."""
+        client, s = self.said_hello()
+        client.type("x\r")
+        self.assertEqual(self.line(s), b"X\r\n")
+        s.sendall(b"@P|2|1|12|0|w\r\n")
+        self.answer(s, "L", *rows, end)
+        self.shows(client, "^ RETURN Read ")
+        return client, s
+
+    def answer(self, s: socket.socket, line: str, *answer: str) -> None:
+        """The client sends this line, and gets this answer."""
+        self.assertEqual(self.line(s), line.encode() + b"\r\n")
+        s.sendall("".join(a + "\r\n" for a in answer).encode())
+
+
+DATE = "2026-12-28 14:30"
+
 
 class TestClient(Calls):
     def test_client_is_as_listed(self) -> None:
@@ -129,27 +147,31 @@ class TestClient(Calls):
             client.type("\r")
             self.shows(client, "^Again:")
             client.type(test_bbs.PASSWORD + "\r")
-            text = self.shows(client, "^Command:", 60)
+            text = self.shows(client, r"^ There are no messages yet\.(.*\n)+ RETURN Read", 60)
             self.assertRegex(text, r"^ NICE BBS     10\.0\.0\.2 +S\xd8REN in 1 The wall\n")
             self.assertRegex(text, r"(?m)^ Welcome, S\xd8REN\.")
-            client.type("p\rbl\xe5b\xe6r | gr\xf8d\r")         # typed ahead of the answer
+            client.type("pbl\xe5b\xe6r | gr\xf8d\r")         # typed ahead of the answer
             self.shows(client, "^Text:")
             client.type("one\r@P|2\r.\r")
             self.shows(client, r"^ Message 1 is posted\.$")
-            client.type("l\r")
-            text = self.shows(client, r"^ 1 message, none of them new$")
+            text = self.shows(client, r"^ RETURN Read")
             self.assertRegex(text, r"(?m)^ {5}NO  DATE {14}AUTHOR {12}SUBJECT\n-{80}\n"
-                             r" {6}1  \d{4}-\d\d-\d\d \d\d:\d\d  S\xd8REN {13}bl\xe5b\xe6r \| gr\xf8d\n\n")
-            client.type("r 1\r")
+                             r"> {5}1  \d{4}-\d\d-\d\d \d\d:\d\d  S\xd8REN {13}bl\xe5b\xe6r \| gr\xf8d\n\n")
+            client.type("\r")
             text = self.shows(client, r"^ Message 1, by S\xd8REN, ")
             self.assertRegex(text, r"\n-{80}\n bl\xe5b\xe6r \| gr\xf8d\n\n one\n @P\|2\n\n")
-            client.type("a 1\ryes\r.\rr 2\r")
+            client.type("ayes\r.\r\r")
             self.shows(client, r"^ Message 2, by S\xd8REN, .*, answers 1 by S\xd8REN$")
-            client.type("f\r")
-            self.shows(client, r"^ {6}1  The wall {31}2     0$")
-            client.type("w\r")
+            client.type("\x1b")
+            self.shows(client, "^> {5}2 .*\n {6}1 ")
+            client.type("\x1b")
+            self.shows(client, r"^> {5}1  The wall {31}2     0$")
+            client.type("w")
             self.shows(client, r"^ S\xd8REN {13}\d\d:\d\d:\d\d {10}0:0\d {14}menu$")
-            client.type("q\r")
+            for shows in ("^ RETURN Read", "^ RETURN Open"):    # the list, the forums, and out
+                client.type("\x1b")
+                self.shows(client, shows)
+            client.type("\x1b")
             text = self.shows(client, r"^ RETURN Call   N New ")
             self.assertRegex(text, r"(?m)^ Goodbye, S\xd8REN\.\n The BBS ended the call\.$")
             client.type("\x1b")
@@ -163,20 +185,19 @@ class TestClient(Calls):
     def test_text(self) -> None:
         """Records and letters split over two segments, telnet's options, and the
         control characters, of which none reaches the screen."""
-        client, s = self.said_hello()
+        client, s = self.at_menu()
         s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        client.type("x\r")
-        self.assertEqual(self.line(s), b"X\r\n")
+        client.type("w")
+        self.assertEqual(self.line(s), b"W\r\n")
         for part in (b"\xff\xfd\0\xff", b"\xfb\x01one \xc3",
                      b"\xb8\xc3\x85\r\n@", b"T| t\x1b[2Jw\x07o\xc2\x9b \xc2\xa7\r",
                      b"\n@T| " + b"\xc3\xa6" * 78 + b"\r\n", b"x" * 300, b"\r\n@P|2|1|3", b"|100|a|b\r\n"):
             s.sendall(part)
             time.sleep(0.1)
-        text = self.shows(client, "^Command:")
+        text = self.shows(client, r"^ NICE BBS .* X in 1 a\|b\n\n")
         self.assertRegex(text, "(?m)^ t\\[2Jwo \xa7\n \xe6{78}\n\n")
-        self.assertRegex(text, "(?m)^ one \xf8\xc5\n\n\nCommand:")
+        self.assertRegex(text, "(?m)^ one \xf8\xc5\n\n\n\n W Look again")
         self.assertNotIn("xxx", text)
-        self.assertRegex(text, r"^ NICE BBS .* X in 1 a\|b\n\n")
 
     def test_line(self) -> None:
         """The line that is typed: its cursor, its most characters, and that a long
@@ -187,13 +208,13 @@ class TestClient(Calls):
                     "\x1b[5~", "\x1bOP", "\x1b[15~", "\r"):
             client.type(key)
         self.assertEqual(self.line(s), "ABX\xc5CZ\r\n".encode())
-        s.sendall(b"@P|2|1|0|0|w\r\n")
-        self.shows(client, "^Command:")
+        s.sendall(b"@P|3|1|0|0|w\r\n")
+        self.shows(client, "^Subject:")
         line = "".join(chr(97 + k % 26) for k in range(90))
         client.type(line)
-        self.shows(client, f"^Command: {line[78 - 69:78]}$")
+        self.shows(client, f"^Subject: {line[78 - 69:78]}$")
         client.type("\x1b[H")
-        self.shows(client, f"^Command: {line[:70]}$")
+        self.shows(client, f"^Subject: {line[:70]}$")
         client.type("\r")
         self.assertEqual(self.line(s), line[:78].encode() + b"\r\n")
 
@@ -210,19 +231,21 @@ class TestClient(Calls):
         self.shows(client, "^97$")
 
     def test_busy(self) -> None:
-        """Keys during an answer, which are used after it, and ESC, which is not kept."""
+        """Keys during an answer, which are used after it, and ESC, which ends the
+        call once the user was told to wait, and is a key as the others before."""
         client, s = self.said_hello()
-        client.type("anna\rsecret\rl\r")
+        client.type("anna\rsecret\rw")
         self.assertEqual(self.line(s), b"ANNA\r\n")
-        self.shows(client, r"^ Please wait\.\.\.   ESC End the call$")
+        wait = r"^ Please wait\.\.\.   ESC End the call$"
+        self.shows(client, wait)
         s.settimeout(0.5)
         self.assertRaises(TimeoutError, s.recv, 1)
         s.settimeout(10)
         s.sendall(b"@P|6|0|0|0|\r\n")
-        self.assertEqual(self.line(s), b"secret\r\n")
-        s.sendall(b"Welcome\r\n@P|2|1|5|2|The wall\r\n")
-        self.assertEqual(self.line(s), b"l\r\n")
-        s.sendall(b"@M|5|2026-12-28 14:30|BO|1|half an ")
+        self.answer(s, "secret", "Welcome", "@P|2|1|5|2|The wall")
+        self.answer(s, "L", "@P|2|1|5|2|The wall")
+        self.answer(s, "W", f"@W|{DATE}|0:00|0:00|half", "@W|half a rec")
+        self.shows(client, wait)
         client.type("\x1b")
         self.shows(client, r"^ The call is ended\.$")
         self.assertEqual(s.recv(100), b"")
@@ -230,39 +253,116 @@ class TestClient(Calls):
     def test_pages(self) -> None:
         """A page that is shorter than the one before, one that is too long, and an
         answer with no page, which leaves the old one; and more remarks than rows."""
-        client, s = self.said_hello()
+        client, s = self.at_menu()
+        client.type("w")
+        self.answer(s, "W", *(f"@T| line {k}" for k in range(40)), "a", "b", "c", "d", "@P|2|1|0|0|w")
+        text = self.shows(client, "^ d$")
+        self.assertRegex(text, r"\n line 21\n-{80}\n b\n c\n d\n\n")
+        client.type("\x1b")
+        self.answer(s, "L", f"@M|12|{DATE}|BO|1|new", f"@M|3|{DATE}|ANNA|0|old", "@O|2", "@P|2|1|12|1|w")
+        text = self.shows(client, r"^ 12 messages, 1 of them new\. More below\.$")
+        self.assertRegex(text, rf"-\n> \*  12  {DATE}  BO {{16}}new\n"
+                         rf"      3  {DATE}  ANNA {{14}}old\n{{20}}\n-{{80}}\n 12")
+        client.type("\r")
+        self.answer(s, "R 12", "There is no message 12.", "@P|2|1|12|1|w")
+        text = self.shows(client, "^ There is no message 12.$")
+        self.assertRegex(text, r"(?m)^> \*  12 .*\n      3 .*old$")
+        client.type("f")
+        self.answer(s, "F", "@F|1|-1|-1|gone", "@F|2|7|100|full", "@P|2|2|-1|-1|w")
+        self.shows(client, r"^ The messages cannot be read now\.$")
+        self.shows(client, r"^      1  gone {35}-     -\n>     2  full {35}7   >99\n\n")
 
-        def ask(answer: str, shows: str) -> str:
-            client.type("x\r")
-            self.line(s)
-            s.sendall(answer.replace("\n", "\r\n").encode())
-            return self.shows(client, shows)
+    def test_list(self) -> None:
+        """The bar in a list of three pages, over their ends and with the page keys;
+        the way back from a message; and the others of the list from there."""
+        def page(*numbers: int, older: int) -> List[str]:
+            return [*(f"@M|{k}|{DATE}|BO|0|s{k}" for k in numbers), f"@O|{older}", "@P|2|1|12|0|w"]
 
-        date = "2026-12-28 14:30"
-        text = ask("".join(f"@T| line {k}\n" for k in range(40)) + "a\nb\nc\nd\n@P|2|1|0|0|w\n", "^Command:")
-        self.assertRegex(text, r"\n line 21\n-{80}\n b\n c\n d\nCommand:")
-        text = ask(f"@M|12|{date}|BO|1|new\n@M|3|{date}|ANNA|0|old\n@O|2\n@P|2|1|12|1|w\n", "^     NO")
-        text = self.shows(client, "^ RETURN lists older messages.$")
-        self.assertRegex(text, rf"-\n  \*  12  {date}  BO {{16}}new\n"
-                         rf"      3  {date}  ANNA {{14}}old\n{{20}}\n-{{80}}\n RETURN")
-        text = ask("There is no message 9.\n@P|2|1|12|1|w\n", "^ There is no message 9.$")
-        self.assertRegex(text, r"(?m)^  \*  12 .*\n      3 .*old$")
-        text = ask("@P|2|1|12|100|w\n", "^ 12 messages, more than 99 of them new$")
-        ask("@F|1|-1|-1|gone\n@F|2|7|100|full\n@P|2|1|-1|-1|w\n", r"^ The messages cannot be read now\.$")
-        self.shows(client, r"^      1  gone {35}-     -\n      2  full {35}7   >99\n\n")
+        up, down = "\x1b[A", "\x1b[B"
+        client, s = self.at_menu(*page(9, 8, older=6))
+        client.type(up)                     # the first message, so nothing comes
+        client.type(down)
+        self.shows(client, "^      9 .*\n>     8 ")
+        client.type(down)
+        self.answer(s, "L 6", *page(6, 5, older=3))
+        self.shows(client, "^>     6 .*\n      5 .*\n\n")
+        client.type("\x1b[6~")
+        self.answer(s, "L 3", *page(3, 1, older=0))
+        self.shows(client, "^>     3 (.*\n)* 12 messages, none of them new$")
+        client.type("\x1b[6~")              # no older ones
+        client.type(up)
+        self.answer(s, "L 6", *page(6, 5, older=3))
+        self.shows(client, "^      6 .*\n>     5 ")
+        client.type(up)
+        self.shows(client, "^>     6 .*\n      5 ")
+        client.type("\r")
+        self.answer(s, "R 6", f"@R|6|{DATE}|BO|0||s6", "@T| text", "@P|2|1|12|0|w")
+        self.shows(client, "^ Message 6, .*\n-+\n s6\n\n text\n\n")
+        client.type(up)                     # the first of its page
+        client.type(down)
+        self.answer(s, "R 5", f"@R|5|{DATE}|BO|0||s5", "@P|2|1|12|0|w")
+        self.shows(client, "^ Message 5, ")
+        client.type("a")
+        self.answer(s, "A 5", "@P|3|1|12|0|w")
+        self.shows(client, "^Subject:")
+        client.type("\x1b")
+        self.answer(s, "/A", "The message is dropped.", "@P|2|1|12|0|w")
+        self.answer(s, "L", *page(9, 8, older=6))
+        self.shows(client, r"^>     9 (.*\n)* The message is dropped\.$")
+        client.type(down)
+        client.type("\r")
+        self.answer(s, "R 8", f"@R|8|{DATE}|BO|0||s8", "@P|2|1|12|0|w")
+        self.shows(client, "^ Message 8, ")
+        client.type("\x1b")
+        self.answer(s, "L", *page(9, 8, older=6))
+        self.shows(client, "^      9 .*\n>     8 ")
+        client.type("\x1b[5~")              # the first page
+        client.type("m")
+        self.answer(s, "N *", "All messages in w are marked as seen.", "@P|2|1|12|0|w")
+        self.answer(s, "L", *page(9, 8, older=6))
+        self.shows(client, "^ All messages in w are marked as seen\\.$")
+
+    def test_other_forum(self) -> None:
+        """N, which goes on in another forum, whose list ESC goes back to; the forum
+        that RETURN opens; and one that the sysop hides while its list comes."""
+        client, s = self.at_menu(f"@M|9|{DATE}|BO|0|nine", "@O|0")
+        client.type("n")
+        self.answer(s, "N", "There are no new messages in w. On to 2 v.",
+                    "", f"@R|3|{DATE}|BO|0||three", "@P|2|2|3|0|v")
+        self.shows(client, r"^ NICE BBS .* X in 2 v\n(.*\n)* There are no new messages in w\. On to 2 v\.$")
+        client.type("\x1b[A")               # no list of this forum yet
+        client.type("n")
+        self.answer(s, "N", "There are no new messages.", "@P|2|2|3|0|v")
+        self.shows(client, r"^ Message 3, (.*\n)* There are no new messages\.$")
+        client.type("\x1b")
+        self.answer(s, "L", f"@M|3|{DATE}|BO|0|three", "@O|0", "@P|2|2|3|0|v")
+        self.shows(client, "^>     3 ")
+        client.type("\x1b")
+        self.answer(s, "F", "@F|1|9|0|w", "@F|2|3|0|v", "@P|2|2|3|0|v")
+        self.shows(client, "^      1  w .*\n>     2  v ")
+        client.type("\x1b[A")
+        client.type("\r")
+        self.answer(s, "F 1", "@P|2|1|9|0|w")
+        hidden = "The sysop has hidden this forum. You are in v now."
+        self.answer(s, "L", f"@M|9|{DATE}|BO|0|nine", "@O|0", hidden, "@P|2|2|3|0|v")
+        self.answer(s, "L", f"@M|3|{DATE}|BO|0|three", "@O|0", "@P|2|2|3|0|v")
+        self.shows(client, r"^ NICE BBS .* X in 2 v\n(.*\n)*>     3 (.*\n)* The sysop has hidden this forum\.")
+        client.type("\x1b")
+        self.answer(s, "F", "@F|2|3|0|v", "@P|2|2|3|0|v")
+        client.type("\x1b")
+        self.answer(s, "Q", "Goodbye, X.")
+        s.close()
+        self.shows(client, r"^ Goodbye, X\.\n The BBS ended the call\.$")
 
     def test_damaged(self) -> None:
         """Records that are dropped, and the client goes on."""
-        client, s = self.said_hello()
-        client.type("x\r")
-        self.line(s)
-        for bad in ("@", "@M", "@X|1", "@M|1|2|3", "@M|x|d|a|1|bad", "@M|0|d|a|1|bad", "@M|1|d|a|2|bad",
+        client, s = self.at_menu()
+        client.type("w")
+        self.answer(s, "W", "@", "@M", "@X|1", "@M|1|2|3", "@M|x|d|a|1|bad", "@M|0|d|a|1|bad", "@M|1|d|a|2|bad",
                     "@F|1E9|1|1|bad", "@F||1|1|bad", "@F|9E9999|1|1|bad", "@O|", "@R|1|d|a|-1||bad", "@W|bad",
-                    "@P", "@P|9|1|1|1|bad", "@P|2|10|1|1|bad"):
-            s.sendall(bad.encode() + b"\r\n")
-        s.sendall(b"@T| good\r\n@P|2|1|1|1|w\r\n")
-        text = self.shows(client, "^Command:")
-        self.assertRegex(text, r"^ NICE BBS .* X in 1 w\n\n\n-{80}\n good\n{22}-{80}\n 1 message, 1 of them new\n")
+                    "@P", "@P|9|1|1|1|bad", "@P|2|10|1|1|bad", "@T| good", "@P|2|1|1|1|v")
+        text = self.shows(client, "^ NICE BBS .* X in 1 v\n")
+        self.assertRegex(text, r"^.*\n\n\n-{80}\n good\n{22}-{80}\n 1 message, 1 of them new\n")
 
     def test_ends(self) -> None:
         """A BBS that closes the call right after its last lines, all of which
@@ -423,21 +523,23 @@ class TestBook(Calls):
             client.type("first one\rfirst two\r")
             self.shows(client, r"^ The two are not the same\.$")
             client.type("first one\rfirst one\r")
-            text = self.shows(client, "^Command:")
+            text = self.shows(client, "^ RETURN Read")
             self.assertRegex(text, r"^ NICE BBS     My board +ANNA in 1 The wall\n\n\n")
             self.assertEqual(self.book(), "My board|10.0.0.2|2323|ANNA\n")
-            client.type("c\r")
+            client.type("fc")
             self.shows(client, "^ Change the password of ANNA\n(.*\n)*Password:")
             client.type("\x1b")
             self.shows(client, r"^ The password stays as it was\.$")
-            client.type("c\rfirst one\r")
+            client.type("fcfirst one\r")
             self.shows(client, "^New password:")
             client.type("\x1b")
             self.shows(client, r"^ The password stays as it was\.$")
-            client.type("c\rfirst one\rsecond one\rsecond one\r")
+            client.type("fcfirst one\rsecond one\rsecond one\r")
             self.shows(client, r"^ The password is changed\.$")
             client.type("\x1b")
-            self.shows(client, r"^> My board .*ANNA\n(.*\n)* The call is ended\.$")
+            self.shows(client, "^ RETURN Open")
+            client.type("\x1b")
+            self.shows(client, r"^> My board .*ANNA\n(.*\n)* The BBS ended the call\.$")
             client.type("\r")               # the same channel again
             self.shows(client, "^ Log in to My board as ANNA\n(.*\n)*Password:")
             client.type("first one\r")
@@ -445,7 +547,7 @@ class TestBook(Calls):
             client.type("\x1b")             # back to the name, which is not sent again
             self.shows(client, "^Your name:")
             client.type("anna\rsecond one\r")
-            self.shows(client, r"^ Welcome, ANNA\.(.*\n)*Command:")
+            self.shows(client, r"^ Welcome, ANNA\.(.*\n)* RETURN Read")
             self.assertNotRegex(bbs.console, r" in \d+$")
 
     def test_escape(self) -> None:
@@ -461,8 +563,8 @@ class TestBook(Calls):
                 self.shows(client, r"^[\w ]+: (abc|\*\*\*)$")
                 client.type("\x1b")
             self.assertEqual(self.line(s), sent + b"\r\n")
-        s.sendall(b"@P|2|1|0|0|w\r\n")
-        self.shows(client, "^Command:")
+        s.sendall(b"@P|1|0|0|0|\r\n")
+        self.shows(client, "^Your name:")
         client.type("\x1b")
         self.shows(client, r"^ The call is ended\.$")
 

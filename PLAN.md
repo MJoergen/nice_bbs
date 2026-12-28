@@ -1069,9 +1069,8 @@ Steps, each with its tests:
 
    The screen has the title in row 0, what the page has in row 2, 22 rows of the page from row
    4, 3 rows of remarks from row 27, the line that is typed in row 30, and the keys in row 31.
-   Three rows of remarks, where the draft has one, as a login has several. Until steps 5 and
-   6 the server's commands are typed in row 30, and a line
-   of a message with only `.` or `/A` cannot be posted, as it ends or drops it.
+   Three rows of remarks, where the draft has one, as a login has several. Until step 6 a message
+   is typed in row 30, and a line with only `.` or `/A` cannot be posted, as it ends or drops it.
 
    A compiled function, `FNTEXT`, takes telnet's options, control characters, and UTF-8 out of
    the text in place. In niceemu (2026-12-28) a page of 20 lines of 78 letters takes 0.15 s with
@@ -1090,7 +1089,15 @@ Steps, each with its tests:
    ESC goes back where the BBS has an answer for it: `/A` at a new password, and an empty line at
    the password. Y or N answers the question of a registration with no RETURN. The setting
    `HOST$` calls a BBS at the start, and the end of any call is the phone book.
-5. [ ] The forums, the lists with older messages, reading, `N`, `N *`, and who is on
+5. [x] The forums, the lists with older messages, reading, `N`, `N *`, and who is on
+
+   After a login, a post, and any answer with no page of its own, the client asks for the latest
+   messages by itself. ESC goes from a message or the callers to the list, on to the forums, and
+   from there it sends `Q`. The bar goes past the end of a page to the older messages, and back,
+   and in a message up and down read the others of its list. `M` is the server's `N *`.
+
+   An ESC during an answer waits with the other keys, and ends the call only once the client has
+   said `Please wait`, after half a second, as a second ESC would else hang up by mistake.
 6. [ ] The editor: posts and answers, and a text that is kept when the call ends
 7. [ ] Damaged and hostile records, a server that stops in the middle of an answer, and one of
        V0.6
