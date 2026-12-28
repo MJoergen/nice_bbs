@@ -13,7 +13,7 @@ Taken on 2026-12-13.
 |---|---|---|
 | Language | The server is all BASIC. Python runs on the PC only, for tests and tools. | The point of the project. |
 | First version | One message wall, one caller at a time, no passwords. | It tries TCP, the card, and the main loop end to end, and is already a BBS. |
-| Source | One file with line numbers, `src/bbs.bas`. | The board loads it exactly as it is in git, with no build step. |
+| Source | One file with line numbers, `src/server.bas`. | The board loads it exactly as it is in git, with no build step. |
 | Network | The LAN first, the Internet only after a stage of its own. | NiceMon V3.3.1 has TCP sequence numbers that can be guessed (#211). |
 | Look | Plain text of 80 columns, ANSI colors later. | Works in `telnet` and `nc`, and tests compare text. |
 | Characters | ISO 8859-1 in the program and on the card, UTF-8 to the caller. | A letter such as `ø` is one character, so `LEN`, backspace, and columns work, and NiceMon's font, `UPPER$`, and `LOWER$` have the Danish letters. |
@@ -29,7 +29,7 @@ The issue was written before BASIC had TCP. Since then:
 
 | NiceMon | What the BBS uses |
 |---|---|
-| V3.3.1 | What V0.1 to V0.5 need. `RUN "/BBS/BBS"` enters the folder `NICE/BBS`, so the program finds its data files beside it. |
+| V3.3.1 | What V0.1 to V0.5 need. `RUN "/BBS/SERVER"` enters the folder `NICE/BBS`, so the program finds its data files beside it. |
 | V3.4 | What the BBS needs after V0.5. [#211](https://github.com/MJoergen/NiceMonMEGA65/issues/211): a random word at `0xFFFFFF52`, for the passwords' salts, and TCP sequence numbers that cannot be guessed, which the Internet needs. `COMPILE`, `WADD`, and `ROR`, which make the hash of V0.4 about 12 times as fast, and more with the last two. `SCROLL`, for the rows of the log on the sysop's screen. |
 | V3.5 | [#237](https://github.com/MJoergen/NiceMonMEGA65/issues/237): a new channel's block goes into a hole above a pinned block, where each connection took 291 words for good, and the BBS ran out of memory after about 110 calls that overlapped. |
 | V4.0 | [#239](https://github.com/MJoergen/NiceMonMEGA65/issues/239): the sweep moves strings into the room above a pinned block, which a channel's block low in the heap trapped until it closed: 8513 words on the R6. BASIC's default `HIMEM` is `0x5DC00`. A board that stays up for days needs it. |
@@ -46,7 +46,7 @@ than 4 connections.
 
     README.md           for the users and the sysop: how to configure and use
                         the BBS, not how it is built
-    src/bbs.bas         the server
+    src/server.bas      the server
     tests/              tests in Python, which run it in niceemu
     tools/bridge.py     a TCP port of the PC, passed on to the BBS in niceemu
     tools/format.py     writes the server as BASIC's LIST shows it, and renumbers it
@@ -79,7 +79,7 @@ A session's data is in arrays indexed by its channel from V0.1 on, with
 
 ### Layers
 
-Each layer starts with a `REM ###` in `src/bbs.bas`, but the first, and calls only those
+Each layer starts with a `REM ###` in `src/server.bas`, but the first, and calls only those
 below it in this table, or its own. `make renumber` writes their lines here:
 
 | Lines | Layer |
@@ -165,7 +165,7 @@ more than one page. V0.3 below has the rules.
 most 156 bytes, which fits in a string. No byte of UTF-8 is 255, telnet's `IAC`,
 so none needs doubling.
 
-`src/bbs.bas` itself is ASCII, so a Danish letter in the BBS's own texts is
+`src/server.bas` itself is ASCII, so a Danish letter in the BBS's own texts is
 written as `CHR$(248)` and so on.
 
 ### Errors

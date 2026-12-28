@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from board import TEST_LOG, Board, sd  # noqa: E402
 from bridge import BBS_PORT as PORT  # noqa: E402
 
-SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "bbs.bas")
+SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "server.bas")
 PROMPT = "\r\n> "
 PASSWORD = "a soak of the board"
 USERS = [f"caller {k}" for k in range(1, 9)]
@@ -44,7 +44,7 @@ WORDS = ("the board of BASIC runs a day long and all callers read what others "
 MEMORY = ('@START TQ = 0\r'
           '@ROUND IF TI > TQ AND UP(1) + UP(2) + UP(3) = 0 THEN TQ = TI + 6E7: M9 = FRE(0): '
           'FOR K9 = 0 TO LGN - 1: M9 += LEN(LG$(K9)): NEXT K9: PRINT "free"; M9\r')
-KEYS = 'LOAD "/BBS/BBS"\r' + MEMORY + "@SET SCRN = 0: AREG = 10\rRUN\r"
+KEYS = 'LOAD "/BBS/SERVER"\r' + MEMORY + "@SET SCRN = 0: AREG = 10\rRUN\r"
 REFUSED = {"full": "The board is full", "connections": "Too many connections",
            "sessions": "callers from your address already"}
 
@@ -65,7 +65,7 @@ def prepare(host: str) -> None:
         if not board.wait("^Files: .*\nREADY"):
             raise RuntimeError(board.console)
     sd(host, "mkdir", "BBS")
-    res = sd(host, "put", SOURCE, "BBS/BBS.BAS")
+    res = sd(host, "put", SOURCE, "BBS/SERVER.BAS")
     if res.returncode:
         raise RuntimeError(res.stderr.decode())
     for name in re.findall(r"\bTEST\w*\.\w+", sd(host, "ls", "BBS").stdout.decode("latin-1")):

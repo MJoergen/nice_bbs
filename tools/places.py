@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Places in src/bbs.bas by name, for the lines that a test types after the LOAD.
+"""Places in src/server.bas by name, for the lines that a test types after the LOAD.
 
 A key line "@NAME statements" gets a number at the place NAME. In AFTER it
 is a new line behind the one that starts with the text, where up to 9 lines
@@ -17,7 +17,7 @@ import re
 import sys
 from typing import Dict, List, Match, Tuple
 
-SOURCE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "bbs.bas")
+SOURCE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "server.bas")
 AFTER = {
     "SET": "IDLE = ",                           # a setting, after all of them
     "START": "TRAP ",                           # before the store is read

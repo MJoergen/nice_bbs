@@ -163,9 +163,9 @@ class Internet:
 
     def run(self, hours: float) -> None:
         prepare(self.host)
-        keys = ('LOAD "/BBS/BBS"\r' + MEMORY
+        keys = ('LOAD "/BBS/SERVER"\r' + MEMORY
                 + f'@SET SCRN = 0: NOREG$ = "{NOREG}{self.noreg.strip("|")}|"\rRUN\r'
-                if self.noreg else 'LOAD "/BBS/BBS"\r' + MEMORY + "@SET SCRN = 0\rRUN\r")
+                if self.noreg else 'LOAD "/BBS/SERVER"\r' + MEMORY + "@SET SCRN = 0\rRUN\r")
         self.alert(f"start, {hours} h, on {self.host}, port {BBS_PORT}")
         with Board(self.host, keys, files=False) as board:
             if not board.wait(f"^Port {BBS_PORT}, ", 300):

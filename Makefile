@@ -19,7 +19,7 @@ BOARDLINK = $(if $(ETH),--eth $(ETH),$(if $(PORT),--port $(PORT),$(error ETH=IP 
 
 help:
 	@echo "make test [JOBS=8]         run the tests, in niceemu, 8 at a time"
-	@echo "make format                write src/bbs.bas as BASIC's LIST shows it"
+	@echo "make format                write src/server.bas as BASIC's LIST shows it"
 	@echo "make renumber              number its lines afresh, and write"
 	@echo "                           the README's settings and the plan's layers with them"
 	@echo "make play [PLAYPORT=2323]  run the BBS in niceemu, for telnet localhost 2323;"
@@ -28,7 +28,7 @@ help:
 	@echo "make emu                   build niceemu with its window, for both"
 	@echo "make card                  make build/card.img, a card with the BBS alone"
 	@echo "make load ETH=IP           type the BBS into the board, and run it"
-	@echo "make put ETH=IP            copy the BBS to the board's card, for RUN \"/BBS/BBS\""
+	@echo "make put ETH=IP            copy the BBS to the board's card, for RUN \"/BBS/SERVER\""
 	@echo "make board-test ETH=IP     run the tests on the board; they stop what runs there"
 	@echo "make clean                 delete build/, with the card of make play"
 	@echo "PORT=DEVICE reaches the board over its UART in place of ETH=IP, and"
@@ -49,35 +49,35 @@ test: build/card.img $(EMU)
 	$(PYTHON) tests/parallel.py build/card.img $(JOBS) $(ARGS)
 
 format: build/card.img
-	$(PYTHON) tools/format.py build/card.img src/bbs.bas
+	$(PYTHON) tools/format.py build/card.img src/server.bas
 
 # The tests name places in the program, of tools/places.py, and not its lines.
 # The README has the lines of the settings, and PLAN.md those of the layers.
 renumber: build/card.img
-	$(PYTHON) tools/format.py --renumber build/card.img src/bbs.bas
+	$(PYTHON) tools/format.py --renumber build/card.img src/server.bas
 	$(PYTHON) tools/places.py README.md PLAN.md
 
 play: build/card.img $(if $(WINDOW),$(EMU))
 	@test -e build/play.img || cp build/card.img build/play.img
-	@mcopy -o -i build/play.img src/bbs.bas ::NICE/BBS/BBS.BAS
+	@mcopy -o -i build/play.img src/server.bas ::NICE/BBS/SERVER.BAS
 	@$(PYTHON) tools/bridge.py --port $(PLAYPORT) $(if $(WINDOW),--window) build/play.img
 
 card: build/card.img
 
-build/card.img: src/bbs.bas Makefile
+build/card.img: src/server.bas Makefile
 	@mkdir -p build
 	@rm -f $@
 	truncate -s 64M $@
 	mkfs.fat -F 32 -s 1 $@ > /dev/null
 	mmd -i $@ ::NICE ::NICE/BBS
-	mcopy -i $@ src/bbs.bas ::NICE/BBS/BBS.BAS
+	mcopy -i $@ src/server.bas ::NICE/BBS/SERVER.BAS
 
 load:
-	$(PYTHON) $(NICEMON)/tools/nicemon.py load $(BOARDLINK) --bas src/bbs.bas
+	$(PYTHON) $(NICEMON)/tools/nicemon.py load $(BOARDLINK) --bas src/server.bas
 
 put:
 	$(PYTHON) $(NICEMON)/tools/nicemon.py sd $(BOARDLINK) mkdir BBS
-	$(PYTHON) $(NICEMON)/tools/nicemon.py sd $(BOARDLINK) put src/bbs.bas BBS/BBS.BAS
+	$(PYTHON) $(NICEMON)/tools/nicemon.py sd $(BOARDLINK) put src/server.bas BBS/SERVER.BAS
 
 board-test:
 	$(PYTHON) tests/test_board.py $(or $(ETH),$(error ETH=IP names the board)) $(ARGS)

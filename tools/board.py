@@ -28,7 +28,7 @@ TEST_LIST = "TEST.FRM"
 TEST_SEEN = "TEST.SEN"
 TEST_PREFIX = "TEST"
 BREAK = b"\x03"
-LOAD_LINE = 'LOAD "/BBS/BBS"\r'
+LOAD_LINE = 'LOAD "/BBS/SERVER"\r'
 HIMEM = 0x5C800                         # BASIC's default on the MEGA65, NiceMon V4.0.1
 
 
@@ -72,7 +72,7 @@ class Board:
         keys = numbered(keys)
         load, found, rest = keys.partition(LOAD_LINE)
         self.type(load + found)
-        if found and not self.wait(r'^LOAD "/BBS/BBS"\nREADY\.$', 30):
+        if found and not self.wait(r'^LOAD "/BBS/SERVER"\nREADY\.$', 30):
             raise RuntimeError("the LOAD did not end: " + self.console)
         self.type(rest)
 

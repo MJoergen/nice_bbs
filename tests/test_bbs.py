@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run src/bbs.bas in niceemu, and call it through tools/bridge.py.
+"""Run src/server.bas in niceemu, and call it through tools/bridge.py.
 
 Usage: tests/test_bbs.py CARD
 
@@ -30,7 +30,7 @@ from places import layers, readme  # noqa: E402
 from lib.tcppeer import Conn, Script, Segment  # noqa: E402
 
 CARD = ""
-SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "bbs.bas")
+SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "server.bas")
 # It starts with DO BINARY, for the letters that GNU telnet would drop, and
 # offers the echo of the BBS with WILL ECHO and WILL SGA
 WARN = b"Telnet sends your password in the clear: use one that you have nowhere else.\r\n"

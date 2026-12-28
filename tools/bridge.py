@@ -3,7 +3,7 @@
 
 Usage: tools/bridge.py [--port 2323] [--window] CARD
 
-CARD is the image of a card with NICE/BBS/BBS.BAS, which the BBS writes
+CARD is the image of a card with NICE/BBS/SERVER.BAS, which the BBS writes
 to. Then "telnet localhost 2323" is a caller. Ctrl-C ends it. Without
 --window the sysop's screen is off, and the log is printed. niceemu takes
 no keys then, as a read of its console would stop it until one came, so Q
@@ -48,12 +48,12 @@ from lib.tcppeer import (PEER_IP, PEER_MAC, SYN, Conn, Peer, Script, Segment, cs
                          ip_frame, tcp_payload)
 from places import numbered  # noqa: E402
 
-# PORT in src/bbs.bas, or BBS_PORT of the environment, which the board gets too
+# PORT in src/server.bas, or BBS_PORT of the environment, which the board gets too
 BBS_PORT = int(os.environ.get("BBS_PORT", "2323"))
 WINDOW = 8192                           # the bytes held for a side that reads slowly
 # The program with lines that change its settings, and then the RUN.
 # places.py tells what an @NAME is.
-LOAD_SCREEN = 'IP "10.0.0.9"\rLOAD "/BBS/BBS"\r'
+LOAD_SCREEN = 'IP "10.0.0.9"\rLOAD "/BBS/SERVER"\r'
 LOAD = LOAD_SCREEN + "@SET SCRN = 0\r"  # the log printed, with no screen
 KEYS = LOAD + "RUN\r"
 SCREEN = 0xFFFF0000                     # 32 rows of 80 words, a character in bits 7..0
@@ -363,7 +363,7 @@ class LinkedBbs(Bbs):
 def main(argv: Optional[List[str]] = None) -> None:
     p = argparse.ArgumentParser(description="Run the BBS in niceemu, on a TCP port of the PC.")
     p.add_argument("--port", type=int, default=BBS_PORT, help="the PC's port (default 2323)")
-    p.add_argument("card", help="the card's image, with NICE/BBS/BBS.BAS")
+    p.add_argument("card", help="the card's image, with NICE/BBS/SERVER.BAS")
     p.add_argument("--window", action="store_true", help="show the sysop's screen in niceemu's window")
     args = p.parse_args(argv)
     if args.window and not os.path.exists(WINDOWED):

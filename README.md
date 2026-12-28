@@ -23,11 +23,14 @@ memory, so the BBS starts with about 2000 words free, and runs out of memory as 
 callers come. Lower limits in the settings do not make it fit, as the program itself
 takes most of the memory.
 
-1. Copy `src/bbs.bas` to the card as `NICE/BBS/BBS.BAS`. With a checkout of
+1. Copy `src/server.bas` to the card as `NICE/BBS/SERVER.BAS`. With a checkout of
    NiceMonMEGA65 beside this one, the network can do it: type `DIR` on the board,
    which mounts the card, and then `make put ETH=IP` on the PC, with the board's
    address in place of `IP`.
-2. On the board, type `RUN "/BBS/BBS"`.
+2. On the board, type `RUN "/BBS/SERVER"`.
+
+The program was `BBS.BAS` in V0.6 and before. Delete that file from the card, so that nobody
+starts the old one by mistake. The messages, the users, and the log stay as they are.
 
 If you used V0.5, read [Move from V0.5](#move-from-v05) first, for V0.4 [Move from
 V0.4](#move-from-v04), or for V0.3 [Move from V0.3](#move-from-v03).
@@ -129,7 +132,7 @@ minutes is logged off.
 The settings are at the top of the program. To change one for a single run, type
 its line after a `LOAD`:
 
-    LOAD "/BBS/BBS"
+    LOAD "/BBS/SERVER"
     10120 PORT = 2400
     RUN
 
@@ -217,7 +220,7 @@ hang up, so look at the card's room now and then.
 Nothing needs a conversion: the forums, the users, and what they have seen stay as they
 are.
 
-1. Stop the BBS, and copy the new `bbs.bas` to the card, as in [Set it up](#set-it-up).
+1. Stop the BBS, and copy the new `server.bas` to the card, as in [Set it up](#set-it-up).
 2. Start it. The banner now has a line that says that telnet sends passwords in the clear;
    set `WARN$` to `""` to leave it out on a LAN.
 
@@ -228,7 +231,7 @@ the PCs behind a router, may need a higher `ASES` or `ACON`.
 
 Nothing needs a conversion: the wall stays forum 1, and the users stay as they are.
 
-1. Stop the BBS, and copy the new `bbs.bas` to the card, as in [Set it up](#set-it-up).
+1. Stop the BBS, and copy the new `server.bas` to the card, as in [Set it up](#set-it-up).
 2. Start it, and make the forums with `F` and `E`.
 
 The wall's room shrinks from 5000 messages to 1000. Older ones above that number are not
@@ -241,7 +244,7 @@ before.
 The messages stay as they are. Every caller has to register, and nobody owns a name before
 that: whoever registers one first is taken for the author of its old messages. So:
 
-1. Stop the BBS, and copy the new `bbs.bas` to the card, as in [Set it up](#set-it-up).
+1. Stop the BBS, and copy the new `server.bas` to the card, as in [Set it up](#set-it-up).
 2. Start it, and register your own name at once.
 3. Let the callers you know do the same before you tell anyone else.
 

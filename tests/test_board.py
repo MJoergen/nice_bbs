@@ -4,7 +4,7 @@
 Usage: tests/test_board.py HOST
 
 HOST is the board's IP address. What runs on the board is stopped, and
-src/bbs.bas is copied to NICE/BBS on its card, as "make put" does. The
+src/server.bas is copied to NICE/BBS on its card, as "make put" does. The
 messages are in TEST.MSG there, the log in TEST.LOG, the users in TEST.USR,
 and the forums in TEST.FRM, TEST02.MSG, and so on, which are deleted at the end. Left out are the tests of a peer
 that vanishes, of a full card, of no card, and of a Script from another
@@ -63,7 +63,7 @@ def setUpModule() -> None:
     with Board(HOST, "DIR\r") as board:  # mounts the card, as sd needs
         if not board.wait("^Files: .*\nREADY"):
             raise RuntimeError(board.console)
-    for args in (("mkdir", "BBS"), ("put", SOURCE, "BBS/BBS.BAS")):
+    for args in (("mkdir", "BBS"), ("put", SOURCE, "BBS/SERVER.BAS")):
         res = sd(HOST, *args)
         if res.returncode:
             raise RuntimeError(res.stderr.decode())
