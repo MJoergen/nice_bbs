@@ -18,6 +18,11 @@ NiceMon before V3.4 stops the BBS at its start, with a line that says so. V3.4 a
 run it, but lose memory with the calls (NiceMonMEGA65 #237 and #239), and V4.0 can stall
 when callers hang up together (#243).
 
+The BBS does not run on NiceMon's other board, the Nexys4DDR. It has half the MEGA65's
+memory, so the BBS starts with about 2000 words free, and runs out of memory as soon as
+callers come. Lower limits in the settings do not make it fit, as the program itself
+takes most of the memory.
+
 1. Copy `src/bbs.bas` to the card as `NICE/BBS/BBS.BAS`. With a checkout of
    NiceMonMEGA65 beside this one, the network can do it: type `DIR` on the board,
    which mounts the card, and then `make put ETH=IP` on the PC, with the board's
