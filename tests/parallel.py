@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Run the tests of test_bbs.py, several at a time.
+"""Run the tests of test_bbs.py and test_client.py, several at a time.
 
 Usage: tests/parallel.py CARD JOBS [Class | Class.test ...]
 
-Each test is a run of test_bbs.py of its own, with its own copy of CARD, its
+Each test is a run of its file of its own, with its own copy of CARD, its
 own niceemu, which takes a whole core of the PC, and a free port. The tests
 in ALONE measure time, and run one by one after the others. Those in SPLIT
 have cases, whose parts run side by side. The slowest of the last run, whose
@@ -17,18 +17,20 @@ import sys
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Iterator, List, Tuple
+from typing import Dict, Iterator, List, Tuple
 
 import test_bbs
+import test_client
 
-PROGRAM = os.path.abspath(test_bbs.__file__)
+MODULES = (test_bbs, test_client)
+HERE = os.path.dirname(os.path.abspath(__file__))
 ALONE = {"TestCallers.test_who", "TestLogin.test_wrong", "TestLogin.test_others_meanwhile",
          "TestQueue.test_stuck", "TestQueue.test_last_words", "TestSysop.test_new_password"}
 # The parts of a test's cases, at about 15 s each
 SPLIT = {"TestStore.test_damaged": 5, "TestUsers.test_damaged": 5, "TestForums.test_damaged_list": 4,
          "TestForums.test_list": 3}
 SLOWEST = 5                             # how many are listed at the end
-TIMES = os.path.join(os.path.dirname(PROGRAM), "..", "build", "times.json")
+TIMES = os.path.join(HERE, "..", "build", "times.json")
 
 
 def names(suite: unittest.TestSuite) -> Iterator[str]:
@@ -39,13 +41,22 @@ def names(suite: unittest.TestSuite) -> Iterator[str]:
             yield ".".join(test.id().split(".")[-2:])
 
 
-def run(card: str, name: str) -> Tuple[str, bool, float, str]:
+def every() -> Dict[str, str]:
+    """Each test's name, and the file that it is in."""
+    loader = unittest.TestLoader()
+    found = {name: os.path.abspath(str(m.__file__)) for m in MODULES for name in names(loader.loadTestsFromModule(m))}
+    if loader.errors:
+        sys.exit("\n".join(loader.errors))
+    return found
+
+
+def run(card: str, program: str, name: str) -> Tuple[str, bool, float, str]:
     """The test's name, whether it passed, its seconds, and what it printed.
     A part has its number behind the name, as in TestStore.test_damaged 2/5."""
     start = time.monotonic()
     test, _, piece = name.partition(" ")
     env = dict(os.environ, PART=piece) if piece else None
-    res = subprocess.run([sys.executable, PROGRAM, card, test], stdin=subprocess.DEVNULL,
+    res = subprocess.run([sys.executable, program, card, test], stdin=subprocess.DEVNULL,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
     return name, res.returncode == 0, time.monotonic() - start, res.stdout.decode(errors="replace")
 
@@ -54,16 +65,13 @@ def main() -> None:
     if len(sys.argv) < 3 or not sys.argv[2].isdigit() or int(sys.argv[2]) < 1:
         sys.exit(__doc__)
     card, jobs, wanted = sys.argv[1], int(sys.argv[2]), sys.argv[3:]
-    loader = unittest.TestLoader()
-    suite = loader.loadTestsFromNames(wanted, test_bbs) if wanted else loader.loadTestsFromModule(test_bbs)
-    if loader.errors:
-        sys.exit("\n".join(loader.errors))
-    tests = list(dict.fromkeys(names(suite)))
-    if not tests:
-        sys.exit("parallel.py: there are no such tests")
-    every = set(names(loader.loadTestsFromModule(test_bbs)))
-    if (ALONE | set(SPLIT)) - every:
-        sys.exit(f"parallel.py: ALONE or SPLIT has tests that are not there: {(ALONE | set(SPLIT)) - every}")
+    programs = every()
+    tests = [t for t in programs if not wanted or t in wanted or t.split(".")[0] in wanted]
+    if unknown := [w for w in wanted if not any(t == w or t.startswith(w + ".") for t in tests)]:
+        sys.exit("parallel.py: there are no such tests: " + " ".join(unknown))
+    if (ALONE | set(SPLIT)) - set(programs):
+        sys.exit("parallel.py: ALONE or SPLIT has tests that are not there: "
+                 + " ".join((ALONE | set(SPLIT)) - set(programs)))
     tests = [f"{t} {k}/{SPLIT[t]}" if t in SPLIT else t for t in tests for k in range(1, SPLIT.get(t, 1) + 1)]
     try:
         with open(TIMES) as f:
@@ -76,7 +84,7 @@ def main() -> None:
     for group, workers in (([t for t in tests if t not in ALONE], jobs), ([t for t in tests if t in ALONE], 1)):
         group.sort(key=lambda name: -times.get(name, 0))
         with ThreadPoolExecutor(workers) as pool:
-            for future in as_completed([pool.submit(run, card, name) for name in group]):
+            for future in as_completed([pool.submit(run, card, programs[name.partition(" ")[0]], name) for name in group]):
                 name, passed, seconds, out = future.result()
                 done.append((name, passed, seconds, out))
                 print(f"{len(done):3}/{len(tests)} {'ok  ' if passed else 'FAIL'} {seconds:5.0f} s  {name}", flush=True)

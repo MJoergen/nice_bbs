@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Places in src/server.bas by name, for the lines that a test types after the LOAD.
+The client, src/client.bas, has places of its own, in CLIENT_AFTER.
 
 A key line "@NAME statements" gets a number at the place NAME. In AFTER it
 is a new line behind the one that starts with the text, where up to 9 lines
@@ -17,7 +18,9 @@ import re
 import sys
 from typing import Dict, List, Match, Tuple
 
-SOURCE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "server.bas")
+SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
+SOURCE = os.path.join(SRC, "server.bas")
+CLIENT = os.path.join(SRC, "client.bas")
 AFTER = {
     "SET": "IDLE = ",                           # a setting, after all of them
     "START": "TRAP ",                           # before the store is read
@@ -28,6 +31,11 @@ AFTER = {
     "BODY": 'IF C$ = "/A" THEN PROCDROP(N)',    # a line of a body more, C$
     "BODYLINE": "IF BN(N) >= BMAX THEN ENDPROC",  # the same before it is kept
     "SHA": "DEF FNSHA(",                        # in the compiled function
+}
+CLIENT_AFTER = {
+    "SET": "LMAX = ",                           # a setting, after all of them
+    "KEY": "DEF PROCKEY(K)",                    # a key, K, before its use
+    "OVER": "LOOP UNTIL DONE",                  # after the end of the call
 }
 REPLACE = {
     "EMAX": "EMAX = ",                          # the errors that start the server again
@@ -41,31 +49,32 @@ REPLACE = {
 }
 
 
-def program() -> List[Tuple[int, str]]:
+def program(source: str = SOURCE) -> List[Tuple[int, str]]:
     """The lines of the source, each a number and its text."""
-    with open(SOURCE, encoding="ascii") as f:
+    with open(source, encoding="ascii") as f:
         lines = [line.split(None, 1) for line in f if line.strip()]
     return [(int(line[0]), line[1].rstrip("\n") if len(line) > 1 else "") for line in lines]
 
 
-def find(text: str) -> Tuple[int, int]:
+def find(text: str, source: str = SOURCE) -> Tuple[int, int]:
     """The number of the only line that starts with text, and the next one's."""
-    lines = program()
+    lines = program(source)
     found = [k for k, (_, line) in enumerate(lines) if line.startswith(text)]
     if len(found) != 1:
-        raise ValueError(f"{len(found)} lines of {SOURCE} start with: {text}")
+        raise ValueError(f"{len(found)} lines of {source} start with: {text}")
     return lines[found[0]][0], lines[found[0] + 1][0]
 
 
-def numbered(keys: str) -> str:
-    """The keys with a number in place of each @NAME."""
+def numbered(keys: str, source: str = SOURCE) -> str:
+    """The keys with a number in place of each @NAME, a place in source."""
     used: Dict[str, int] = {}
+    after_of, replace = (CLIENT_AFTER, {}) if source == CLIENT else (AFTER, REPLACE)
 
     def number(match: Match[str]) -> str:
         name = match[1]
-        if name in REPLACE:
-            return f"{find(REPLACE[name])[0]} "
-        line, after = find(AFTER[name])
+        if name in replace:
+            return f"{find(replace[name], source)[0]} "
+        line, after = find(after_of[name], source)
         used[name] = used.get(name, line) + 1
         if used[name] >= after:
             raise ValueError(f"no room for another line at {name}")

@@ -47,13 +47,14 @@ than 4 connections.
     README.md           for the users and the sysop: how to configure and use
                         the BBS, not how it is built
     src/server.bas      the server
+    src/client.bas      the client, from V0.7 on
     tests/              tests in Python, which run it in niceemu
     tools/bridge.py     a TCP port of the PC, passed on to the BBS in niceemu
     tools/format.py     writes the server as BASIC's LIST shows it, and renumbers it
     tools/places.py     finds lines of the server by name, for the tests, and
                         writes the lines of the settings and of the layers
     tools/board.py      the server on the board, for its tests
-    Makefile            test, format, renumber, play, card, load, put, board-test
+    Makefile            test, format, renumber, play, play-client, card, load, put, board-test
 
 `NICEMON`, `../NiceMonMEGA65` by default, is a checkout of NiceMonMEGA65 with its
 submodule, as for nice_chess, of V3.4 or later. From it come:
@@ -1036,7 +1037,7 @@ And of the editor:
 +--------------------------------------------------------------------------------+
 ```
 
-**The tests** run two niceemus, one with the server and one with the client, whose keys and
+**The tests** run two niceemus (`tests/test_client.py`), one with the server and one with the client, whose keys and
 screen they use over the debug link, as for the sysop's screen. `tools/bridge.py` learns to
 pass a connection that a program opens on to a port of the PC. Each test of the client runs
 with `HIMEM = 0x4DC00`, the Nexys4DDR's. What a real server does not send, such as damaged
@@ -1044,10 +1045,16 @@ records, comes from a server in Python.
 
 Steps, each with its tests:
 
-1. [ ] The tools for two programs: `format`, `renumber`, `put`, `card`, and `places.py` for
+1. [x] The tools for two programs: `format`, `renumber`, `put`, `card`, and `places.py` for
        both, a bridge for calls out of niceemu, and `make play-client`. A client that
        connects and shows what comes. Which codes the cursor keys and F1 give with `GET`, on
        both boards
+
+   The codes are those of NiceMon's SYSTEM.md, the same on both boards: `ESC [ A` to
+   `ESC [ D` for the cursor keys, and `ESC O P` for F1. The tests send them over the debug
+   link; the keyboards themselves are for step 8. With the Nexys4DDR's `HIMEM`, 52700 words
+   are left during a call. In niceemu (2026-12-28) the client takes 0.19 s for 1600
+   characters of ASCII, and 1.07 s for 1600 Danish letters, which step 3 should make faster.
 2. [ ] The client mode of the server, tested with plain sockets, and the tests of V0.1 to V0.6
        as they are
 3. [ ] The client's frame: the screen, the keys, the line input, the records, and the end of a

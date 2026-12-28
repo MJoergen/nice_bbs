@@ -2,6 +2,7 @@
 """Run the BBS in niceemu, with a TCP port of the PC passed on to it.
 
 Usage: tools/bridge.py [--port 2323] [--window] CARD
+       tools/bridge.py --call [HOST:]PORT CARD
 
 CARD is the image of a card with NICE/BBS/SERVER.BAS, which the BBS writes
 to. Then "telnet localhost 2323" is a caller. Ctrl-C ends it. Without
@@ -11,6 +12,9 @@ does not reach the BBS. With --window, niceemu's window has the sysop's
 screen, and the keys typed into it. That needs a niceemu built with its
 window, build/emu/bin/niceemu, which "make emu" builds.
 
+With --call, niceemu's window has the client, NICE/BBS/CLIENT.BAS of the
+card, whose calls to 10.0.0.2, port 2323, go to PORT of HOST, or of the PC.
+
 niceemu's Ethernet goes to the peer of NiceMonMEGA65's tcppeer.py, and
 each connection to the PC's port becomes one from that peer to the BBS,
 whose bytes, FIN, and RST are passed on both ways. NICEMON is the
@@ -18,7 +22,8 @@ checkout of NiceMonMEGA65, ../NiceMonMEGA65 by default. Every caller has
 the peer's address, 10.0.0.2, on the board, but a Script of a test that
 names another one. The tests import Bbs, and
 LinkedBbs, whose console is on niceemu's debug link, so that a test can
-press a key during a run and read the screen.
+press a key during a run and read the screen. LinkedClient is the same with
+the client.
 """
 
 import argparse
@@ -31,7 +36,7 @@ import sys
 import tempfile
 import threading
 import time
-from typing import IO, List, Optional, Set
+from typing import IO, List, Optional, Set, Tuple
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NICEMON = os.path.abspath(os.environ.get("NICEMON", os.path.join(REPO, "..", "NiceMonMEGA65")))
@@ -46,7 +51,7 @@ sys.path.insert(0, os.path.join(NICEMON, "tools"))
 from lib.boardlink import CONTROL, PAUSE, RAM, Link, Tcp  # noqa: E402
 from lib.tcppeer import (PEER_IP, PEER_MAC, SYN, Conn, Peer, Script, Segment, csum,  # noqa: E402
                          ip_frame, tcp_payload)
-from places import numbered  # noqa: E402
+from places import CLIENT, SOURCE, numbered  # noqa: E402
 
 # PORT in src/server.bas, or BBS_PORT of the environment, which the board gets too
 BBS_PORT = int(os.environ.get("BBS_PORT", "2323"))
@@ -56,6 +61,10 @@ WINDOW = 8192                           # the bytes held for a side that reads s
 LOAD_SCREEN = 'IP "10.0.0.9"\rLOAD "/BBS/SERVER"\r'
 LOAD = LOAD_SCREEN + "@SET SCRN = 0\r"  # the log printed, with no screen
 KEYS = LOAD + "RUN\r"
+CLIENT_LOAD = 'IP "10.0.0.9"\rLOAD "/BBS/CLIENT"\r'
+# The client that calls the bridge, which passes the call on
+CLIENT_KEYS = CLIENT_LOAD + '@SET HOST$ = "10.0.0.2"\rRUN\r'
+NEXYS = "HIMEM = 0x4DC00\r"              # the memory of a Nexys4DDR
 SCREEN = 0xFFFF0000                     # 32 rows of 80 words, a character in bits 7..0
 V_SBOT = 0xFFFFE849                     # BASIC's heap, from its bottom ...
 V_STOP = 0xFFFFE84A                     # ... to the word after its top (basic/INTERNALS.md)
@@ -177,6 +186,28 @@ class Passage(Script):
         self.sock.close()
 
 
+class Outgoing(Passage):
+    """A connection that the board opens, passed on to the address target. The
+    board gets a RST when no one listens there."""
+
+    def __init__(self, target: Tuple[str, int]) -> None:
+        self.target = target
+
+    def on_syn(self, c: Conn, s: Segment) -> bool:
+        if hasattr(self, "sock"):       # the SYN again
+            return not self.over
+        try:
+            sock = socket.create_connection(self.target, timeout=5)
+        except OSError:
+            self.over, self.sock = True, socket.socket()
+            self.sock.close()
+            c.state = "CLOSED"
+            c.peer.refuse(s)
+            return False
+        super().__init__(sock)
+        return True
+
+
 class Addressed(Conn):
     """A connection that the peer opens from another address than PEER_IP."""
 
@@ -240,6 +271,7 @@ class Bbs:
 
     host = "127.0.0.1"                  # where a caller connects
     caller = "10.0.0.2"                 # and what the board sees
+    source = SOURCE                     # the program, whose places the keys name
 
     def __init__(self, card: str, port: int = 0, keys: str = KEYS, window: bool = False) -> None:
         self.server = socket.create_server(("127.0.0.1", port))
@@ -250,7 +282,7 @@ class Bbs:
             self.peer.emu_port = s.getsockname()[1]
         self.console = ""               # what the board printed
         self.input = tempfile.NamedTemporaryFile("w", suffix=".keys")
-        self.input.write(numbered(keys))
+        self.input.write(numbered(keys, self.source))
         self.input.flush()
         self.echo = False               # whether the console goes to stdout too
         self.start([*(["--sd0", card] if card else []),
@@ -360,14 +392,41 @@ class LinkedBbs(Bbs):
             return holes(self.link)
 
 
+class Client(Bbs):
+    """niceemu with the client, whose calls to port 2323 of 10.0.0.2 go to target."""
+
+    source = CLIENT
+
+    def __init__(self, card: str, target: Tuple[str, int], keys: str = CLIENT_KEYS, window: bool = False) -> None:
+        self.target = target
+        super().__init__(card, keys=keys, window=window)
+
+    def start(self, args: List[str], window: bool) -> None:
+        self.peer.listen(BBS_PORT, lambda: Outgoing(self.target))
+        super().start(args, window)
+
+
+class LinkedClient(Client, LinkedBbs):
+    """The same on the debug link, for its keys and its screen."""
+
+
 def main(argv: Optional[List[str]] = None) -> None:
     p = argparse.ArgumentParser(description="Run the BBS in niceemu, on a TCP port of the PC.")
     p.add_argument("--port", type=int, default=BBS_PORT, help="the PC's port (default 2323)")
     p.add_argument("card", help="the card's image, with NICE/BBS/SERVER.BAS")
     p.add_argument("--window", action="store_true", help="show the sysop's screen in niceemu's window")
+    p.add_argument("--call", metavar="[HOST:]PORT", help="run the client in niceemu's window, and pass its calls on")
     args = p.parse_args(argv)
-    if args.window and not os.path.exists(WINDOWED):
+    if (args.window or args.call) and not os.path.exists(WINDOWED):
         sys.exit(f"no {WINDOWED}: 'make emu' builds it")
+    if args.call:
+        host, _, port = args.call.rpartition(":")
+        with Client(args.card, (host or "127.0.0.1", int(port)), window=True) as client:
+            try:
+                client.emu.wait()
+            except KeyboardInterrupt:
+                print()
+        return
     try:
         bbs = Bbs(args.card, args.port, LOAD_SCREEN + "RUN\r" if args.window else KEYS, args.window)
     except OSError as e:
