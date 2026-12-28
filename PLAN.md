@@ -1112,8 +1112,24 @@ Steps, each with its tests:
 
    `TestHostile.test_junk` failed at times, and found a fault of the server: the output that a
    caller had not got when the connection was lost kept its room until a later caller used it.
-7. [ ] Damaged and hostile records, a server that stops in the middle of an answer, and one of
+7. [x] Damaged and hostile records, a server that stops in the middle of an answer, and one of
        V0.6
+
+   A test answers random keys with random records, most of them damaged, for 25 s. 20 runs with
+   other seeds found no error of the client, which had about 36000 words left. What else
+   changed:
+
+   - A remark of more than 175 characters was a `String too long`.
+   - A server that names another forum in each answer had the client ask for the list for ever,
+     and ESC waited behind it. The client asks 5 times at most before the next key.
+   - A server that goes on after `Q` does not hold the user: the call ends then.
+   - A login with no name wrote the phone book at each answer.
+   - Keys typed before the user can see that the call is over are dropped, as a second ESC left
+     the client.
+
+   The client tells that the server of V0.6 is too old, tried with that program itself
+   (2026-12-28). With a network that is gone in the middle of a post, `TCP SEND` gives up after
+   10 seconds, and the message is kept.
 8. [ ] A run with the R6 as the server and the Nexys4DDR as the client, and the other way round
        with the server in niceemu and the client on the R6: the times of a page, the memory
        left, and the README, for the callers too

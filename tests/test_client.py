@@ -8,9 +8,11 @@ niceemu of its own, or a socket of the test for what the BBS does not send.
 """
 
 import os
+import random
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -259,8 +261,8 @@ class TestClient(Calls):
         self.answer(s, "L", "@P|2|1|5|2|The wall")
         self.answer(s, "W", f"@W|{DATE}|0:00|0:00|half", "@W|half a rec")
         self.shows(client, wait)
-        client.type("\x1b")
-        self.shows(client, r"^ The call is ended\.$")
+        client.type("\x1b\x1bn")           # what comes before the end is seen is dropped
+        self.shows(client, r"^ The call is ended\.\n(.*\n)* RETURN Call")
         self.assertEqual(s.recv(100), b"")
 
     def test_pages(self) -> None:
@@ -568,6 +570,159 @@ class TestEditor(Calls):
                 self.answer(s, ".", "Message 10 is posted.", "@P|2|1|10|0|w")
                 self.answer(s, "L", f"@M|10|{DATE}|X|0|Re: nine", "@O|0", "@P|2|1|10|0|w")
                 self.shows(client, r"^>    10 (.*\n)* Message 10 is posted\.$")
+
+
+class TestHostileBbs(Calls):
+    """A BBS that is damaged, or means harm, or is gone."""
+
+    def record(self, rnd: random.Random) -> bytes:
+        """A line, a record in most cases, some of whose fields are wrong."""
+        def number() -> str:
+            return rnd.choice(["0", "1", "2", "9", "17", "100", "999999", "-1", "1E9",
+                               "", "x", "99999999999", "01", "1.5"])
+
+        def text() -> str:
+            return rnd.choice(["", "ANNA", "a|b", "@P|2|1|1|1|w", "\xe6" * 78, "x" * rnd.randrange(300),
+                               "\0\x1b[2J\r\x07", DATE, "|" * 9])
+
+        kind = rnd.choice("MMMFFWRTTOPX")
+        fields = {"M": [number, text, text, number, text], "F": [number, number, number, text], "O": [number],
+                  "R": [number, text, text, number, text, text], "T": [text], "W": [text] * 4, "X": [text],
+                  "P": [lambda: str(rnd.randrange(10)), number, number, number, text]}[kind]
+        line = "|".join(["@" + kind, *(f() for f in fields)])
+        if rnd.random() < 0.1:
+            line = rnd.choice([line[:rnd.randrange(len(line) + 1)], text(), "@HELLO|1|", "Your name: ", line * 4])
+        data = line.encode()
+        if rnd.random() < 0.05:
+            data += bytes(rnd.randrange(256) for _ in range(20))
+        return data + rnd.choice([b"\r\n"] * 9 + [b"\n"])
+
+    def redial(self, client: LinkedClient) -> socket.socket:
+        """The next call. The phone book may have had a random key already."""
+        keys = {"RETURN Call": "\r", "N Stay": "n", "N Keep": "n", "UP Back": "\x1b", "ESC End": ""}
+        for _ in range(10):
+            text = self.shows(client, "^ .*(" + "|".join(keys) + ").*$")
+            client.type(next(key for shown, key in keys.items() if shown in text.split("\n")[-1]))
+            self.server.settimeout(1)
+            try:
+                s, _ = self.server.accept()
+                return s
+            except TimeoutError:
+                pass
+        self.fail("no call:\n" + text)
+
+    def test_junk(self) -> None:
+        """Answers of random records to random keys. No error of the program comes,
+        its memory stays, and the next call is as any other."""
+        rnd = random.Random(int(os.environ.get("SEED", "1")))
+        self.put_book("w|10.0.0.2|2323|X\n")
+        client, s = self.called(CLIENT_KEYS.replace("RUN\r", '@OVER PRINT "FREE"; FRE(0)\rRUN\r'))
+        s.settimeout(0.05)
+        calls = 1
+        s.sendall(b"Your name: @HELLO|1|\r\n")
+        s.sendall(b"\r\n@HELLO|1|V0.7|78|20|20\r\n@P|1|0|0|0|\r\n")
+        end = time.monotonic() + 25
+        while time.monotonic() < end:
+            gone = False
+            try:
+                s.sendall(b"".join(self.record(rnd) for _ in range(rnd.randrange(12)))
+                          + b"@P|%d|1|5|1|w\r\n" % rnd.choice([1, 2, 2, 2, 2, 2, 2, 3, 4, 5, 6, 7, 8]))
+                client.type(rnd.choice(["\r", "\r", "\r", "n", "l", "f", "w", "m", "a", "p", "c", "y", "abc",
+                                        "\x1b", "\x7f",
+                                        "\x1b[A", "\x1b[B", "\x1b[5~", "\x1b[6~", "\x1bOP"]))
+                while s.recv(65536):
+                    pass
+                gone = True
+            except TimeoutError:
+                pass
+            except OSError:
+                gone = True
+            if gone:                        # ESC, so the client is in its phone book
+                s.close()
+                s = self.redial(client)
+                s.settimeout(0.05)
+                s.sendall(b"Your name: ")
+                s.sendall(b"\r\n@HELLO|1|V0.7|78|20|20\r\n@P|1|0|0|0|\r\n")
+                calls += 1
+        s.close()
+        self.shows(client, "^ .*(RETURN Call|N Stay|N Keep|UP Back)", 30)
+        s = self.redial(client)
+        s.settimeout(10)
+        s.sendall(b"Your name: ")
+        self.answer(s, "@CLIENT 1", "@HELLO|1|V0.7|78|20|20", "@P|1|0|0|0|")
+        self.answer(s, "X", "@P|2|1|1|1|w")
+        self.answer(s, "L", f"@M|1|{DATE}|BO|1|hello", "@O|0", "@P|2|1|1|1|w")
+        self.shows(client, "^> \\*   1 .*hello\n\n(.*\n)* RETURN Read")
+        s.close()
+        self.shows(client, "^ RETURN Call")
+        client.type("\x1b")
+        time.sleep(0.5)
+        client.type("y")                    # it may ask, for a message that is not posted
+        self.assertTrue(client.wait("^FREE", 10), client.console[-500:])
+        free = int(re.findall(r"^FREE ?(\d+)", client.console, re.M)[0])
+        print(calls, "calls,", free, "words free")
+        self.assertGreater(free, 33000)
+
+    def test_endless(self) -> None:
+        """A BBS that sends the client to another forum each time, and one that goes
+        on after Q."""
+        client, s = self.said_hello()
+        client.type("x\r")
+        self.answer(s, "X", "@P|2|1|1|0|w")
+        for k in range(5):
+            self.answer(s, "L", f"@P|2|{2 - k % 2}|1|0|w")
+        s.settimeout(0.5)
+        self.assertRaises(TimeoutError, s.recv, 1)
+        s.settimeout(10)
+        client.type("f")
+        self.answer(s, "F", "@F|1|1|1|w", "@P|2|1|1|0|w")
+        self.shows(client, "^ RETURN Open")
+        client.type("\x1b")
+        self.answer(s, "Q", "@P|2|1|1|0|w")
+        self.shows(client, r"^ The call is ended\.$")
+        self.assertEqual(s.recv(10), b"")
+
+    def test_stops(self) -> None:
+        """A connection that is reset in the middle of a record."""
+        client, s = self.at_menu(f"@M|9|{DATE}|BO|0|nine", "@O|0")
+        client.type("\r")
+        self.assertEqual(self.line(s), b"R 9\r\n")
+        s.sendall(f"@R|9|{DATE}|BO|0||nine\r\n@T| one\r\n@T| tw".encode())
+        self.shows(client, "^ one$")
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        s.close()
+        self.shows(client, r"^ The (connection was reset|BBS ended the call)\.(.*\n)* RETURN Call")
+
+    def test_vanishes(self) -> None:
+        """The other end is gone while the client sends a message, which is kept."""
+        client, s = self.at_menu()
+        client.type("pa\r")
+        for k in range(1, 13):              # the client's queue has 200 keys
+            client.type("x" * 70)
+            self.shows(client, f"^{k:2} x{{70}}$")
+            client.type("\r")
+        client.type("\x1bOP")
+        self.answer(s, "P", "@P|3|1|0|0|w")
+        self.assertEqual(self.line(s), b"a\r\n")
+        s.sendall(b"@P|4|1|0|0|w\r\n")
+        client.peer.from_emu = lambda f: None       # the network is gone
+        time.sleep(13)                      # TCP SEND waits 10 s, and a look pauses the client
+        self.shows(client, r"^ The connection is lost\.\n Your message is kept(.*\n)+ RETURN Call", 45)
+
+    def test_versions(self) -> None:
+        """A BBS whose records are of another version."""
+        client, s = self.called()
+        s.sendall(b"Your name: ")
+        self.answer(s, "@CLIENT 1", "@HELLO|2|V9.0|78|20|20")
+        self.shows(client, r"^ This BBS needs another version of the client\.$")
+        self.assertEqual(s.recv(100), b"")
+
+    def test_silent(self) -> None:
+        """ESC while the client waits for one that says nothing."""
+        client, s = self.called()
+        client.type("\x1b")
+        self.shows(client, r"^ The call is ended\.$")
+        self.assertEqual(s.recv(100), b"")
 
 
 class TestBook(Calls):

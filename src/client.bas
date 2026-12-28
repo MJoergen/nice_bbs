@@ -30,7 +30,7 @@
 10350 IN$ = "": CP = 0: ST = 0: NP = 0: OP = 0: FRESH = 0: NM = 0: SM = 0: BT = 0
 10360 LA$ = "": MX = LMAX: HIDE = 0: US$ = "": CF = 0: FT$ = "": CE = 0: BAR = 1: BN$ = ""
 10365 VW = 0: WANT = 0: BR = 0: LC = 0: OL = 0: TD = 0: CUR = 0: LAST = 0: LF = 0
-10367 DRAFT = 0: EDIT = 0: SS = 0: SR = 0: LATE$ = "": EX = 0: EY = 0: DM = 0: DW = 0: DB$ = "": DA$ = "": CS$ = "": CA$ = ""
+10367 DRAFT = 0: EDIT = 0: SS = 0: SR = 0: AGAIN = 0: QUIT = 0: LATE$ = "": EX = 0: EY = 0: DM = 0: DW = 0: DB$ = "": DA$ = "": CS$ = "": CA$ = ""
 10370 TN% = 0: UL% = 0: XQ% = 0: XC% = 0: XK% = 0: XI% = 0
 10380 IF PEEK(0xFFFFFFB0) = 0 THEN DHCP
 10390 IF PEEK(0xFFFFFFB0) = 0 THEN PRINT "The client needs an IP address": END
@@ -60,7 +60,7 @@
 11000 REM ### The keys. MODE is 0 in the phone book, 1 in the form of an entry, 2 at
 11010 REM the question of D, and 3 at that of ESC with a message that is not posted.
 11020 DEF PROCKEY(K)
-11030  IF K = 3 THEN K = 27
+11030  AGAIN = 0: IF K = 3 THEN K = 27
 11040  IF LIVE THEN PROCCALLKEY(K): ENDPROC
 11050  IF MODE = 0 THEN PROCBOOKKEY(K): ENDPROC
 11055  IF MODE = 3 THEN PROCLEAVEKEY(K): ENDPROC
@@ -150,7 +150,7 @@
 
 12100 REM ## Row R has A$ alone, in the colors F and B
 12110 DEF PROCROW(R, A$, F, B)
-12120  CHAR 0, R, LEFT$(A$ + STRING$(80, " "), 80), F, B
+12120  CHAR 0, R, LEFT$(LEFT$(A$, 80) + STRING$(80, " "), 80), F, B
 12130 ENDPROC
 
 12200 REM ## The BBS, and the user and the forum after the login
@@ -361,9 +361,12 @@
 
 14500 REM ### The menu. VW: what the page is, 1 the forums, 2 a list of messages, 3 a
 14510 REM message, and 4 the callers. WANT: what the BBS was asked for, or 0 for no
-14520 REM page, after which the latest messages come by themselves.
+14520 REM page, after which the latest messages come by themselves. AGAIN counts those
+14525 REM since the last key, as a damaged BBS may give no page, or another forum,
+14527 REM each time. QUIT: Q was sent.
 14530 DEF PROCMENU(G)
-14540  IF WANT = 0 OR WANT = 2 AND G <> CF THEN PROCLATEST: ENDPROC
+14540  IF QUIT THEN PROCOVER("The call is ended."): ENDPROC
+14545  IF AGAIN < 5 AND (WANT = 0 OR WANT = 2 AND G <> CF) THEN AGAIN += 1: PROCLATEST: ENDPROC
 14550  IF WANT = 2 THEN PROCTOP(""): LF = CF
 14560  IF FRESH = 0 THEN VW = WANT: PROCPLACE
 14570  IF NM = 0 THEN PROCREMARK(FNCOUNTS$ + LEFT$(". More below.", 13 * ABS(VW = 2 AND OL > 0)))
@@ -436,7 +439,7 @@
 15170 REM from there out of the BBS
 15180 DEF PROCBACK
 15190  NM = 0
-15200  IF VW < 2 THEN PROCASK("Q"): ENDPROC
+15200  IF VW < 2 THEN QUIT = 1: PROCASK("Q"): ENDPROC
 15210  IF VW = 2 THEN PROCWANT(1, "F"): ENDPROC
 15220  PROCBACKTOLIST
 15230 ENDPROC
@@ -762,7 +765,7 @@
 
 18580 REM ## The first login with an entry that has no user name gives it one
 18590 DEF PROCKEEPNAME
-18600  IF CE = 0 THEN ENDPROC
+18600  IF CE = 0 OR US$ = "" THEN ENDPROC
 18610  IF PU$(CE) <> "" THEN ENDPROC
 18620  PU$(CE) = US$: IF RO$ = "" THEN PROCWRITEBOOK
 18630 ENDPROC
@@ -880,15 +883,21 @@
 20070  FRESH = 1: PROCTOP(""): VW = 0: WANT = 0: BR = 0
 20080  NM = 0: PROCREMARK("Calling " + HOST$ + "..."): PROCTIDY: NM = 0
 20090  PROCKEYS("ESC End the call")
-20100  LIVE = 1: BUSY = 1: BT = 0: FRESH = 1: FAIL = 0
+20100  LIVE = 1: QUIT = 0: BUSY = 1: BT = 0: FRESH = 1: FAIL = 0
 20110  TCP OPEN#1, HOST$, PORT, RSIZE, 512
 20120  IF FAIL THEN PROCOVER(E$)
 20130 ENDPROC
 
-20200 REM ## The end of a call, for the reason A$, below the BBS's last remarks
+20200 REM ## The end of a call, for the reason A$, below the BBS's last remarks.
+20205 REM Keys typed before it was seen are dropped, or a second ESC would leave.
 20210 DEF PROCOVER(A$)
+20215  LOCAL K$
 20220  PROCHANGUP
 20230  LIVE = 0: BUSY = 0: KQ$ = ""
+20235  LATE$ = ""
+20237  DO
+20238   GET K$
+20239  LOOP UNTIL K$ = ""
 20240  PROCREMARK(A$): PROCKEPT: PROCBOOK
 20250 ENDPROC
 
@@ -911,6 +920,8 @@
 20470  IF S = 1 OR S = 2 THEN ENDPROC
 20480  A$ = "The BBS ended the call."
 20490  IF S = -53 THEN A$ = "No BBS answers at " + HOST$ + ", port " + STR$(PORT) + "."
+20495  REM TCP SEND resets one that takes nothing for 10 s, which leaves state 0
+20497  IF S = 0 THEN A$ = "The connection is lost."
 20500  IF S = -54 THEN A$ = "The connection was reset."
 20510  IF S = -55 THEN A$ = "No answer from " + HOST$ + "."
 20520  PROCOVER(A$)
