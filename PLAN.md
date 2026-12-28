@@ -1069,8 +1069,8 @@ Steps, each with its tests:
 
    The screen has the title in row 0, what the page has in row 2, 22 rows of the page from row
    4, 3 rows of remarks from row 27, the line that is typed in row 30, and the keys in row 31.
-   Three rows of remarks, where the draft has one, as a login has several. Until steps 4 to 6
-   the server's commands are typed in row 30, a call that ends offers to call again, and a line
+   Three rows of remarks, where the draft has one, as a login has several. Until steps 5 and
+   6 the server's commands are typed in row 30, and a line
    of a message with only `.` or `/A` cannot be posted, as it ends or drops it.
 
    A compiled function, `FNTEXT`, takes telnet's options, control characters, and UTF-8 out of
@@ -1078,7 +1078,18 @@ Steps, each with its tests:
    Danish letters and 0.09 s with ASCII, and 47700 words are left after a call with the
    Nexys4DDR's `HIMEM`. The question of a registration is no line of its own in the client mode,
    so the client asks it by the state.
-4. [ ] The phone book, log in, register, and the change of a password
+4. [x] The phone book, log in, register, and the change of a password
+
+   The book has up to 20 entries, in the order that they were added. `N` and `E` open a form of
+   four fields, and `D` asks first. A user name in an entry is sent at once, so a login needs only
+   the password, and the first login with an entry that has none puts it there. A line of
+   `PHONE.TXT` that is no entry is written back as it was. A file that cannot be read, or with
+   more lines than fit, is never written, and the client says that changes are not kept. BASIC
+   cannot rename a file, so a power cut during a write may lose the book.
+
+   ESC goes back where the BBS has an answer for it: `/A` at a new password, and an empty line at
+   the password. Y or N answers the question of a registration with no RETURN. The setting
+   `HOST$` calls a BBS at the start, and the end of any call is the phone book.
 5. [ ] The forums, the lists with older messages, reading, `N`, `N *`, and who is on
 6. [ ] The editor: posts and answers, and a text that is kept when the call ends
 7. [ ] Damaged and hostile records, a server that stops in the middle of an answer, and one of

@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -18,7 +19,7 @@ import unittest
 from typing import List, Tuple
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
-from bridge import CLIENT_KEYS, NEXYS, LinkedClient  # noqa: E402
+from bridge import CLIENT_KEYS, CLIENT_LOAD, NEXYS, LinkedClient  # noqa: E402
 from format import listed  # noqa: E402
 from places import CLIENT  # noqa: E402
 import test_bbs  # noqa: E402
@@ -30,12 +31,28 @@ START = 90                              # the seconds for a LOAD, which takes 3 
 class Calls(unittest.TestCase):
     """Starts the client, and answers its call."""
 
-    def client(self, port: int, keys: str = CLIENT_KEYS) -> LinkedClient:
+    BOOK = "::NICE/BBS/PHONE.TXT"
+
+    def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        client = LinkedClient(shutil.copy(CARD, tmp.name), ("127.0.0.1", port), NEXYS + keys)
+        self.tmp = tmp.name
+        self.card = shutil.copy(CARD, tmp.name)
+
+    def client(self, port: int, keys: str = CLIENT_KEYS, card: bool = True) -> LinkedClient:
+        client = LinkedClient(self.card if card else "", ("127.0.0.1", port), NEXYS + keys)
         self.addCleanup(client.close)
         return client
+
+    def put_book(self, text: str) -> None:
+        path = os.path.join(self.tmp, "book")
+        with open(path, "wb") as f:
+            f.write(text.encode("latin-1"))
+        subprocess.run(["mcopy", "-o", "-i", self.card, path, self.BOOK], check=True)
+
+    def book(self) -> str:
+        """The phone book's file, or "" with none."""
+        return subprocess.run(["mtype", "-i", self.card, self.BOOK], capture_output=True).stdout.decode("latin-1")
 
     def called(self, keys: str = CLIENT_KEYS) -> Tuple[LinkedClient, socket.socket]:
         """The client, and the socket that it called."""
@@ -104,7 +121,7 @@ class TestClient(Calls):
             self.shows(client, "^Your name:", START)
             client.type("s\xf8ren\r")
             self.shows(client, r"^ There is no user S\xd8REN\..*\n(.*\n)*Register \(Y/N\):")
-            client.type("y\r")
+            client.type("y")
             self.shows(client, "^New password:")
             client.type(test_bbs.PASSWORD)
             text = self.shows(client, r"^New password: \*{%d}$" % len(test_bbs.PASSWORD))
@@ -133,12 +150,8 @@ class TestClient(Calls):
             client.type("w\r")
             self.shows(client, r"^ S\xd8REN {13}\d\d:\d\d:\d\d {10}0:0\d {14}menu$")
             client.type("q\r")
-            text = self.shows(client, r"^ RETURN Call again   ESC Leave$")
+            text = self.shows(client, r"^ RETURN Call   N New ")
             self.assertRegex(text, r"(?m)^ Goodbye, S\xd8REN\.\n The BBS ended the call\.$")
-            client.type("\r")               # the same channel again
-            self.shows(client, "^Your name:", 20)
-            client.type("\x1b")
-            self.shows(client, r"^ The call is ended\.$")
             client.type("\x1b")
             self.shows(client, "^READY")
             free = re.findall(r"^FREE ?(\d+)", client.console, re.M)
@@ -153,7 +166,7 @@ class TestClient(Calls):
         client, s = self.said_hello()
         s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         client.type("x\r")
-        self.assertEqual(self.line(s), b"x\r\n")
+        self.assertEqual(self.line(s), b"X\r\n")
         for part in (b"\xff\xfd\0\xff", b"\xfb\x01one \xc3",
                      b"\xb8\xc3\x85\r\n@", b"T| t\x1b[2Jw\x07o\xc2\x9b \xc2\xa7\r",
                      b"\n@T| " + b"\xc3\xa6" * 78 + b"\r\n", b"x" * 300, b"\r\n@P|2|1|3", b"|100|a|b\r\n"):
@@ -173,13 +186,14 @@ class TestClient(Calls):
         for key in ("bl\xe5q\x7fc", "\x1b[D", "\x1b[D", "\x08x", "\x1b[H", "a", *["\x1b[C"] * 9, "z",
                     "\x1b[5~", "\x1bOP", "\x1b[15~", "\r"):
             client.type(key)
-        self.assertEqual(self.line(s), "abx\xe5cz\r\n".encode())
-        s.sendall(b"@P|1|0|0|0|\r\n")
+        self.assertEqual(self.line(s), "ABX\xc5CZ\r\n".encode())
+        s.sendall(b"@P|2|1|0|0|w\r\n")
+        self.shows(client, "^Command:")
         line = "".join(chr(97 + k % 26) for k in range(90))
         client.type(line)
-        self.shows(client, f"^Your name: {line[78 - 67:78]}$")
+        self.shows(client, f"^Command: {line[78 - 69:78]}$")
         client.type("\x1b[H")
-        self.shows(client, f"^Your name: {line[:68]}$")
+        self.shows(client, f"^Command: {line[:70]}$")
         client.type("\r")
         self.assertEqual(self.line(s), line[:78].encode() + b"\r\n")
 
@@ -199,7 +213,7 @@ class TestClient(Calls):
         """Keys during an answer, which are used after it, and ESC, which is not kept."""
         client, s = self.said_hello()
         client.type("anna\rsecret\rl\r")
-        self.assertEqual(self.line(s), b"anna\r\n")
+        self.assertEqual(self.line(s), b"ANNA\r\n")
         self.shows(client, r"^ Please wait\.\.\.   ESC End the call$")
         s.settimeout(0.5)
         self.assertRaises(TimeoutError, s.recv, 1)
@@ -261,7 +275,7 @@ class TestClient(Calls):
         c, end = client.peer.conns[-1], time.monotonic() + 30
         while c.snd_una - c.iss <= len(text) and time.monotonic() < end:
             time.sleep(0.02)
-        self.shows(client, r"^ line\n The board is full\n The BBS ended the call\.\n\n RETURN Call again")
+        self.shows(client, r"^ line\n The board is full\n The BBS ended the call\.\n\n RETURN Call ")
 
     def test_old_bbs(self) -> None:
         """A BBS of V0.6, which takes @CLIENT 1 for a name."""
@@ -295,6 +309,162 @@ class TestClient(Calls):
         self.shows(client, r"^ No BBS answers at 10\.0\.0\.2, port 2323\.$", START)
         client.type("\x1b")
         self.shows(client, "^READY")
+
+
+class TestBook(Calls):
+    """The phone book, and the login."""
+
+    def test_form(self) -> None:
+        """A new entry, with each field wrong first, a change, and D; what the file
+        has; and the book of the next run."""
+        client = self.client(1, CLIENT_LOAD + "RUN\r")
+        self.shows(client, r"^  The phone book is empty\. N adds a BBS\.$", START)
+        client.type("n")
+        self.shows(client, "^Name: *$")
+        client.type("\r")
+        self.shows(client, r"^ It cannot be empty\.$")
+        client.type("S\xf8rens | bo")
+        client.type("\r")
+        self.shows(client, r"^ It cannot have a \|\.$")
+        client.type("\x7f" * 5 + "\r")
+        text = self.shows(client, "^Address: *$")
+        self.assertNotIn("It cannot", text)
+        client.type("a b\r")
+        self.shows(client, "^ It is an IP address or a name, with no blanks")
+        client.type("\x7f" * 3 + "bbs.example.org\r")
+        self.shows(client, "^Port: 2323$")
+        client.type("x\r")
+        self.shows(client, "^ It is a number from 1 to 65535")
+        client.type("\x1b[A")
+        self.shows(client, "^Address: bbs.example.org$")
+        client.type("\r" + "\x7f" * 5 + "23\r")
+        self.shows(client, "^Your user name: *$")
+        client.type("bj\xf8rn\r")
+        row = r"^>.S\xf8rens {20}bbs\.example\.org {14}23     BJ\xd8RN$"
+        self.shows(client, row)
+        self.assertEqual(self.book(), "S\xf8rens|bbs.example.org|23|BJ\xd8RN\n")
+        client.type("n\x1b")
+        self.shows(client, row)
+        client.type("nTwo\r10.0.0.2\r\r\r")
+        self.shows(client, "^> Two .*2323$")
+        client.type("\x1b[A")
+        self.shows(client, row)
+        client.type("e2\r\r\r\r")
+        self.shows(client, "^> S\xf8rens2 ")
+        self.assertEqual(self.book(), "S\xf8rens2|bbs.example.org|23|BJ\xd8RN\nTwo|10.0.0.2|2323|\n")
+        client.type("d")
+        self.shows(client, r"^ Delete S\xf8rens2\?$")
+        client.type("n")
+        self.assertNotIn("Delete S", self.shows(client, "^> S\xf8rens2 (.*\n)+ RETURN Call"))
+        client.type("dy")
+        self.shows(client, "^> Two ")
+        self.assertEqual(self.book(), "Two|10.0.0.2|2323|\n")
+        client.type("\x1b")
+        self.shows(client, "^READY")
+        client.close()
+        client = self.client(1, CLIENT_LOAD + "RUN\r")
+        self.shows(client, "^> Two .*\n\n", START)
+
+    def test_file(self) -> None:
+        """Lines that are no entries, which stay in the file, and no LF at its end."""
+        bad = ["no fields", "|1.2.3.4|2323|", "a|b c|2323|", "a|b|0|", "a|b|x|", "a|b|2323",
+               "n" * 25 + "|b|1|", "x" * 300]
+        self.put_book("\n".join(["one|1.2.3.4|1|", *bad, "", "two|b|65535|ANNA"]))
+        client = self.client(1, CLIENT_LOAD + "RUN\r")
+        text = self.shows(client, r"^ Lines of PHONE\.TXT that are no entries: 9$", START)    # one is cut in two
+        self.assertRegex(text, r"\n> one .*\n  two .* 65535  ANNA\n\n")
+        client.type("dy")
+        self.shows(client, "^> two ")
+        self.assertEqual(self.book().split("\n"), ["two|b|65535|ANNA", *bad[:-1], "x" * 255, "x" * 45, ""])
+
+    def test_full(self) -> None:
+        """More lines than the book has room for, so it does not write the file."""
+        text = "".join(f"n{k}|b|{k}|\n" for k in range(1, 51))
+        self.put_book(text)
+        client = self.client(1, CLIENT_LOAD + "RUN\r")
+        self.shows(client, r"^ Changes are not kept: PHONE\.TXT has too many lines\.$", START)
+        client.type("n")
+        self.shows(client, r"^ The phone book is full\.$")
+        client.type("dy")
+        self.shows(client, "^> n2 ")
+        self.shows(client, r"^ Changes are not kept: PHONE\.TXT has too many lines\.$")
+        self.assertEqual(self.book(), text)
+
+    def test_no_card(self) -> None:
+        """The client typed in, as LOAD has no card: entries work until it ends."""
+        with open(CLIENT, encoding="ascii") as f:
+            lines = "".join(line.strip() + "\r" for line in f if line.strip())
+        client = self.client(1, 'IP "10.0.0.9"\r' + lines + "RUN\r", card=False)
+        self.shows(client, "^ Changes are not kept: .*card", START)
+        client.type("nTwo\r10.0.0.2\r\r\r")
+        self.shows(client, "^> Two .*2323$")
+        client.type("\r")
+        self.shows(client, r"^ No BBS answers at 10\.0\.0\.2", 20)
+
+    def test_login(self) -> None:
+        """With the BBS: a registration, whose name goes into the book, a login with
+        that name after a wrong password, and a change of the password."""
+        with tempfile.TemporaryDirectory() as tmp, \
+                test_bbs.Bbs(shutil.copy(CARD, tmp), keys=test_bbs.LOAD + test_bbs.FAST + "RUN\r") as bbs:
+            self.put_book("My board|10.0.0.2|2323|\n")
+            self.assertTrue(bbs.wait("^Port 2323, ", START), bbs.console)
+            client = self.client(bbs.port, CLIENT_LOAD + "RUN\r")
+            self.shows(client, "^> My board", START)
+            client.type("\r")
+            self.shows(client, "^ Log in to My board\n(.*\n)*Your name:")
+            client.type("anna\r")
+            self.shows(client, "^ Register ANNA at My board\n(.*\n)*Register ")
+            client.type("n")
+            self.shows(client, "^Your name:")
+            client.type("anna\r")
+            self.shows(client, r"^ There is no user ANNA\.$")
+            client.type("y")
+            self.shows(client, r"^ Choose a password (.*\n)+New password:")
+            client.type("first one\rfirst two\r")
+            self.shows(client, r"^ The two are not the same\.$")
+            client.type("first one\rfirst one\r")
+            text = self.shows(client, "^Command:")
+            self.assertRegex(text, r"^ NICE BBS     My board +ANNA in 1 The wall\n\n\n")
+            self.assertEqual(self.book(), "My board|10.0.0.2|2323|ANNA\n")
+            client.type("c\r")
+            self.shows(client, "^ Change the password of ANNA\n(.*\n)*Password:")
+            client.type("\x1b")
+            self.shows(client, r"^ The password stays as it was\.$")
+            client.type("c\rfirst one\r")
+            self.shows(client, "^New password:")
+            client.type("\x1b")
+            self.shows(client, r"^ The password stays as it was\.$")
+            client.type("c\rfirst one\rsecond one\rsecond one\r")
+            self.shows(client, r"^ The password is changed\.$")
+            client.type("\x1b")
+            self.shows(client, r"^> My board .*ANNA\n(.*\n)* The call is ended\.$")
+            client.type("\r")               # the same channel again
+            self.shows(client, "^ Log in to My board as ANNA\n(.*\n)*Password:")
+            client.type("first one\r")
+            self.shows(client, r"^ That is not the password\.(.*\n)+Password:")
+            client.type("\x1b")             # back to the name, which is not sent again
+            self.shows(client, "^Your name:")
+            client.type("anna\rsecond one\r")
+            self.shows(client, r"^ Welcome, ANNA\.(.*\n)*Command:")
+            self.assertNotRegex(bbs.console, r" in \d+$")
+
+    def test_escape(self) -> None:
+        """What ESC sends in each state."""
+        client, s = self.said_hello()
+        client.type("x\r")
+        self.line(s)
+        for state, forum, sent in ((3, 1, b"/A"), (4, 1, b"/A"), (5, 0, b"N"), (6, 0, b""),
+                                   (7, 0, b"/A"), (8, 1, b"/A")):
+            s.sendall(b"@P|%d|%d|0|0|w\r\n" % (state, forum))
+            client.type("\x1b" if state == 5 else "abc")
+            if state != 5:
+                self.shows(client, r"^[\w ]+: (abc|\*\*\*)$")
+                client.type("\x1b")
+            self.assertEqual(self.line(s), sent + b"\r\n")
+        s.sendall(b"@P|2|1|0|0|w\r\n")
+        self.shows(client, "^Command:")
+        client.type("\x1b")
+        self.shows(client, r"^ The call is ended\.$")
 
 
 def main(argv: List[str]) -> None:
