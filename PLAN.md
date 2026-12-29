@@ -1131,9 +1131,18 @@ Steps, each with its tests:
    The client tells that the server of V0.6 is too old, tried with that program itself
    (2026-12-28). With a network that is gone in the middle of a post, `TCP SEND` gives up after
    10 seconds, and the message is kept.
-8. [ ] A run with the R6 as the server and the Nexys4DDR as the client, and the other way round
+8. [x] A run with the R6 as the server and the Nexys4DDR as the client, and the other way round
        with the server in niceemu and the client on the R6: the times of a page, the memory
        left, and the README, for the callers too
+
+   Done on 2026-12-29 with V4.0.1. The user tried the keyboards and the screens of both boards,
+   and all worked but this: the Nexys4DDR takes every keyboard for a US one, so it has no `æ`,
+   `ø`, and `å` (NiceMonMEGA65 #267), and white and blue were too bright, so the shades now have
+   little blue. The log's `lost, error 54` is now `lost, reset by the caller`.
+
+   Between the boards a list of 20 messages comes in 0.12 to 0.18 s, the next new message in
+   0.11 s, and other keys answer in 0.06 s or so. The client leaves 36700 words free on the
+   Nexys4DDR, and 95100 on the R6.
 
 Not in it: chat, files to fetch, a board that is server and client at once, a sysop who calls
 with the client, and a cipher: the password goes in the clear, as with `telnet`, and the client

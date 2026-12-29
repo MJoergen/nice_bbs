@@ -5,7 +5,8 @@ A bulletin board system in BASIC for the MEGA65 R6 with
 `telnet`, or with the [client](#the-client) from another MEGA65 or a Nexys4DDR, and read,
 post, and answer messages in up to 8 forums that are kept on the SD card.
 
-This is V0.6: three callers at once, each with an account and a password, forums that the
+This is V0.7: a [client](#the-client) with menus and an editor for the MEGA65 and the
+Nexys4DDR, three callers at once, each with an account and a password, forums that the
 sysop names on the board, replies, the messages that are new for each user, and limits
 for each address that make it fit for the Internet. `telnet` still sends passwords in the
 clear, and the banner says so: read [On the Internet](#on-the-internet) before you open a
@@ -33,7 +34,8 @@ takes most of the memory.
 The program was `BBS.BAS` in V0.6 and before. Delete that file from the card, so that nobody
 starts the old one by mistake. The messages, the users, and the log stay as they are.
 
-If you used V0.5, read [Move from V0.5](#move-from-v05) first, for V0.4 [Move from
+V0.6 needs no other step: put the new program on the card, and start it. If you used V0.5, read
+[Move from V0.5](#move-from-v05) first, for V0.4 [Move from
 V0.4](#move-from-v04), or for V0.3 [Move from V0.3](#move-from-v03).
 
 The BBS asks the network for an address if the board has none. `IP`, typed
@@ -133,7 +135,7 @@ minutes is logged off.
 `src/client.bas` calls the BBS from another board, a MEGA65 or a Nexys4DDR, with menus, a bar
 that the cursor keys move, and an editor for a whole message. It needs NiceMon V4.0.1 or
 later, and a BBS of V0.7 or later: it says so when a BBS is too old. A board is server or
-client, not both at once. So far the client has run in the emulator only, not on a board.
+client, not both at once.
 
 1. Copy `src/client.bas` to the card as `NICE/BBS/CLIENT.BAS`. `make put ETH=IP` copies
    it with the server.
@@ -187,6 +189,10 @@ After the login you see the latest messages of the forum, with a `*` at the new 
 
 While you wait for an answer, the keys that you type are kept for after it. When the bottom row
 says `Please wait`, ESC ends the call.
+
+The Nexys4DDR takes every keyboard for a US one, so `æ`, `ø`, and `å` cannot be typed there,
+and some symbols are not where the keys show them: `@` is SHIFT-2 (NiceMonMEGA65 #267). That
+counts for a password too. The client shows those letters in what others wrote.
 
 In the editor the cursor keys, HOME, DEL, and RETURN work as you expect, and a word that does
 not fit goes to the next line. A message has 20 lines of 76 characters, and a subject 70. **F1
