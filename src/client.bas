@@ -9,6 +9,11 @@
 10150 BOOK$ = "PHONE.TXT": BMOST = 20
 10160 REM The characters of a line of input, and the bytes that wait to be read
 10170 LMAX = 78: RSIZE = 2048
+10180 REM The shades of the 16 colors, red, green, and blue from 0 to 15, in the
+10182 REM order of FOREGROUND, with little blue, which is easy on the eyes. 6 is the
+10184 REM background of the first row and the last, 3 the bar, and 15 the text.
+10186 DATA 0, 0, 0, 15, 14, 9, 13, 3, 1, 13, 10, 3, 12, 8, 5, 6, 11, 3, 0, 6, 1, 14, 13, 6
+10188 DATA 14, 7, 1, 9, 6, 2, 15, 7, 3, 5, 5, 3, 8, 8, 5, 10, 13, 6, 8, 8, 4, 12, 12, 8
 
 10200 REM ## The start. The keys that are no character have the codes of control
 10210 REM characters that no key types, 128 to 159, so each key is one character.
@@ -21,6 +26,8 @@
 10275 DIM RT$(PMAX), RF(PMAX), RK(PMAX), LM(PMAX), TS(TMAX)
 10277 DIM SJ$(PMAX), WHO$(PMAX), EL$(EMOST)
 10280 DIM PN$(BMOST), PH$(BMOST), PP$(BMOST), PU$(BMOST), BL$(BMOST)
+10285 DIM CR(15), CG(15), CB(15)
+10287 FOR I = 0 TO 15: READ CR(I), CG(I), CB(I): NEXT I
 10290 FOR I = 1 TO 8: READ LB$(I): NEXT I
 10300 DATA "Your name", "Command", "Subject", "Text", "Register (Y/N)", "Password", "New password", "Again"
 10310 FOR I = 1 TO 4: READ FL$(I), FM(I): NEXT I
@@ -36,7 +43,7 @@
 10390 IF PEEK(0xFFFFFFB0) = 0 THEN PRINT "The client needs an IP address": END
 10400 COMPILE FNTEXT
 10410 TRAP 22000
-10420 CURSOR OFF
+
 10430 PROCFRAME
 10440 PROCREADBOOK
 10450 IF HOST$ = "" THEN PROCBOOK ELSE BN$ = HOST$: PROCCALL
@@ -54,7 +61,7 @@
 10560  LOOP
 10565  IF BUSY THEN PROCWAITING ELSE IF KQ$ <> "" THEN K = ASC(KQ$): KQ$ = MID$(KQ$, 2): PROCKEY(K)
 10570 LOOP UNTIL DONE
-10580 CLS: CURSOR ON
+10580 FOREGROUND 1: BACKGROUND 0: CLS: CURSOR ON
 10590 END
 
 11000 REM ### The keys. MODE is 0 in the phone book, 1 in the form of an entry, 2 at
@@ -142,7 +149,8 @@
 12000 REM ### The screen: 0 the title, 2 what the page has, 4 to 25 the page, 27 to
 12010 REM 29 the remarks, 30 the line that is typed, and 31 the keys
 12020 DEF PROCFRAME
-12030  CLS
+12025  PROCINK(15, 0)
+12030  CLS: CURSOR OFF
 12040  PROCROW(3, STRING$(80, "-"), 14, 0)
 12050  PROCROW(26, STRING$(80, "-"), 14, 0)
 12060  PROCTITLE
@@ -150,8 +158,16 @@
 
 12100 REM ## Row R has A$ alone, in the colors F and B
 12110 DEF PROCROW(R, A$, F, B)
-12120  CHAR 0, R, LEFT$(LEFT$(A$, 80) + STRING$(80, " "), 80), F, B
+12120  PROCAT(0, R, LEFT$(LEFT$(A$, 80) + STRING$(80, " "), 80), F, B)
 12130 ENDPROC
+
+12140 REM ## A$ at column C of row R
+12150 DEF PROCAT(C, R, A$, F, B): PROCINK(F, B): CHAR C, R, A$: ENDPROC
+
+12160 REM ## The colors F and B, in the shades of the settings
+12170 DEF PROCINK(F, B)
+12180  FOREGROUND CR(F), CG(F), CB(F): BACKGROUND CR(B), CG(B), CB(B)
+12190 ENDPROC
 
 12200 REM ## The BBS, and the user and the forum after the login
 12210 DEF PROCTITLE
@@ -181,7 +197,7 @@
 12440  B$ = IN$: IF HIDE THEN B$ = STRING$(LEN(IN$), "*")
 12450  B$ += " "
 12460  PROCROW(30, LA$ + MID$(B$, L + 1, W), 7, 0)
-12470  CHAR LEN(LA$) + CP - L, 30, MID$(B$, CP + 1, 1), 0, 7
+12470  PROCAT(LEN(LA$) + CP - L, 30, MID$(B$, CP + 1, 1), 0, 7)
 12480 ENDPROC
 
 12500 REM ## The first record of an answer starts a new page, with A$ above it.
@@ -529,8 +545,8 @@
 16440 REM ## The row of line Y, and the cursor when it is there
 16450 DEF PROCPAPERROW(Y)
 16460  LOCAL C, R
-16470  IF Y = 0 THEN C = 10: R = 4: PROCROW(4, " Subject: " + EL$(0), 7, 0) ELSE C = 3: R = Y + 5: PROCROW(R, STR$(Y, 2) + " " + EL$(Y), 15, 0): CHAR 0, R, STR$(Y, 2), 12, 0
-16480  IF Y = EY THEN CHAR C + EX, R, MID$(EL$(Y) + " ", EX + 1, 1), 0, 7
+16470  IF Y = 0 THEN C = 10: R = 4: PROCROW(4, " Subject: " + EL$(0), 7, 0) ELSE C = 3: R = Y + 5: PROCROW(R, STR$(Y, 2) + " " + EL$(Y), 15, 0): PROCAT(0, R, STR$(Y, 2), 12, 0)
+16480  IF Y = EY THEN PROCAT(C + EX, R, MID$(EL$(Y) + " ", EX + 1, 1), 0, 7)
 16490 ENDPROC
 
 16500 REM ## The cursor goes to column X of line Y, or as near as can be

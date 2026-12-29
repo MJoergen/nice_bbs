@@ -18,6 +18,9 @@
 10230 NL$ = CHR$(13) + CHR$(10)
 10240 REM The sysop's screen: 1 shows it, and 0 prints the log instead
 10250 SCRN = 1
+10252 REM Its color, red, green, and blue from 0 to 15, with little blue, which is
+10254 REM easy on the eyes
+10256 INKR = 12: INKG = 12: INKB = 8
 10260 REM The messages that the screen has rows for
 10270 MROWS = 6
 10280 REM The wall's file, the highest number of a message in a forum, and the
@@ -117,7 +120,7 @@
 11530 RS = 1: RM = 1: RL = 1: RB = 1
 
 11600 REM ## The start
-11610 IF SCRN THEN CLS
+11610 IF SCRN THEN FOREGROUND INKR, INKG, INKB: CLS
 11620 PRINT "NICE BBS "; VER$
 11630 IF PEEK(0xFFFFFFB0) = 0 THEN DHCP
 11640 IF PEEK(0xFFFFFFB0) = 0 THEN PRINT "The BBS needs an IP address": END
@@ -143,7 +146,7 @@
 11830 TCP CLOSE
 11840 PROCLOG(0, "stopped the server")
 11850 PROCSAVELOG(0)
-11860 IF SCRN THEN CLS: CURSOR ON
+11860 IF SCRN THEN FOREGROUND 1: CLS: CURSOR ON
 11870 PRINT "The server is stopped"
 11880 END
 
@@ -645,9 +648,15 @@
 19340   PROCUNSENT(N): GOT = 0
 19350   IF ST(N) > 0 AND ST(N) < 9 THEN PROCINPUT(N)
 19360  LOOP WHILE GOT
-19370  IF ST(N) > 0 THEN PROCLOG(N, "lost, error " + STR$(-S))
+19370  IF ST(N) > 0 THEN PROCLOG(N, "lost, " + FNWHY$(S))
 19380  PROCCLOSE(N)
 19390 ENDPROC
+
+19392 REM ## Why the connection is lost, for the log
+19394 DEF FNWHY$(S)
+19395  IF S = -54 THEN = "reset by the caller"
+19396  IF S = -55 THEN = "no answer from the caller"
+19397 = "error " + STR$(-S)
 
 19400 REM ## Before a channel with room listens, NF stops, as either may get a caller
 19410 DEF PROCLISTEN(N)

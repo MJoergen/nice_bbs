@@ -21,10 +21,10 @@ import sys
 import tempfile
 import time
 import unittest
-from typing import List, cast
+from typing import List, Set, cast
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
-from bridge import KEYS, LOAD, LOAD_SCREEN, Bbs, LinkedBbs  # noqa: E402
+from bridge import KEYS, LOAD, LOAD_SCREEN, PAUSE, SCREEN, Bbs, LinkedBbs  # noqa: E402
 from format import listed  # noqa: E402
 from places import layers, readme  # noqa: E402
 from lib.tcppeer import Conn, Script, Segment  # noqa: E402
@@ -416,7 +416,7 @@ class TestBbs(Server):
         s = self.call(bbs)
         s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
         s.close()
-        self.assertTrue(bbs.wait("lost, error 54$"), bbs.console)
+        self.assertTrue(bbs.wait("lost, reset by the caller$"), bbs.console)
         self.call(bbs)
 
     def test_vanished(self) -> None:
@@ -1242,7 +1242,7 @@ class TestLogin(Server):
         time.sleep(0.5)
         lost.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
         lost.close()
-        self.assertTrue(bbs.wait("lost, error 54$"), bbs.console)
+        self.assertTrue(bbs.wait("lost, reset by the caller$"), bbs.console)
         time.sleep(1)
         self.ask(s, "?")
         self.assertNotIn("registered CARL", bbs.console)
@@ -1438,7 +1438,7 @@ class TestQueue(Server):
         with bbs.peer.lock:
             c.rst()
         self.assertTrue(bbs.wait("posted message 2$"), bbs.console)
-        self.assertTrue(bbs.wait("lost, error 54$"), bbs.console)
+        self.assertTrue(bbs.wait("lost, reset by the caller$"), bbs.console)
         self.assertEqual(self.ask(self.login(bbs), "r 99"), "There is no message 99.\r\n")
 
 
@@ -1471,6 +1471,20 @@ class TestSysop(Server):
                 return rows
             self.assertLess(time.monotonic(), end, f"no {pattern} in\n" + "\n".join(rows))
             time.sleep(0.1)
+
+    def test_color(self) -> None:
+        """The setting's color, and white again after the end."""
+        def colors() -> Set[int]:
+            bbs.link.control(PAUSE)
+            words = bbs.link.read(SCREEN, 32 * 80)
+            bbs.link.control(0)
+            return {w >> 8 for w in words}
+
+        bbs = self.open()
+        self.assertEqual(colors(), {0xCC8})
+        bbs.type("q")
+        self.shows(bbs, "^The server is stopped")
+        self.assertEqual(colors(), {0xFFF})
 
     def event(self, bbs: LinkedBbs, channel: str, who: str, text: str) -> List[str]:
         return self.shows(bbs, self.LINE.format(channel, who, text))
@@ -1941,7 +1955,7 @@ class TestSysop(Server):
             elif name == "carl":
                 s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
                 s.close()
-                self.event(bbs, r"\d", bbs.caller, r"lost, error \d+")
+                self.event(bbs, r"\d", bbs.caller, "lost, reset by the caller")
             elif name == "dan":
                 again = self.call(bbs)
                 self.assertIn("There are 3 messages. ", self.enter(again, "dan"))

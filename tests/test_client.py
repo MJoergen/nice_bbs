@@ -21,7 +21,7 @@ import unittest
 from typing import List, Tuple
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
-from bridge import CLIENT_KEYS, CLIENT_LOAD, NEXYS, LinkedClient  # noqa: E402
+from bridge import CLIENT_KEYS, CLIENT_LOAD, NEXYS, PAUSE, SCREEN, LinkedClient  # noqa: E402
 from format import listed  # noqa: E402
 from places import CLIENT  # noqa: E402
 import test_bbs  # noqa: E402
@@ -146,6 +146,7 @@ class TestClient(Calls):
             self.shows(client, "^Your name:", START)
             client.type("s\xf8ren\r")
             self.shows(client, r"^ There is no user S\xd8REN\..*\n(.*\n)*Register \(Y/N\):")
+            self.colors(client)
             client.type("y")
             self.shows(client, "^New password:")
             client.type(test_bbs.PASSWORD)
@@ -162,9 +163,11 @@ class TestClient(Calls):
             text = self.shows(client, "^ 6 \xe6nd$")
             self.assertRegex(text, r"\n A new message in 1 The wall\n-{80}\n Subject: bl\xe5b\xe6r \| gr\xf8d\n\n"
                              r" 1 one\n 2 @P\|2\n 3 \.\n 4 /A\n 5\n 6 \xe6nd\n 7\n")
+            self.colors(client)
             client.type("\x1bOP")
             self.shows(client, r"^ Message 1 is posted\.$")
             text = self.shows(client, r"^ RETURN Read")
+            self.colors(client)
             self.assertRegex(text, r"(?m)^ {5}NO  DATE {14}AUTHOR {12}SUBJECT\n-{80}\n"
                              r"> {5}1  \d{4}-\d\d-\d\d \d\d:\d\d  S\xd8REN {13}bl\xe5b\xe6r \| gr\xf8d\n\n")
             client.type("\r")
@@ -196,6 +199,19 @@ class TestClient(Calls):
             print(free[0], "words free")
             self.assertGreater(int(free[0]), 35000)
             self.assertNotRegex(bbs.console, r" in \d+$")
+
+    def colors(self, client: LinkedClient) -> None:
+        """Every shade has little blue, and the cursor of BASIC is off."""
+        client.link.control(PAUSE)
+        words, cursor = client.link.read(SCREEN, 32 * 80), client.link.read_word(0xFFFFFF80)
+        client.link.control(0)
+        for word in {w >> 8 for w in words}:
+            for red, green, blue in ((word >> k + 8 & 15, word >> k + 4 & 15, word >> k & 15) for k in (0, 12)):
+                self.assertLessEqual(blue, 9)
+                self.assertLessEqual(blue, max(red, green))
+        self.assertEqual({w >> 20 for w in words[:80]}, {0x061})    # the first row is green
+        self.assertEqual({w >> 20 for w in words[-80:]}, {0x061})
+        self.assertEqual(cursor & 0x40, 0)
 
     def test_text(self) -> None:
         """Records and letters split over two segments, telnet's options, and the

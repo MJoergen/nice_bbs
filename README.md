@@ -199,7 +199,8 @@ drop it, or you leave the client.
 ### Its settings
 
 They are at the top of the program, as those of the BBS below. With an address in `HOST$`, and
-its port in `PORT`, the client calls that BBS at once when it starts.
+its port in `PORT`, the client calls that BBS at once when it starts. The two `DATA` lines are
+the shades of the 16 colors, red, green, and blue from 0 to 15, with little blue.
 
 ## Change the settings
 
@@ -217,6 +218,7 @@ its line after a `LOAD`:
 | 10140 | `WARN$`, a line of the banner that tells that telnet sends passwords in the clear, or `""` for none |
 | 10200 | `NCH`, the callers at once, 1 to 3 |
 | 10250 | `SCRN`, 1 for the sysop's screen, or 0 for a log that scrolls, where `Q` is the only key |
+| 10256 | `INKR`, `INKG`, `INKB`, the color of the screen, red, green, and blue from 0 to 15. The default has little blue, which is easy on the eyes |
 | 10330 | `USER$`, the users' file, `UMAX`, the most users, and `SEEN$`, the file of what they have seen |
 | 10340 | `WALL$`, the wall's file, `NMAX`, the highest number of a message in a forum, `BMAX`, the most lines of a message, `FORUM$`, the forums' list, `FMAX`, the most forums, and `FPRE$`, what the other forums' files start with |
 | 10350 | `LOGF$`, the log file, or `""` for none |

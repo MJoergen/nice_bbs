@@ -988,7 +988,8 @@ The rules of the client:
   needs a DNS server, which `DHCP` gives.
 - **The screen** is drawn with `CHAR` in colors: a title with the board and the forum, the rows
   of a list or a message, a row for remarks, and a row with the keys that work. Only what
-  changed is drawn.
+  changed is drawn. The shades have little blue, on the server too, as the user asked after the
+  first look at the boards (2026-12-29).
 - **The keys** are the same everywhere: up and down move the bar, RETURN opens, ESC goes back,
   and a letter does what the bottom row says. While an answer is on its way, keys are kept
   for after it, but ESC, which closes a call that hangs.
