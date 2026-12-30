@@ -365,9 +365,9 @@ and the empty rows have room for the two more sessions of V0.3:
 | NICE BBS V0.2            192.168.1.64 port 2323            2026-12-13 14:32:10 |
 |                                                                                |
 | SESSIONS                                                on 1 of 1, today 7     |
-| CH STATE      NAME             ADDRESS          SINCE     IDLE   LAST          |
+| CH VIA  STATE   NAME             ADDRESS         SINCE    IDLE   LAST          |
 |--------------------------------------------------------------------------------|
-| 1  menu       SØREN            192.168.1.23     14:29:41  0:12   R 17          |
+| 1  tel  menu    SØREN            192.168.1.23    14:29:41 0:12   R 17          |
 |                                                                                |
 | MESSAGES                                                17, deleted 1          |
 |   NO  DATE             AUTHOR           LINES  SUBJECT                         |
@@ -1285,7 +1285,15 @@ Steps, each with its tests:
    it that many times a minute for each address. With the change of
    [NiceMonMEGA65 #271](https://github.com/MJoergen/NiceMonMEGA65/issues/271), as it was in work on
    2026-12-30, it is 0.11 s, also after `Q`. The tests pass with both ROMs, in niceemu.
-5. [ ] The transport in the log and on the sysop's screen, and the memory with all full
+5. [x] The transport in the log and on the sysop's screen, and the memory with all full
+
+   The screen has the column `VIA`, `tel` or `SSH`, and a caller in the handshake has a row with the
+   state `keys`. The log says `connected with SSH`, and `connected` for telnet, as before. With all
+   full, the four channels too, 27500 words are left with telnet and 18400 with SSH. After 144
+   calls in 50 s that change between the two, the free words stay at 42000 or more. All in niceemu.
+   These calls also showed a fault: with SSH, a caller who closed with text on its way kept its
+   channel until `LOGIN` or `IDLE`, as the text can never go. Now it is `lost, closed by the caller`
+   when nothing went for `TCLOSE`, 5 s.
 6. [ ] The client: SSH, the fifth field, the key, and `SSH.BIN`
 7. [ ] Runs on the R6, with `ssh`, PuTTY, and the client on the Nexys4DDR: the times of a round
        during a handshake, `tools/corners.py` and `tools/soak.py` over SSH, and the README

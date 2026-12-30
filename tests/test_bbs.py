@@ -1517,20 +1517,20 @@ class TestSysop(Server):
         self.assertEqual(rows[5:7], [" 1  free", " 2  free"])
         self.assertEqual(rows[self.LOG], " LOG")
         s = self.call(bbs)
-        self.shows(bbs, rf"^ 1  name {{24}}{re.escape(bbs.caller.ljust(17))}\d\d:\d\d:\d\d  0:0\d$", 5)
+        self.shows(bbs, rf"^ 1  tel  name {{21}}{re.escape(bbs.caller.ljust(16))}\d\d:\d\d:\d\d 0:0\d$", 5)
         self.enter(s, "søren")
         self.event(bbs, "1", bbs.caller, "logged in as SØREN")
         for k in range(1, 9):
             self.post(s, f"{k} blåbærgrød " + "x" * 70, "one", "two")
         self.ask(s, "r 2")
-        rows = self.shows(bbs, r"^ 1  menu       SØREN +\S+ +\S+  \d:\d\d   R 2$", 5)
+        rows = self.shows(bbs, r"^ 1  tel  menu    SØREN +\S+ +\S+ \d:\d\d   R 2$", 5)
         self.assertEqual(rows[2], " SESSIONS".ljust(57) + "on 1 of 1, today 1")
         self.assertEqual(rows[self.MESSAGES], " MESSAGES".ljust(57) + "8, deleted 0")
         for k, row in enumerate(rows[self.MESSAGES + 3:self.LOG - 1]):
             self.assertRegex(row, rf"^    {8 - k}  {TestSession.DATE} SØREN                2  {8 - k} blåbærgrød x{{18}}$")
         self.event(bbs, "1", bbs.caller, "read message 2")
         self.ask(s, "p", "Subject: ")
-        self.shows(bbs, "^ 1  writing ", 5)
+        self.shows(bbs, "^ 1  tel  writing ", 5)
         self.assertNotEqual(bbs.screen()[0], self.shows(bbs, " 0:0[2-9]   P$", 5)[0])
         s.close()
         self.shows(bbs, "^ 1  free$", 5)
@@ -1630,8 +1630,8 @@ class TestSysop(Server):
         self.ask(s, "half", " 1: ")
         self.ask(s, "text", " 2: ")
         # On channel 2 when the first is still closing
-        rows = self.shows(bbs, r"^ \d  writing    ANNA ")
-        bbs.type(f"t{next(row for row in rows if '  writing ' in row)[1]}\r")
+        rows = self.shows(bbs, r"^ \d  tel  writing ANNA ")
+        bbs.type(f"t{next(row for row in rows if ' writing ' in row)[1]}\r")
         self.assertEqual(self.rest(s), told)
         s.close()
         self.assertEqual(self.enter(self.call(bbs), "bo"),
@@ -1643,14 +1643,34 @@ class TestSysop(Server):
         bbs = self.open("@SET NCH = 3: SPORT = 2222\r")
         self.shows(bbs, r" port 2323, SSH 2222 +\d{4}-", 0)
         a = self.login(bbs)
-        self.shows(bbs, "^ 2  menu       ANNA ", 6)
+        self.shows(bbs, "^ 2  tel  menu    ANNA ", 6)
         self.shows(bbs, r"  -  board            the SSH host key is SHA256:$")
         b = self.login(bbs, "bo")
-        self.shows(bbs, "^ 4  menu       BO ", 8)
+        self.shows(bbs, "^ 4  tel  menu    BO ", 8)
         self.asks(bbs, "t4\r", "")
         self.assertEqual(self.rest(b), "\r\nThe sysop has ended your call. Goodbye.\r\n")
         self.event(bbs, "4", bbs.caller, "thrown out by the sysop")
         self.ask(a, "l")
+        self.no_errors(bbs)
+
+    def test_ssh(self) -> None:
+        """The screen and the log tell who comes with SSH, also in the handshake."""
+        from test_ssh import Ssh, public_key
+        bbs = self.open("@SET NCH = 3: SPORT = 2222\r")
+        self.login(bbs)
+        silent = socket.create_connection((bbs.host, bbs.ssh_port))
+        self.addCleanup(silent.close)
+        rows = self.shows(bbs, r"^ \d  SSH  keys {21}" + re.escape(bbs.caller) + "$")
+        self.assertIn("on 1 of 3, today 1", rows[2])
+        silent.close()
+        self.shows(bbs, "^ 2  tel  menu    ANNA .*\n( [134]  free\n?){2}")
+        with tempfile.TemporaryDirectory() as tmp:
+            ssh = Ssh(bbs.ssh_port, public_key(self.card, tmp), tmp, "bo")
+            self.addCleanup(ssh.close)
+            ssh.until("(Y/N)? ")
+            rows = self.shows(bbs, r"^ \d  SSH  name    BO {15}" + re.escape(bbs.caller))
+            self.assertIn("on 2 of 3, today 2", rows[2])
+            self.shows(bbs, r"  \d  \S+ +connected with SSH$")
         self.no_errors(bbs)
 
     def test_three_callers(self) -> None:
@@ -1663,9 +1683,9 @@ class TestSysop(Server):
         c = self.call(bbs)
         self.ask(a, "l")
         self.ask(b, "p", "Subject: ")
-        self.shows(bbs, "^ 1  menu       ANNA .* L$", 5)
-        self.shows(bbs, "^ 2  writing    BO .* P$", 6)
-        self.shows(bbs, f"^ 3  name {{24}}{re.escape(bbs.caller)} ", 7)
+        self.shows(bbs, "^ 1  tel  menu    ANNA .* L$", 5)
+        self.shows(bbs, "^ 2  tel  writing BO .* P$", 6)
+        self.shows(bbs, f"^ 3  tel  name {{21}}{re.escape(bbs.caller)} ", 7)
         self.shows(bbs, "on 3 of 3, today 3$", 2)
         self.asks(bbs, "t4\r", "There is no caller on channel 4.")
         self.asks(bbs, "t5\r", "There is no channel 5.")
@@ -1694,7 +1714,7 @@ class TestSysop(Server):
         bbs.connect(Stuck(b"bo\r\n" + REGISTER + b"r 1\r\n", b"Subject: long"))
         self.event(bbs, "1", bbs.caller, "read message 1")
         bbs.type("t1\r")
-        self.shows(bbs, "^ 1  leaving    BO ", 5)
+        self.shows(bbs, "^ 1  tel  leaving BO ", 5)
         self.asks(bbs, "t1\r", "The caller on channel 1 is leaving already.")
         self.shows(bbs, "^ 1  free$", 5)
         self.event(bbs, "1", bbs.caller, "gone, reset")
@@ -3109,17 +3129,20 @@ class TestForums(unittest.TestCase):
 
     def test_memory(self) -> None:
         """What is left with all users, forums, and log lines, and with three
-        callers who have just written the longest post and get one in Danish."""
+        callers who have just written the longest post and get one in Danish, and
+        the four channels, of telnet and of SSH."""
         self.put_file(self.LIST, "".join(f"{n}|{'x' * 30}\n" for n in range(1, 9)).encode())
         out = self.run_lines('FOR K = 1 TO UMAX: UN$(K) = STRING$(16, "a"): UD$(K) = STRING$(19, "a"): NEXT K',
                              'FOR N = 0 TO NCH: FOR K = 1 TO BMAX: BD$(N, K) = STRING$(78, "a"): NEXT K: NEXT N',
                              'FOR K = 0 TO LGN: LG$(K) = STRING$(80, "a"): NEXT K',
                              "FOR N = 1 TO NCH: FOR K = 1 TO BMAX + 3",
                              "PROCSEND(N, STRING$(78, CHR$(248)) + NL$): NEXT K: NEXT N",
+                             'FOR N = 1 TO NF: TCP LISTEN#N, PORT: NEXT N: PRINT "free "; FRE(0); " "; FAIL',
+                             "TCP CLOSE: FOR N = 1 TO NF: TCP LISTEN#N, 2222, SSH: NEXT N",
                              'PRINT "free "; FRE(0); " "; FAIL')
-        free = re.search(r"^free (\d+) 0$", out, re.M)
-        assert free, out
-        print(f"\nfree words, with all full: {free[1]}", end="", flush=True)
+        free = re.findall(r"^free (\d+) 0$", out, re.M)
+        self.assertEqual(len(free), 2, out)
+        print(f"\nfree words, with all full: {free[0]} with telnet, {free[1]} with SSH", end="", flush=True)
         self.assertGreater(int(free[1]), 4000)
 
 

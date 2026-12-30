@@ -59,9 +59,10 @@
 10575 REM listens, or did for its caller, on SPORT, so with SSH, and 0 for PORT.
 10576 REM FE$: the failure of SSH that ended the call on the channel, or "", which
 10577 REM the error handler sets for VN, the channel that is looked at. KF: when the
-10578 REM host key could not be read, and KB: 1 after the log has told so.
+10578 REM host key could not be read, and KB: 1 after the log has told so. OW: when
+10579 REM the queue was empty last, or some of it went.
 10580 NF = NCH + 1
-10590 DIM UP(NF), AD$(NF), TC(NF), TL(NF), TB(NF), RF(NF), HS(NF), SV(NF), LI(NF), FE$(NF)
+10590 DIM UP(NF), AD$(NF), TC(NF), TL(NF), TB(NF), RF(NF), HS(NF), SV(NF), LI(NF), FE$(NF), OW(NF)
 10595 VN = 0: KF = -5000000: KB = 0: E$ = ""
 10600 DIM SI$(NF), LA$(NF)
 10610 DIM TE(NF)
@@ -499,7 +500,7 @@
 17150  IF VW <> 2 THEN GR = MR + FNROWS + 4
 17160  PROCROW(0, FNPAD$(" NICE BBS " + VER$, 22) + FNIP$ + " port " + FNPORTS$)
 17170  PROCROW(1, "")
-17180  PROCROW(3, " CH STATE      NAME             ADDRESS          SINCE     IDLE   LAST")
+17180  PROCROW(3, " CH VIA  STATE   NAME             ADDRESS         SINCE    IDLE   LAST")
 17190  PROCRULE(4): PROCROW(5 + NF, "")
 17200  IF VW <> 2 THEN
 17210   IF VW = 0 THEN PROCROW(MR + 1, "   NO  DATE             AUTHOR           LINES  SUBJECT")
@@ -548,15 +549,17 @@
 
 17900 REM ##
 17910 DEF PROCSESSIONS
-17920  LOCAL I, K, S$
+17920  LOCAL I, K, S$, V$
 17930  FOR I = 1 TO NF
 17940   S$ = " " + FNPAD$(STR$(I), 3)
+17945   IF LI(I) THEN V$ = "SSH  " ELSE V$ = "tel  "
 17950   IF UP(I) THEN
 17960    IF RF(I) = 0 THEN K += 1
-17970    S$ += FNPAD$(FNSTATE$(I), 11) + FNPAD$(NA$(I), 17) + FNPAD$(AD$(I), 17)
-17980    S$ += FNPAD$(SI$(I), 10) + FNPAD$(FNIDLE$(I), 7) + LEFT$(LA$(I), 13)
+17970    S$ += V$ + FNPAD$(FNSTATE$(I), 8) + FNPAD$(NA$(I), 17) + FNPAD$(AD$(I), 16)
+17980    S$ += FNPAD$(SI$(I), 9) + FNPAD$(FNIDLE$(I), 7) + LEFT$(LA$(I), 13)
 17990   ELSE
-18000    S$ += "free"
+17995    REM The handshake holds the channel, though it is no session yet
+18000    IF SV(I) = 6 THEN S$ += V$ + FNPAD$("keys", 25) + AD$(I) ELSE S$ += "free"
 18010   ENDIF
 18020   PROCROW(4 + I, S$)
 18030  NEXT I
@@ -653,6 +656,8 @@
 19230 IF OT(N) = 0 THEN PROCINPUT(N)
 19240 IF ST(N) = 0 OR GOT THEN ENDPROC
 19250 REM The peer closed, and no more bytes come, but it may still read
+19255 REM With SSH the peer may be gone for good then, and the queue is stuck
+19257 IF S = 3 AND OT(N) > 0 AND LI(N) AND TI - OW(N) > TCLOSE THEN PROCLOST(N, S): ENDPROC
 19260 IF S = 3 AND OT(N) = 0 THEN PROCLOG(N, "hung up"): PROCCLOSE(N): ENDPROC
 19270 PROCIDLE(N)
 19280 ENDPROC
@@ -669,7 +674,8 @@
 19390 ENDPROC
 
 19392 REM ## Why the connection is lost, for the log
-19394 DEF FNWHY$(S)
+19393 DEF FNWHY$(S)
+19394  IF S = 3 THEN = "closed by the caller"
 19395  IF S = -54 THEN = "reset by the caller"
 19396  IF S = -55 THEN = "no answer from the caller"
 19397 = "error " + STR$(-S)
@@ -773,7 +779,7 @@
 19638  ENDIF
 19640  IF A$ <> "" THEN PROCREFUSE(N, A$, L$): ENDPROC
 19650  TODAY += 1
-19660  PROCLOG(N, "connected")
+19660  IF LI(N) THEN PROCLOG(N, "connected with SSH") ELSE PROCLOG(N, "connected")
 19670  PROCBANNER(N)
 19680 ENDPROC
 
@@ -800,7 +806,7 @@
 19791 REM now, with no text, which would cost the board the handshake's work.
 19792 DEF PROCKNOCK(N)
 19793  LOCAL L$
-19794  AD$(N) = TCPIP$(N): L$ = FNLIMIT$(N)
+19794  RS = 1: AD$(N) = TCPIP$(N): L$ = FNLIMIT$(N)
 19795  IF L$ = "" THEN ENDPROC
 19796  IF FNTELL THEN PROCLOG(N, L$)
 19797  PROCCLOSE(N): SV(N) = 4
@@ -1619,10 +1625,11 @@
 30130  DO WHILE OH(N) < OT(N)
 30140   A$ = OQ$(N, OH(N) + 1)
 30150   TCP SEND#N, A$, K
+30155   IF K > 0 THEN OW(N) = TI
 30160   IF K < LEN(A$) THEN OQ$(N, OH(N) + 1) = MID$(A$, K + 1): ENDPROC
 30170   OQ$(N, OH(N) + 1) = "": OH(N) += 1
 30180  LOOP
-30190  OH(N) = 0: OT(N) = 0
+30190  OH(N) = 0: OT(N) = 0: OW(N) = TI
 30200 ENDPROC
 
 30300 REM ## Sends A$ in UTF-8, in parts that fit in a string with 2 bytes a letter

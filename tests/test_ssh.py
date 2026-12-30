@@ -19,7 +19,7 @@ import sys
 import tempfile
 import time
 import unittest
-from typing import List, Union
+from typing import Any, List, Union
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 from bridge import NICEMON, REPO, ROM, SSH_PORT, WINDOWED, Bbs  # noqa: E402
@@ -178,6 +178,7 @@ class TestSsh(Calls):
         key = fingerprint(public_key(self.card, self.tmp))
         self.assertIn(f"\nthe SSH host key is SHA256:\n{key[7:]}\n", bbs.console)
         s = self.ssh(bbs)
+        self.assertTrue(bbs.wait("  1  \\S+ +connected with SSH$"), bbs.console)
         self.assertEqual(s.until("(Y/N)? "), "\r\n" + self.HELLO
                          + "There is no user ANNA. Register this name (Y/N)? ")
         self.assertEqual(s.ask("y", "Password: "),
@@ -385,6 +386,14 @@ class Frozen(sshpeer.Ssh):
         self.got_fin = True
 
 
+class Narrow(sshpeer.Ssh):
+    """A caller whose window takes 50 bytes and no more."""
+
+    def __init__(self, *args: Any) -> None:
+        super().__init__(*args)
+        self.my_win = 50
+
+
 class TestSshLimits(Calls):
     """The limits of an address, and callers who break SSH or stop."""
 
@@ -512,6 +521,20 @@ class TestSshLimits(Calls):
             self.assertLess(times[-1], 3500, bbs.console)
         print("held by a user's Q, and after it by a bad packet at most", times, "ms")
         self.ssh_login(bbs, "bo")
+
+    def test_closes_in_a_page(self) -> None:
+        """One who closes with bytes on the way to it leaves the channel
+        after TCLOSE."""
+        bbs = self.start(self.SSH + "RUN\r", "^Port ")
+        for k in range(1, 4):
+            c = self.peer(bbs, Narrow, data=b"n\r")
+            self.assertTrue(bbs.wait("  10\\.0\\.0\\.3 +connected with SSH$", count=k), bbs.console)
+            time.sleep(0.5)
+            with bbs.peer.lock:
+                c.close()
+        self.assertTrue(bbs.wait("  10\\.0\\.0\\.3 +lost, closed by the caller$", 15, 3), bbs.console)
+        self.ssh_login(bbs)
+        self.assertNotRegex(bbs.console, r" in \d+$")
 
     def test_new_keys(self) -> None:
         """ssh exchanges the keys again in the middle of a page."""
