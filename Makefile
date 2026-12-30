@@ -9,7 +9,7 @@ PLAYPORT ?= 2323
 # and the one that goes to the board's port for SSH
 PLAYSSH ?= 2222
 # The tests that make test runs at a time, each with a core of the PC to itself
-JOBS ?= 8
+JOBS ?= 10
 export NICEMON
 
 # How to reach the board: ETH=IP or PORT=DEVICE, as NiceMonMEGA65's tools
@@ -20,7 +20,7 @@ BOARDLINK = $(if $(ETH),--eth $(ETH),$(if $(PORT),--port $(PORT),$(error ETH=IP 
 .DELETE_ON_ERROR:
 
 help:
-	@echo "make test [JOBS=8]         run the tests, in niceemu, 8 at a time"
+	@echo "make test [JOBS=10]        run the tests, in niceemu, 10 at a time"
 	@echo "make format                write the programs in src as BASIC's LIST shows them"
 	@echo "make renumber              number their lines afresh, and write"
 	@echo "                           the README's settings and the plan's layers with them"

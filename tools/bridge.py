@@ -42,7 +42,8 @@ from typing import IO, List, Optional, Set, Tuple
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NICEMON = os.path.abspath(os.environ.get("NICEMON", os.path.join(REPO, "..", "NiceMonMEGA65")))
 NICEEMU = os.path.join(NICEMON, "nice_cpu", "emulator", "zig-out", "bin", "niceemu")
-ROM = os.path.join(NICEMON, "build", "rom_test.bin")
+# ROM=FILE has the tests run on another ROM than the checkout's, such as a release's
+ROM = os.environ.get("ROM") or os.path.join(NICEMON, "build", "rom_test.bin")
 WINDOWED = os.path.join(REPO, "build", "emu", "bin", "niceemu")
 for _path, _how in ((NICEEMU, f"make -C {NICEMON}/nice_cpu/emulator build"),
                     (ROM, f"make -C {NICEMON} build/rom_test.bin")):

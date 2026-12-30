@@ -1216,9 +1216,9 @@ Tried in niceemu (2026-12-30, V4.0.2), with a few lines of the server and the cl
   fingerprint in the middle of it. Whoever takes longer has to call again, which the README says.
 - `LOGIN` starts when the shell is open.
 - **The close**: only a caller who has logged in gets `TCP CLOSE#N`, after `Q` or a last word of the
-  BBS. All others are reset, a second after the queue is empty, so that the last words arrive. So
-  no scanner can hold the board, and a user can for 3 s a call. A `TCP CLOSE` that does not wait
-  has to come from NiceMon.
+  BBS. All others are reset, a second after the queue is empty, so that the last words arrive. A
+  user can hold the board for 3 s a call, and so can a failure of SSH, until NiceMon does not wait
+  there (step 4).
 
 **The client:**
 
@@ -1273,8 +1273,18 @@ Steps, each with its tests:
    again every 5 s, and the log has a line when it fails and when it is back. A failure of SSH is
    a line of the caller in the log, and not counted for `EMAX`, which step 4 tries with more faults.
    With all full, of telnet, 29300 words are left in niceemu. Run in niceemu alone, with OpenSSH.
-4. [ ] The limits, the failures of SSH, and hostile callers: `sshpeer.py`'s faults, bytes that are no
+4. [x] The limits, the failures of SSH, and hostile callers: `sshpeer.py`'s faults, bytes that are no
        SSH, handshakes that stop, and callers who do not close
+
+   `ACON` and `ASES` count a caller of SSH in state 6, so a fourth caller from one address is reset
+   where one of telnet is told that the board is full. 11 faults of `sshpeer.py` give a line of the
+   log each at most, on the right channel, and do not count for `EMAX`. A handshake that stops holds
+   its channel for 30 s, and the others are served.
+   **On V4.0.2 a stranger can hold the board too**: `TCPSTATE` waits up to 3 s when it raises a
+   failure and the caller does not close, 3.0 s measured, and the BBS cannot avoid it. `ACON` allows
+   it that many times a minute for each address. With the change of
+   [NiceMonMEGA65 #271](https://github.com/MJoergen/NiceMonMEGA65/issues/271), as it was in work on
+   2026-12-30, it is 0.11 s, also after `Q`. The tests pass with both ROMs, in niceemu.
 5. [ ] The transport in the log and on the sysop's screen, and the memory with all full
 6. [ ] The client: SSH, the fifth field, the key, and `SSH.BIN`
 7. [ ] Runs on the R6, with `ssh`, PuTTY, and the client on the Nexys4DDR: the times of a round
@@ -1301,9 +1311,10 @@ Mail between users, chat, files to fetch, and games.
 `make test` runs the real program in niceemu, with a new card's image, and talks
 to it through the bridge with plain sockets. What a real TCP stack cannot be made
 to do, a window of 0 or a peer that vanishes, is a `Script` of `tcppeer.py`.
-It runs 8 tests at a time, each in an emulator of its own, and those that measure time
-one by one after the others (`tests/parallel.py`). `JOBS=1` runs one at a time, for a
-busy PC.
+It runs 10 tests at a time, each in an emulator of its own, at most 4 of them with a window, which
+take two cores each, and those that measure time one by one after the others
+(`tests/parallel.py`). `JOBS=1` runs one at a time, for a busy PC. The ROM is that of the checkout
+of NiceMonMEGA65, or another one with `ROM=FILE`, such as a release's `rom_test-V4.0.2.bin`.
 `make play` starts the same for a person: `telnet localhost 2323`, with no board.
 
 `make board-test ETH=IP` runs the same tests on the board, with its card and real
@@ -1509,10 +1520,11 @@ The cases of V0.8, most with OpenSSH's `ssh` in a terminal, and the faults with 
 - **COMPILE is new** (V0.4). The tests run the hash both ways, compiled and as lines.
 - **The time of UTF-8** (V0.1): `PROCSEND` visits each character in BASIC. A page
   of 20 lines of 78 takes 56 ms on the R6, and 93 ms when all are Danish letters.
-- **The close of SSH holds the board** (V0.8), for up to 3 s, when a user who has logged in does not
-  close the connection, and for a round trip or two at each `Q`. NiceMon would need a
-  `TCP CLOSE` that starts the close and returns
-  ([NiceMonMEGA65 #271](https://github.com/MJoergen/NiceMonMEGA65/issues/271)).
+- **The close of SSH holds the board** (V0.8), on NiceMon V4.0.2, for up to 3 s, when a user who has
+  logged in does not close the connection, and when anybody sends a bad packet and does not. A `Q`
+  takes a round trip or two. The change is
+  [NiceMonMEGA65 #271](https://github.com/MJoergen/NiceMonMEGA65/issues/271), and step 8, the run on
+  the Internet, should wait for it.
 - **A handshake holds a channel** (V0.8) for 30 s when the caller stops in it, so two addresses
   with `ASES` each can fill the board, as those who do not log in can for `LOGIN` seconds.
 - **OpenSSH warns** (V0.8) in its latest versions that the key exchange is not safe against a

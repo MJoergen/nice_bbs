@@ -4,10 +4,10 @@
 Usage: tests/parallel.py CARD JOBS [Class | Class.test ...]
 
 Each test is a run of its file of its own, with its own copy of CARD, its
-own niceemu, which takes a whole core of the PC, and a free port. The tests
-in ALONE measure time, and run one by one after the others. Those in SPLIT
-have cases, whose parts run side by side. The slowest of the last run, whose
-times are in TIMES, start first.
+own niceemu, which takes a whole core of the PC, and a free port. At most two
+fifths of JOBS are those in WINDOWED. The tests in ALONE measure time, and run
+one by one after the others. Those in SPLIT have cases, whose parts run side
+by side. The slowest of the last run, whose times are in TIMES, start first.
 """
 
 import json
@@ -27,6 +27,8 @@ MODULES = (test_bbs, test_client, test_ssh)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ALONE = {"TestCallers.test_who", "TestLogin.test_wrong", "TestLogin.test_others_meanwhile",
          "TestQueue.test_stuck", "TestQueue.test_last_words", "TestSysop.test_new_password"}
+# An emulator with a window takes two cores, so few of them run at once
+WINDOWED = ("TestSysop.", *(f"{name}." for name in vars(test_client) if name.startswith("Test")))
 # The parts of a test's cases, at about 15 s each
 SPLIT = {"TestStore.test_damaged": 5, "TestUsers.test_damaged": 5, "TestForums.test_damaged_list": 4,
          "TestForums.test_list": 3, "TestPorts.test_ports": 4}
@@ -82,18 +84,31 @@ def main() -> None:
 
     start = time.monotonic()
     done: List[Tuple[str, bool, float, str]] = []
-    for group, workers in (([t for t in tests if t not in ALONE], jobs), ([t for t in tests if t in ALONE], 1)):
-        group.sort(key=lambda name: -times.get(name, 0))
-        with ThreadPoolExecutor(workers) as pool:
-            for future in as_completed([pool.submit(run, card, programs[name.partition(" ")[0]], name) for name in group]):
-                name, passed, seconds, out = future.result()
-                done.append((name, passed, seconds, out))
-                print(f"{len(done):3}/{len(tests)} {'ok  ' if passed else 'FAIL'} {seconds:5.0f} s  {name}", flush=True)
-                for line in out.splitlines():
-                    if line.startswith("free words"):
-                        print(" " * 12 + line.rstrip("."), flush=True)
-                if not passed:
-                    print(f"{'=' * 70}\n{name}\n{out}", flush=True)
+    alone = [t for t in tests if t in ALONE]
+    windowed = [t for t in tests if t not in ALONE and t.startswith(WINDOWED)]
+    others = [t for t in tests if t not in ALONE and t not in windowed]
+    few = max(1, jobs * 2 // 5)         # and the others get the rest, or all with no windowed ones
+    if jobs == 1:
+        pools = [(windowed + others, 1)]
+    else:
+        pools = [(windowed, few), (others, jobs - few if windowed else jobs)]
+    for groups in (pools, [(alone, 1)]):
+        executors, futures = [], []
+        for group, workers in groups:
+            group.sort(key=lambda name: -times.get(name, 0))
+            executors.append(ThreadPoolExecutor(workers))
+            futures += [executors[-1].submit(run, card, programs[name.partition(" ")[0]], name) for name in group]
+        for future in as_completed(futures):
+            name, passed, seconds, out = future.result()
+            done.append((name, passed, seconds, out))
+            print(f"{len(done):3}/{len(tests)} {'ok  ' if passed else 'FAIL'} {seconds:5.0f} s  {name}", flush=True)
+            for line in out.splitlines():
+                if line.startswith("free words"):
+                    print(" " * 12 + line.rstrip("."), flush=True)
+            if not passed:
+                print(f"{'=' * 70}\n{name}\n{out}", flush=True)
+        for executor in executors:
+            executor.shutdown()
 
     times.update({name: round(seconds, 1) for name, passed, seconds, _ in done if passed})
     os.makedirs(os.path.dirname(TIMES), exist_ok=True)

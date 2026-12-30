@@ -632,7 +632,7 @@
 19070  HS(N) = 0
 19080  IF S = 5 THEN ENDPROC
 19082  REM State 6 is the handshake of SSH, which each look takes a step further
-19084  IF S = 6 AND P <> 6 THEN AD$(N) = TCPIP$(N)
+19084  IF S = 6 AND P <> 6 THEN PROCKNOCK(N)
 19086  IF S = 6 THEN ENDPROC
 19090  IF S = 4 THEN PROCCLOSING(N): ENDPROC
 19100  REM A caller who hangs up at once is first seen in state 3, not 2, but with
@@ -676,14 +676,14 @@
 
 19398 REM ## SSH failed on channel N, in the handshake or later, which ended the call
 19399 DEF PROCBROKEN(N)
-19400  IF UP(N) = 0 THEN PROCLOG(N, "no call, " + FE$(N)) ELSE IF ST(N) > 0 THEN PROCLOG(N, "lost, " + FE$(N))
-19401  PROCCLOSE(N): SV(N) = 4
-19402 ENDPROC
+19400  IF UP(N) = 0 THEN PROCLOG(N, "no call, " + FE$(N))
+19401  IF UP(N) AND ST(N) > 0 THEN PROCLOG(N, "lost, " + FE$(N))
+19402  PROCCLOSE(N): SV(N) = 4
+19403 ENDPROC
 
-19403 REM ## Which channels listen, and where. A free one listens on the port with
-19404 REM fewer that do, SPORT first, but channel NF only on a port with no other.
-19405 REM Then one may have to change ports, and is closed, to listen on the other
-19406 REM in the next round: SPORT gets the last one, which tells its callers that
+19404 REM ## Which channels listen, and where: a free one on the port with fewer that
+19405 REM do, SPORT first, but NF only on a port with no other. Then one may have to
+19406 REM change ports in the next round: SPORT gets the last one, which tells that
 19407 REM the board is full. A and B: how many listen on PORT and on SPORT, which
 19408 REM rests for 5 seconds after the host key could not be read.
 19409 DEF PROCPORTS
@@ -752,21 +752,20 @@
 
 19500 REM ##
 19510 DEF PROCOPEN(N)
-19520  LOCAL A$, I, J, K, L$
-19530  UP(N) = 1: AD$(N) = TCPIP$(N): TL(N) = TI: TB(N) = TI: RF(N) = 0
+19520  LOCAL A$, I, J, L$
+19530  UP(N) = 1: AD$(N) = TCPIP$(N): AROW = FNAROW(AD$(N)): TL(N) = TI: TB(N) = TI: RF(N) = 0
 19540  SI$(N) = RIGHT$(TIME$, 8): LA$(N) = "": RS = 1
 19550  PROCFRESH(N)
 19560  FOR I = 1 TO NF
-19570   IF I <> N AND UP(I) AND AD$(I) = AD$(N) THEN K += 1
-19575   IF I <> N AND UP(I) AND RF(I) = 0 THEN J += 1
+19570   IF I <> N AND UP(I) AND RF(I) = 0 THEN J += 1
 19580  NEXT I
-19585  L$ = "refused, " + STR$(K) + " callers from this address"
-19590  IF FNMANY(AD$(N)) THEN A$ = "Too many connections from your address. Please try again in a minute."
-19595  IF A$ <> "" THEN L$ = "refused, more than " + STR$(ACON) + " connections in a minute from this address"
+19582  REM PROCKNOCK has looked at the limits of a caller of SSH, and counted the call
+19584  IF LI(N) = 0 THEN L$ = FNLIMIT$(N)
+19590  IF LEFT$(L$, 13) = "refused, more" THEN A$ = "Too many connections from your address. Please try again in a minute."
 19600  REM One that the line has been sent to already is reset at once, as it would
 19610  REM hold the channel while a flood of SYNs waits for it
-19620  IF FNSILENT THEN ST(N) = 0: NA$(N) = "": UR(N) = 0: RF(N) = 1: PROCCLOSE(N): TCP CLOSE#N, 1: ENDPROC
-19630  IF A$ = "" AND K >= ASES THEN A$ = "There are " + STR$(K) + " callers from your address already. Please try again later."
+19620  IF A$ <> "" AND FNSILENT THEN ST(N) = 0: NA$(N) = "": UR(N) = 0: RF(N) = 1: PROCCLOSE(N): TCP CLOSE#N, 1: ENDPROC
+19630  IF A$ = "" AND L$ <> "" THEN A$ = "There are " + MID$(L$, 10, 1) + " callers from your address already. Please try again later."
 19632  IF J >= NCH THEN
 19634   A$ = STR$(J) + " callers": L$ = "turned away, the board is full"
 19635   IF J = 1 THEN A$ = "1 caller"
@@ -785,6 +784,27 @@
 19740  PROCSEND(N, NL$ + A$ + NL$)
 19750  IF FNTELL THEN PROCLOG(N, L$)
 19760 ENDPROC
+
+19770 REM ## Counts a call, and is why it is refused, for the log, or "" if it is not.
+19772 REM The address has callers in sessions, and in the handshake of SSH.
+19774 DEF FNLIMIT$(N)
+19776  LOCAL I, K
+19778  FOR I = 1 TO NF
+19780   IF I <> N AND (UP(I) OR SV(I) = 6) AND AD$(I) = AD$(N) THEN K += 1
+19782  NEXT I
+19784  IF FNMANY(AD$(N)) THEN = "refused, more than " + STR$(ACON) + " connections in a minute from this address"
+19786  IF K >= ASES THEN = "refused, " + STR$(K) + " callers from this address"
+19788 = ""
+
+19790 REM ## A caller of SSH before the handshake. One who is over a limit is reset
+19791 REM now, with no text, which would cost the board the handshake's work.
+19792 DEF PROCKNOCK(N)
+19793  LOCAL L$
+19794  AD$(N) = TCPIP$(N): L$ = FNLIMIT$(N)
+19795  IF L$ = "" THEN ENDPROC
+19796  IF FNTELL THEN PROCLOG(N, L$)
+19797  PROCCLOSE(N): SV(N) = 4
+19798 ENDPROC
 
 19800 REM ##
 19810 DEF PROCCLOSE(N)

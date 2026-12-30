@@ -23,6 +23,8 @@ from typing import List, Union
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 from bridge import NICEMON, REPO, ROM, SSH_PORT, WINDOWED, Bbs  # noqa: E402
+from lib import sshpeer  # noqa: E402
+from lib.tcppeer import Conn  # noqa: E402
 import test_bbs  # noqa: E402
 from test_bbs import BANNER, FULL, LOAD, ONE, PASSWORD, START, WARN, part  # noqa: E402
 
@@ -114,8 +116,8 @@ class Ssh:
 class Calls(test_bbs.Server):
     """Starts the BBS, and calls it with ssh."""
 
-    # The state and the port of each channel, 1 for SPORT, in a line when one changes
-    WATCH = ('@SET WA$ = ""\r@ROUND A$ = "": FOR N = 1 TO NF: A$ += " " + STR$(TCPSTATE(N)) + "/" + STR$(LI(N)): NEXT N\r'
+    # The state that the loop saw, and the port, of each channel, 1 for SPORT, in a line when one changes
+    WATCH = ('@SET WA$ = ""\r@ROUND A$ = "": FOR N = 1 TO NF: A$ += " " + STR$(SV(N)) + "/" + STR$(LI(N)): NEXT N\r'
              '@ROUND IF A$ <> WA$ THEN WA$ = A$: PRINT "now"; A$\r')
 
     def setUp(self) -> None:
@@ -291,7 +293,7 @@ class TestSsh(Calls):
 class TestPorts(Calls):
     """Telnet and SSH on the board's four channels."""
 
-    TWO = LOAD + "@SET SPORT = 2222\r"
+    TWO = LOAD + "@SET SPORT = 2222: ASES = 4\r"  # so that the fourth from one address is no refusal
 
     def dial(self, bbs: Bbs, ssh: bool, name: str) -> Union[Ssh, socket.socket]:
         """A caller of either port, who logs in as name."""
@@ -369,6 +371,168 @@ class TestPorts(Calls):
             self.no_answer(bbs, not ssh)
             self.leave(s)
             time.sleep(0.3)
+
+
+class Frozen(sshpeer.Ssh):
+    """A caller who takes no more once the server ends the channel, and does not
+    close."""
+
+    def take(self, c: Conn, payload: bytes) -> None:
+        if payload[0] not in (sshpeer.CH_REQUEST, sshpeer.EOF, sshpeer.CLOSE):
+            super().take(c, payload)
+
+    def on_fin(self, c: Conn) -> None:
+        self.got_fin = True
+
+
+class TestSshLimits(Calls):
+    """The limits of an address, and callers who break SSH or stop."""
+
+    SSH = LOAD + "@SET SPORT = 2222\r"
+    # A round of the loop that took longer than all before it, in ms
+    HELD = ("@SET Z8 = 100000: Z9 = 0\r@ROUND IF Z9 > 0 AND TI - Z9 > Z8 THEN Z8 = TI - Z9: PRINT \"held\"; Z8 DIV 1000\r"
+            "@ROUND Z9 = TI\r")
+    REGISTER = f"y\r{PASSWORD}\r{PASSWORD}\r".encode()
+
+    def peer(self, bbs: Bbs, kind: type = sshpeer.Ssh, mode: str = "", data: bytes = b"", ip: str = "10.0.0.3") -> Conn:
+        """A caller of raw packets from ip, whose mode says what it breaks."""
+        path = os.path.join(self.tmp, "host.pub")
+        self.public = self.public or public_key(self.card, self.tmp)
+        with open(path, "w") as f:
+            f.write(self.public)
+        return bbs.connect(kind(sshpeer.public_raw(path), mode, data, b"zoe"), ip, 2222)
+
+    def refused(self, s: Ssh) -> None:
+        """ssh is reset before the handshake, and gets no text."""
+        s.until("reset by")
+        self.assertEqual(s.status(), 255)
+        self.assertNotIn(b"NICE BBS", s.out)
+
+    def test_faults(self) -> None:
+        """Each is a line of the log at most, on its own channel, and no error of
+        the BBS, which more than EMAX of them would start again."""
+        bbs = self.start(self.SSH + "@EMAX EMAX = 3: ETIME = 900000000: EC = 0: ET = 0\rRUN\r", "^Port ")
+        self.ssh_login(bbs)
+        protocol = "SSH protocol error"
+        for mode, why in (("badver", protocol), ("noalg", "No SSH algorithm in common"),
+                          ("nostrict", "No SSH algorithm in common"), ("nohostkey", "No SSH algorithm in common"),
+                          ("flip", "Bad SSH packet"), ("zero", protocol), ("long", protocol), ("nochan", protocol),
+                          ("overwin", protocol), ("badchan", protocol), ("drop", "")):
+            with self.subTest(mode=mode):
+                before = len(bbs.console)
+                c = self.peer(bbs, mode=mode)
+                end = time.monotonic() + 10
+                while not (c.got_fin or c.reset) or why and why not in bbs.console[before:]:
+                    self.assertLess(time.monotonic(), end, (c.got_fin, bbs.console[before:]))
+                    time.sleep(0.02)
+                with bbs.peer.lock:
+                    c.close()
+                time.sleep(0.2)
+                lines = bbs.console[before:].splitlines()
+                if why:
+                    self.assertRegex(lines[-1], rf"  \d  10\.0\.0\.3         (no call|lost), {why}$")
+                self.assertLessEqual(len(lines), 2, lines)
+        self.ssh_login(bbs, "bo")
+        self.assertNotRegex(bbs.console, r" in \d+$|Too many errors")
+
+    def test_stops(self) -> None:
+        """A handshake that stops holds its channel for NiceMon's 30 s, and others
+        are served."""
+        bbs = self.start(self.SSH + self.HELD + "RUN\r", "^Port ")
+        start = time.monotonic()
+        self.peer(bbs, mode="slow")
+        a = self.login(bbs)
+        b = self.ssh_login(bbs, "bo")
+        self.assertIn("BO ", self.ask(a, "w"))
+        self.assertIn("ANNA ", b.ask("w"))
+        self.assertTrue(bbs.wait("  10\\.0\\.0\\.3 +no call, ", 40), bbs.console)
+        self.assertGreater(time.monotonic() - start, 25)
+        self.ssh_login(bbs, "carl")
+        self.assertNotRegex(bbs.console, r" in \d+$")
+
+    def test_sessions_of_an_address(self) -> None:
+        """ASES counts the callers of both ports, and those in the handshake. The
+        log has one line in a minute."""
+        bbs = self.start(self.SSH + "@SET ASES = 2: ACON = 1000\rRUN\r", "^Port ")
+        a = self.login(bbs)
+        b = self.ssh_login(bbs, "bo")
+        for _ in range(2):
+            self.refused(self.ssh(bbs, "carl"))
+            time.sleep(0.2)
+        self.assertEqual(len(re.findall("refused, 2 callers from this address$", bbs.console, re.M)), 1, bbs.console)
+        self.assertNotIn("no call", bbs.console)
+        self.ask(a, "l")
+        self.leave(b)
+        self.ssh_login(bbs, "carl")
+
+    def test_handshakes_of_an_address(self) -> None:
+        bbs = self.start(self.SSH + self.WATCH + "@SET ASES = 2: ACON = 1000\rRUN\r", "^Port ")
+        self.listens(bbs, "5/1", "5/0", "5/1", "0/0")
+        for _ in range(2):
+            self.peer(bbs, mode="slow", ip=bbs.caller)
+        self.listens(bbs, "6/1", "5/0", "6/1", "5/1")
+        self.refused(self.ssh(bbs))
+        s = self.connect(bbs)
+        self.assertIn("There are 2 callers from your address already.", self.rest(s))
+
+    def test_connections_of_an_address(self) -> None:
+        """ACON counts the calls of both ports, each once, and another address is
+        served."""
+        bbs = self.start(self.SSH + "@SET ASES = 3: ACON = 4\rRUN\r", "^Port ")
+        for name in ("anna", "bo"):
+            self.leave(self.login(bbs, name))
+            self.leave(self.ssh_login(bbs, name + "x"))
+        self.refused(self.ssh(bbs))
+        self.assertTrue(bbs.wait("refused, more than 4 connections in a minute from this address$"), bbs.console)
+        time.sleep(0.2)
+        self.refused(self.ssh(bbs))
+        self.assertEqual(bbs.console.count("refused, "), 1, bbs.console)
+        self.peer(bbs, data=self.REGISTER)
+        self.assertTrue(bbs.wait("  10\\.0\\.0\\.3 +logged in as ZOE$"), bbs.console)
+
+    def held(self, bbs: Bbs) -> int:
+        """The longest round of the loop yet, in ms."""
+        return max([0] + [int(ms) for ms in re.findall(r"^held ?(\d+)$", bbs.console, re.M)])
+
+    def test_not_closing(self) -> None:
+        """One who has not logged in and does not close does not hold the board.
+        With NiceMon V4.0.2 a user does after Q, and so does anybody whose packet
+        is bad, for 3 s; NiceMonMEGA65 #271 is to end that."""
+        bbs = self.start(self.SSH + self.HELD + "@SET LOGIN = 3\rRUN\r", "^Port ")
+        self.peer(bbs, Frozen, data=b"n\r")
+        self.assertTrue(bbs.wait("10\\.0\\.0\\.3 +no login in 3 seconds, logged off$"), bbs.console)
+        time.sleep(3)
+        self.assertLess(self.held(bbs), 1000, bbs.console)
+        times = []
+        for mode, data, why in (("", self.REGISTER + b"q\r", "quit"), ("flip", b"", "no call, Bad SSH packet")):
+            self.peer(bbs, Frozen, mode, data)
+            self.assertTrue(bbs.wait(rf"10\.0\.0\.3 +{why}$"), bbs.console)
+            time.sleep(4)
+            times.append(self.held(bbs))
+            self.assertLess(times[-1], 3500, bbs.console)
+        print("held by a user's Q, and after it by a bad packet at most", times, "ms")
+        self.ssh_login(bbs, "bo")
+
+    def test_new_keys(self) -> None:
+        """ssh exchanges the keys again in the middle of a page."""
+        bbs = self.start(self.SSH + "RUN\r", "^Port ")
+        s = self.ssh(bbs, "anna", "RekeyLimit=1K", "LogLevel=DEBUG1")
+        s.until("(Y/N)? ")
+        s.ask("y", "\r\nPassword: ")
+        s.ask(PASSWORD, "\r\nAgain: ")
+        s.ask(PASSWORD)
+        s.ask("p", "Subject: ")
+        s.ask("long", " 1: ")
+        lines = [f"{k} ".ljust(78, "x") for k in range(1, 20)]
+        for k, line in enumerate(lines):
+            s.ask(line, f"{k + 2:2}: ")
+        s.ask(".")
+        for _ in range(3):
+            text = re.sub(r"debug1: .*\r*\n", "", s.ask("r 1"))
+            for line in lines:
+                self.assertIn(line + "\r\n", text)
+        self.assertGreater(s.out.count(b"SSH2_MSG_NEWKEYS received"), 3)
+        self.assertNotRegex(bbs.console, r" in \d+$")
 
 
 class TestTools(unittest.TestCase):
