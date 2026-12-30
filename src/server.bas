@@ -3,7 +3,7 @@
 10020 REM keyboard stops it.
 
 10100 REM ## The settings. A line typed after a LOAD changes one for the run.
-10110 VER$ = "V0.7"
+10110 VER$ = "V0.8"
 10114 REM The port for telnet, and SPORT, the one for SSH, which needs the host key
 10116 REM NICE/SSH/HOSTKEY on the card. 0 turns one off.
 10120 PORT = 2323: SPORT = 2222

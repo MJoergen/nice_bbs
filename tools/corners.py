@@ -2,7 +2,7 @@
 """Corner cases of the BBS on the board, or in niceemu, one after the other,
 each with its own check (V0.6, after step 5's day-long run).
 
-Usage: tools/corners.py HOST|emu [REPORT] [ROUNDS]
+Usage: tools/corners.py [--ssh] HOST|emu [REPORT] [ROUNDS]
 
 The day-long run of tools/soak.py looks for slow problems with two callers
 at most. This looks for what it does not reach: three callers at once, so
@@ -20,7 +20,8 @@ result go to REPORT. A call that gets no answer after callers hung up at the
 same moment may be NiceMonMEGA65 #243, two channels with one handle: it is
 counted, and the case waits for the board to recover. ROUNDS (default 10)
 is how often the cases of three callers repeat. emu runs it in niceemu, on a
-copy of build/card.img.
+copy of build/card.img. With --ssh the callers come over SSH, each with
+OpenSSH's ssh, but for those of the flood, who send nothing.
 """
 
 import os
@@ -38,10 +39,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from board import Board  # noqa: E402
 from bridge import BBS_PORT, LOAD, Bbs  # noqa: E402
 from soak import plain, prepare  # noqa: E402
+from sshcall import SshSocket  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROMPT = "\r\n> "
 PASSWORD = "corners of the board"
+RESET = "a close with no text"           # what a caller of SSH over a limit gets
 ANSWER = 30                             # the seconds that an answer may take
 # The words free every 10 s while no caller is on, with those of the log's
 # latest lines, whose length depends on what happened
@@ -50,6 +53,8 @@ MEMORY = ('@START TQ = 0\r'
           'FOR K9 = 0 TO LGN - 1: M9 += LEN(LG$(K9)): NEXT K9: PRINT "free"; M9\r')
 # Phase 1: three sessions of an address, and no limit of its connections
 OPEN = "@SET AREG = 100: ASES = 3: ACON = 1000: UPOST = 1000: LOGIN = 10: IDLE = 1\r"
+# One more of SSH, as the caller over ASES gets no text there, and one who finds the board full does
+OPEN_SSH = OPEN.replace("ASES = 3", "ASES = 4")
 # Phase 2: the board's own limits of an address, ASES = 2 and ACON = 6
 OWN = "@SET AREG = 100: UPOST = 1000\r"
 IAC = b"\xff\xfb\x18\xff\xfd\x01\xff\xfa\x18\x00VT100\xff\xf0"  # WILL TTYPE, DO ECHO, a subnegotiation
@@ -68,7 +73,12 @@ class Stalled(Unexpected):
 class Caller:
     """One connection, which reads up to what it waits for."""
 
-    def __init__(self, target: Target, rcvbuf: int = 0, nodelay: bool = False) -> None:
+    def __init__(self, target: Target, rcvbuf: int = 0, nodelay: bool = False, ssh: bool = False) -> None:
+        self.data = b""
+        self.slowest = 0.0
+        if ssh:
+            self.s: socket.socket = SshSocket(target.host, target.ssh_port, rcvbuf, ANSWER)
+            return
         self.s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         if rcvbuf:
             self.s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, rcvbuf)
@@ -76,8 +86,6 @@ class Caller:
             self.s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.s.settimeout(ANSWER)
         self.s.connect((target.host, target.port))
-        self.data = b""
-        self.slowest = 0.0
 
     def until(self, *ends: str, seconds: float = ANSWER) -> Tuple[str, str]:
         """The text up to one of ends, and which, or '' when the board
@@ -116,7 +124,7 @@ class Caller:
     def banner(self) -> str:
         """'' when the name is asked, else what the board said before it closed."""
         text, end = self.until("Your name: ")
-        return "" if end else text
+        return "" if end else text or RESET
 
     def login(self, user: str) -> None:
         refused = self.banner()
@@ -153,13 +161,17 @@ class Caller:
 
     def reset(self) -> None:
         """A close with a RST, as a caller whose machine went away."""
+        if isinstance(self.s, SshSocket):
+            self.s.reset()
+            return
         self.s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
         self.s.close()
 
 
 class Corners:
-    def __init__(self, where: str, report: str, rounds: int) -> None:
+    def __init__(self, where: str, report: str, rounds: int, ssh: bool) -> None:
         self.where = where
+        self.ssh = ssh
         self.rounds = rounds
         self.out = open(report, "a", encoding="utf-8")
         self.target: Optional[Target] = None
@@ -210,12 +222,15 @@ class Corners:
         return [line for line in new
                 if re.search(r" in \d+$|error|Too many errors", line, re.I) and "lost, error" not in line]
 
+    def dial(self, rcvbuf: int = 0, nodelay: bool = False) -> Caller:
+        assert self.target is not None
+        return Caller(self.target, rcvbuf, nodelay, self.ssh)
+
     def call(self, user: str, tries: int = 20, rcvbuf: int = 0) -> Caller:
         """A caller logged in as user. A channel may not listen yet after a
         close, so a caller whom the board turns away as full tries again."""
-        assert self.target is not None
         for _ in range(tries):
-            c = Caller(self.target, rcvbuf=rcvbuf)
+            c = self.dial(rcvbuf)
             refused = c.banner()
             if not refused:
                 text, end = c.ask(user, "Password: ", "(Y/N)? ")
@@ -282,7 +297,7 @@ class Corners:
         """A fourth caller finds the board full, and gets on once one quits."""
         assert self.target is not None
         callers = [self.call(f"corner {k}") for k in range(1, 4)]
-        fourth = Caller(self.target)
+        fourth = self.dial()
         refused = fourth.banner()
         fourth.hangup()
         if "The board is full" not in refused:
@@ -342,6 +357,9 @@ class Corners:
         asked = 20
         for k in range(asked):
             slow.send("l" if k % 2 else "r 1")
+        if isinstance(slow.s, SshSocket):
+            time.sleep(0.5)             # until ssh has sent them
+            slow.s.pause()
         quick = self.call("corner 2")
         quick.slowest = 0               # the login's hash does not count
         for _ in range(10):
@@ -349,6 +367,8 @@ class Corners:
             quick.ask("l")
         if quick.slowest > 5:
             raise Unexpected(f"an answer to the other caller took {quick.slowest:.1f} s")
+        if isinstance(slow.s, SshSocket):
+            slow.s.resume()
         for k in range(asked):
             slow.until(PROMPT, seconds=120)
         slow.quit()
@@ -359,7 +379,7 @@ class Corners:
         """A byte at a time, with telnet's commands, and CR NUL as a line's end:
         the post reads back as it was sent."""
         assert self.target is not None
-        c = Caller(self.target, nodelay=True)
+        c = self.dial(nodelay=True)
         if c.banner():
             raise Unexpected("refused")
         subject = "bytes æøå é"
@@ -369,7 +389,7 @@ class Corners:
             data = text.encode("utf-8") + end
             for k in range(len(data)):
                 c.s.sendall(data[k:k + 1])
-                if k == 2:
+                if k == 2 and not self.ssh:
                     c.s.sendall(IAC)
                 time.sleep(0.02)
 
@@ -445,7 +465,7 @@ class Corners:
         """Three who never log in, and then three who are idle, at once: all
         are logged off, LOGIN and IDLE are 10 s and 1 minute."""
         assert self.target is not None
-        callers = [Caller(self.target) for _ in range(3)]
+        callers = [self.dial() for _ in range(3)]
         for c in callers:
             if c.banner():
                 raise Unexpected("refused")
@@ -478,10 +498,13 @@ class Corners:
         """100 connections that close at once, or reset, as fast as they come:
         a caller gets on after them."""
         assert self.target is not None
+        port = self.target.ssh_port if self.ssh else self.target.port
         for k in range(100):
             try:
-                c = Caller(self.target)
-                c.reset() if k % 2 else c.hangup()
+                s = socket.create_connection((self.target.host, port), timeout=ANSWER)
+                if k % 2:
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                s.close()
             except OSError:
                 pass                    # NiceMon drops a SYN that finds no channel
         start = time.monotonic()
@@ -500,10 +523,10 @@ class Corners:
         """With ASES = 2: a third caller of the address is turned away."""
         assert self.target is not None
         callers = [self.call(f"corner {k}") for k in range(1, 3)]
-        third = Caller(self.target)
+        third = self.dial()
         refused = third.banner()
         third.hangup()
-        if "callers from your address already" not in refused:
+        if (RESET if self.ssh else "callers from your address already") not in refused:
             raise Unexpected(f"a third caller got: {refused!r}")
         for c in callers:
             c.quit()
@@ -515,16 +538,16 @@ class Corners:
         assert self.target is not None
         time.sleep(61)                  # the minute of the calls before
         for k in range(6):
-            c = Caller(self.target)
+            c = self.dial()
             refused = c.banner()
             c.hangup()
             if refused:
                 raise Unexpected(f"connection {k + 1} got: {refused!r}")
             time.sleep(1)
-        c = Caller(self.target)
+        c = self.dial()
         refused = c.banner()
         c.hangup()
-        if "Too many connections" not in refused:
+        if (RESET if self.ssh else "Too many connections") not in refused:
             raise Unexpected(f"the seventh connection got: {refused!r}")
         time.sleep(61)
         self.call("corner 1").quit()
@@ -535,14 +558,14 @@ class Corners:
     def run(self) -> None:
         if self.where != "emu":
             prepare(self.where)
-        self.note(f"start, on {self.where}, {self.rounds} rounds")
+        self.note(f"start, on {self.where}, {self.rounds} rounds" + (", with SSH" if self.ssh else ""))
         cases = [("three at once", self.three), ("full", self.full),
                  ("hang up together", self.together), ("same user", self.same_user),
                  ("slow reader", self.slow_reader), ("a byte at a time", self.bytewise),
                  ("long lines", self.long_lines), ("cut post", self.cut_post),
                  ("timeouts", self.timeouts), ("reset while sending", self.reset_sending),
                  ("flood", self.flood), ("three at once, again", self.three)]
-        for settings, phase in ((OPEN, cases), (OWN, [("sessions", self.sessions),
+        for settings, phase in ((OPEN_SSH if self.ssh else OPEN, cases), (OWN, [("sessions", self.sessions),
                                                       ("connections", self.connections)])):
             with self.start(settings) as self.target:
                 self.frees.append(("start", self.free()))
@@ -556,11 +579,13 @@ class Corners:
 
 
 def main(argv: List[str]) -> None:
+    ssh = "--ssh" in argv
+    argv = [a for a in argv if a != "--ssh"]
     if len(argv) < 2:
         sys.exit(__doc__)
     report = argv[2] if len(argv) > 2 else "corners.txt"
     rounds = int(argv[3]) if len(argv) > 3 else 10
-    Corners(argv[1], report, rounds).run()
+    Corners(argv[1], report, rounds, ssh).run()
 
 
 if __name__ == "__main__":

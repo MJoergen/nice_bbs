@@ -47,7 +47,8 @@ class Board:
         the address is the board's own, and RUN gets the line for the files
         of the tests, unless files is False: then the BBS has its own."""
         self.host = host
-        self.console = ""
+        self.text = ""
+        self.closed = False
         self.link = Link(Eth(ETH_PORT, host))
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect((host, 1))
@@ -77,6 +78,18 @@ class Board:
             raise RuntimeError("the LOAD did not end: " + self.console)
         self.type(rest)
 
+    @property
+    def console(self) -> str:
+        """What the board printed, up to now."""
+        if not self.closed:
+            self.link.poll(0.005)
+            self.text += self.link.take_console().decode("latin-1").replace("\r", "")
+        return self.text
+
+    @console.setter
+    def console(self, text: str) -> None:
+        self.text = text
+
     def type(self, keys: str) -> None:
         self.link.send_console(keys.encode("latin-1"))
 
@@ -103,16 +116,18 @@ class Board:
         end = time.monotonic() + seconds
         while True:
             self.link.poll(0.02)
-            self.console += self.link.take_console().decode("latin-1").replace("\r", "")
             if len(re.findall(pattern, self.console, re.M)) >= count:
                 return True
             if time.monotonic() > end:
                 return False
 
     def close(self) -> None:
+        if self.closed:
+            return
         try:
             self.stop()
         finally:
+            self.closed = True
             self.link.close()
 
     def __enter__(self) -> "Board":

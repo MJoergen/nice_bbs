@@ -2,22 +2,20 @@
 
 A bulletin board system in BASIC for the MEGA65 R6 with
 [NiceMon](https://github.com/MJoergen/NiceMonMEGA65). Callers reach it with
-`telnet`, or with the [client](#the-client) from another MEGA65 or a Nexys4DDR, and read,
+`ssh` or `telnet`, or with the [client](#the-client) from another MEGA65 or a Nexys4DDR, and read,
 post, and answer messages in up to 8 forums that are kept on the SD card.
 
-This is V0.7: a [client](#the-client) with menus and an editor for the MEGA65 and the
-Nexys4DDR, three callers at once, each with an account and a password, forums that the
-sysop names on the board, replies, the messages that are new for each user, and limits
-for each address that make it fit for the Internet. `telnet` still sends passwords in the
-clear, and the banner says so: read [On the Internet](#on-the-internet) before you open a
-port.
+This is V0.8: calls over [SSH](#ssh), encrypted, a [client](#the-client) with menus and an
+editor for the MEGA65 and the Nexys4DDR, three callers at once, each with an account and a
+password, forums that the sysop names on the board, replies, the messages that are new for
+each user, and limits for each address that make it fit for the Internet. `telnet` still
+sends passwords in the clear, and the banner says so: read
+[On the Internet](#on-the-internet) before you open a port.
 
 ## Set it up
 
-You need a MEGA65 R6 with NiceMon V4.0.1 or later, an SD card, and a network cable. A
-NiceMon before V3.4 stops the BBS at its start, with a line that says so. V3.4 and V3.5
-run it, but lose memory with the calls (NiceMonMEGA65 #237 and #239), and V4.0 can stall
-when callers hang up together (#243).
+You need a MEGA65 R6 with NiceMon V4.0.2 or later, an SD card, and a network cable. An
+older NiceMon has no SSH, and cannot run this BBS.
 
 The BBS does not run on NiceMon's other board, the Nexys4DDR, but the
 [client](#the-client) is made for both. The Nexys4DDR has half the MEGA65's
@@ -29,12 +27,15 @@ takes most of the memory.
    NiceMonMEGA65 beside this one, the network can do it: type `DIR` on the board,
    which mounts the card, and then `make put ETH=IP` on the PC, with the board's
    address in place of `IP`.
-2. On the board, type `RUN "/BBS/SERVER"`.
+2. Give the board a [host key](#the-host-key) for SSH. Without one the BBS serves `telnet`
+   alone.
+3. On the board, type `RUN "/BBS/SERVER"`.
 
 The program was `BBS.BAS` in V0.6 and before. Delete that file from the card, so that nobody
 starts the old one by mistake. The messages, the users, and the log stay as they are.
 
-V0.6 needs no other step: put the new program on the card, and start it. If you used V0.5, read
+V0.6 and V0.7 need no other step than the host key: put the new program on the card, and
+start it. If you used V0.5, read
 [Move from V0.5](#move-from-v05) first, for V0.4 [Move from
 V0.4](#move-from-v04), or for V0.3 [Move from V0.3](#move-from-v03).
 
@@ -42,8 +43,25 @@ The BBS asks the network for an address if the board has none. `IP`, typed
 before the start, shows the address.
 
 If the start gives `Out of memory`, a program that ran before has lowered BASIC's
-`HIMEM`, as the example `MANDELC` does. Type `NEW` and `HIMEM = 378880`, V4.0.1's default,
+`HIMEM`, as the example `MANDELC` does. Type `NEW` and `HIMEM = 378880`, the default,
 and start the BBS again.
+
+### The host key
+
+It proves to the callers that they reach your board, and not another computer. It is the
+file `NICE/SSH/HOSTKEY` on the card. `make hostkey ETH=IP` makes one, puts it on the
+board's card, and prints its fingerprint. It never replaces a key. Without the network,
+make it on a PC and copy the file `HOSTKEY` to the folder `NICE/SSH`, but not
+`HOSTKEY.pub`:
+
+    ssh-keygen -t ed25519 -N "" -C nice_bbs -f HOSTKEY
+
+The log shows the fingerprint at each start. Give it to your callers in a way that is not
+the BBS itself, so that they can compare it at their first call.
+
+**Keep the key to yourself**: whoever has a copy of the card can pass for your board. Keep
+the same key when you change the program or the card, as with a new one `ssh` warns every
+caller and refuses to call.
 
 ## The sysop's screen
 
@@ -89,15 +107,42 @@ and gets them back with a new name, so do not use its number again for another s
 The log is also written to `NICE/BBS/BBS.LOG`, with the dates. The file only grows, so
 delete it now and then while the BBS is stopped.
 
+The log and the list of the callers tell with `tel` and `SSH` how each one came. A caller of
+SSH whose keys are not exchanged yet has the state `keys`.
+
 ## Call it
 
+### SSH
+
+    ssh -p 2222 NAME@IP
+
+`NAME` is your name on the BBS. At the first call `ssh` shows the fingerprint of the
+board's key, and asks whether to go on. Compare it with the one that the sysop gave you, and
+answer `yes`. Take no more than 30 seconds for it, or call again. `ssh` keeps the key, and
+warns you if another computer ever answers in the board's place.
+
+There is no password for SSH itself: the BBS asks for yours, over the encrypted
+connection. If the name is not the one you want, answer `N`, or give an empty password, and
+the BBS asks for a name.
+
+`ssh` has to be that of OpenSSH 9.6 or later, and PuTTY 0.80 or later. An older one is
+refused. The latest versions of OpenSSH warn that the connection is not safe against a quantum
+computer, one that may exist some day and read what was recorded today. That is so, as
+NiceMon has no newer key exchange, and the call works all the same. In PuTTY, give the
+address and the port 2222, and choose UTF-8 under Window, Translation.
+
+### telnet
+
     telnet IP 2323
+
+### On the BBS
 
 Give a name of up to 16 characters. If no one has it, you can register it: answer `Y`, and
 choose a password of 8 to 64 characters. Capitals count in a password, but not in a name.
 `telnet` does not show the password as you type it, but `nc` does.
 
-**Choose a password that you use nowhere else**, as anyone on the network's path can read it.
+**Choose a password that you use nowhere else**: with `telnet`, anyone on the network's path
+can read it.
 
 After a wrong password you wait 3 seconds, and the third one ends the call. An empty line
 goes back to the name. If you log in while an older call of yours is still on, that one ends.
@@ -133,13 +178,16 @@ minutes is logged off.
 ## The client
 
 `src/client.bas` calls the BBS from another board, a MEGA65 or a Nexys4DDR, with menus, a bar
-that the cursor keys move, and an editor for a whole message. It needs NiceMon V4.0.1 or
+that the cursor keys move, and an editor for a whole message. It needs NiceMon V4.0.2 or
 later, and a BBS of V0.7 or later: it says so when a BBS is too old. A board is server or
 client, not both at once.
 
 1. Copy `src/client.bas` to the card as `NICE/BBS/CLIENT.BAS`. `make put ETH=IP` copies
    it with the server.
-2. Type `RUN "/BBS/CLIENT"`.
+2. On a Nexys4DDR, for SSH, copy `SSH-V4.0.2.BIN` of NiceMon's release to the card as
+   `NICE/SSH.BIN`. It has to be of the same version as the board's NiceMon. Without it the
+   client calls with telnet only. The MEGA65 needs no file.
+3. Type `RUN "/BBS/CLIENT"`.
 
 The bottom row always shows the keys that work, and the rows above it what the BBS says. ESC
 goes back a step everywhere.
@@ -152,7 +200,7 @@ The client starts with the BBSs that you call, up to 20, and every call ends the
 |---|---|
 | Up, down | Move the bar |
 | RETURN | Calls the BBS under the bar |
-| `N`, `E` | Adds a BBS, or changes the one under the bar: its name, its address, its port, and your user name there. RETURN goes to the next field, and up to the one before |
+| `N`, `E` | Adds a BBS, or changes the one under the bar: its name, its address, SSH or not, its port, and your user name there. RETURN goes to the next field, and up to the one before |
 | `D` | Deletes it, after a `Y` |
 | ESC | Leaves the client |
 
@@ -160,14 +208,21 @@ The address is an IP address, or a name if the network has a DNS server. With a 
 the entry you type only the password. Without one the BBS asks for it, and the first login
 puts it in the entry.
 
-The book is in `NICE/BBS/PHONE.TXT`, with lines `NAME|ADDRESS|PORT|USER` in ISO 8859-1. It
-never has a password. Without a card the client works too, but forgets the book when it ends.
+With SSH the client shows the fingerprint of the BBS's key at the first call, and sends
+nothing before you answer. `Y` keeps the key in the phone book. If another key answers later,
+the client ends the call, and says so. When the BBS really has a new key, set SSH to `N` in
+the entry, and then to `Y` again.
+
+The book is in `NICE/BBS/PHONE.TXT`, with lines `NAME|ADDRESS|PORT|USER|KEY` in ISO 8859-1.
+`KEY` is empty for telnet, and `SSH` for a key that is not known yet. The book of V0.7 works
+as it is, and its entries call with telnet until you change them. It never has a password. Without a card the client works too, but forgets the book when it ends.
 
 ### Log in
 
 If no one has the name that you give, `Y` registers it. The rules for passwords are those of
-[Call it](#call-it), and the client shows a `*` for each character. **The password goes over the
-network in the clear**, as with `telnet`, so use one that you have nowhere else.
+[Call it](#call-it), and the client shows a `*` for each character. **Without SSH the
+password goes over the network in the clear**, as with `telnet`, so use one that you have
+nowhere else.
 
 ### Read and write
 
@@ -205,7 +260,8 @@ drop it, or you leave the client.
 ### Its settings
 
 They are at the top of the program, as those of the BBS below. With an address in `HOST$`, and
-its port in `PORT`, the client calls that BBS at once when it starts. The two `DATA` lines are
+its port in `PORT`, the client calls that BBS at once when it starts, over telnet, or over SSH
+with `SSH` or the key's fingerprint in `HKEY$`. The two `DATA` lines are
 the shades of the 16 colors, red, green, and blue from 0 to 15, with little blue.
 
 ## Change the settings
@@ -219,7 +275,7 @@ its line after a `LOAD`:
 
 | Line | Setting |
 |---|---|
-| 10120 | `PORT`, the port |
+| 10120 | `PORT`, the port for telnet, and `SPORT`, the one for SSH. 0 turns one off |
 | 10170 | `TCLOSE`, the microseconds that a closing channel gets before it is reset, `RCLOSE`, those of a caller who got no session, and `SYNWAIT`, those that a handshake gets before it is reset |
 | 10140 | `WARN$`, a line of the banner that tells that telnet sends passwords in the clear, or `""` for none |
 | 10200 | `NCH`, the callers at once, 1 to 3 |
@@ -270,7 +326,8 @@ the file while the BBS is stopped, and everything counts as unseen.
 
 ## On the Internet
 
-Forward one outside port of the router to the BBS's port, 2323, for TCP only. Give the
+Forward one outside port of the router to the BBS's port for SSH, 2222, for TCP only, and
+none to telnet's, 2323, so that no password crosses the Internet in the clear. Give the
 board a fixed address on the LAN, so the forward keeps pointing at it. **Never forward
 port 4510**, NiceMon's link for development, which has no password, and use no DMZ and no
 UPnP for the board.
@@ -293,6 +350,13 @@ keeps each of them cheap:
 They are in [Change the settings](#change-the-settings). The counts are kept for `TMAX`,
 32, addresses, in memory only, and start afresh with the BBS. Register your own name
 before you open the port, or add it to `NOREG$` until you do.
+
+A caller of SSH over `ASES` or `ACON` is reset without a word, as a word would first take the
+work of a handshake.
+
+With NiceMon V4.0.2 a stranger can stop the whole BBS for 3 seconds at a time, up to `ACON`
+times a minute from each address: the board waits for a caller who breaks SSH to close
+(NiceMonMEGA65 #271). It harms nothing else, and a later NiceMon is to end it.
 
 The log grows by about 70 KB a day on the Internet, most of it scanners that connect and
 hang up, so look at the card's room now and then.

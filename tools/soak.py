@@ -2,7 +2,7 @@
 """A run of hours on the board, with callers from this PC who log in, read,
 post, and hang up at random (V0.6, step 5).
 
-Usage: tools/soak.py HOST HOURS [REPORT] [SEED]
+Usage: tools/soak.py [--ssh] HOST HOURS [REPORT] [SEED]
 
 The BBS is copied to the card and run with the files of the tests, as
 tools/board.py starts it, and with its own limits, but AREG, as every caller
@@ -14,7 +14,8 @@ some never quit and are logged off after IDLE. What any caller got that it
 did not expect, a line that took more than a minute, and an error that BASIC
 trapped, are written to REPORT, with a line of counts every ten minutes, and
 at the end the counts of the log file's kinds of lines. The board is left at
-READY., with the files of the run on its card.
+READY., with the files of the run on its card. With --ssh, one of the two callers
+at a time comes over SSH, with OpenSSH's ssh, and the other over telnet.
 """
 
 import collections
@@ -30,7 +31,8 @@ from typing import Counter, Dict, List, Optional, Set, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from board import TEST_LOG, Board, sd  # noqa: E402
-from bridge import BBS_PORT as PORT  # noqa: E402
+from bridge import BBS_PORT as PORT, SSH_PORT  # noqa: E402
+from sshcall import SshSocket  # noqa: E402
 
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "server.bas")
 PROMPT = "\r\n> "
@@ -73,8 +75,9 @@ def prepare(host: str) -> None:
 
 
 class Soak:
-    def __init__(self, host: str, report: str, seed: int) -> None:
+    def __init__(self, host: str, report: str, seed: int, ssh: bool) -> None:
         self.host = host
+        self.ssh = ssh
         self.out = open(report, "a", encoding="utf-8")
         self.rnd = random.Random(seed)
         self.lock = threading.Lock()
@@ -149,12 +152,18 @@ class Soak:
             self.busy.add(user)
             return user
 
-    def call(self) -> None:
+    def connect(self, ssh: bool) -> socket.socket:
+        if ssh:
+            self.add("calls with SSH")
+            return SshSocket(self.host, SSH_PORT, timeout=90)
+        return socket.create_connection((self.host, PORT), timeout=90)
+
+    def call(self, ssh: bool) -> None:
         user = self.pick_user()
         if user is None:
             return
         try:
-            with socket.create_connection((self.host, PORT), timeout=90) as s:
+            with self.connect(ssh) as s:
                 self.session(s, user)
         except (ConnectionRefusedError, ConnectionResetError, socket.timeout) as e:
             # NiceMon drops a SYN that finds no channel that listens
@@ -172,6 +181,10 @@ class Soak:
                     self.add(f"refused: {kind}")
                     time.sleep(60)      # and so the minute of ACON ends
                     return
+            if not text and isinstance(s, SshSocket):  # which gets no text
+                self.add("refused with SSH")
+                time.sleep(60)
+                return
             raise Unexpected(f"no banner: {text!r}")
         if self.rnd.random() < 0.01:    # one who never logs in
             self.add("no login")
@@ -272,13 +285,13 @@ class Soak:
         self.posts[user] = (start, count + 1)
         self.add("posts")
 
-    def caller(self) -> None:
+    def caller(self, ssh: bool) -> None:
         while not self.stop.is_set():
             self.stop.wait(self.rnd.uniform(5, 90))
             if self.stop.is_set():
                 return
             try:
-                self.call()
+                self.call(ssh)
             except Unexpected as e:
                 self.add("unexpected")
                 self.note(f"UNEXPECTED {e}")
@@ -303,7 +316,8 @@ class Soak:
         with Board(self.host, KEYS) as board:
             if not board.wait(f"^Port {PORT}, ", 120):
                 raise RuntimeError("no start: " + board.console)
-            threads = [threading.Thread(target=self.caller, daemon=True) for _ in range(2)]
+            threads = [threading.Thread(target=self.caller, args=(self.ssh and k == 1,), daemon=True)
+                       for k in range(2)]
             for t in threads:
                 t.start()
             end = self.start + hours * 3600
@@ -359,11 +373,13 @@ class Soak:
 
 
 def main(argv: List[str]) -> None:
+    ssh = "--ssh" in argv
+    argv = [a for a in argv if a != "--ssh"]
     if len(argv) < 3:
         sys.exit(__doc__)
     report = argv[3] if len(argv) > 3 else "soak.txt"
     seed = int(argv[4]) if len(argv) > 4 else 1
-    Soak(argv[1], report, seed).run(float(argv[2]))
+    Soak(argv[1], report, seed, ssh).run(float(argv[2]))
 
 
 if __name__ == "__main__":

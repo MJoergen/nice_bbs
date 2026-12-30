@@ -56,6 +56,9 @@ than 4 connections.
                         writes the lines of the settings and of the layers
     tools/board.py      the server on the board, for its tests
     tools/hostkey.py    a new host key for SSH, on the board's card
+    tools/sshcall.py    a caller with ssh, as a socket, for the tests on the board, corners.py, and soak.py
+    tools/corners.py    corner cases on the board, one after the other
+    tools/soak.py       a run of hours on the board, with callers at random
     Makefile            test, format, renumber, play, play-client, card, load, put, hostkey, board-test
 
 `NICEMON`, `../NiceMonMEGA65` by default, is a checkout of NiceMonMEGA65 with its
@@ -1302,8 +1305,22 @@ Steps, each with its tests:
    `DIR$("/", "SSH.BIN")` looks for the file. The words that are left, in niceemu with V4.0.2: 28300
    on the Nexys4DDR with SSH, 34500 there with telnet and no `SSH.BIN`, and 94900 on the MEGA65
    with SSH. The tests of the Nexys4DDR's ROM take `ROM32=FILE` and `SSHBIN=FILE`, or the checkout's.
-7. [ ] Runs on the R6, with `ssh`, PuTTY, and the client on the Nexys4DDR: the times of a round
+7. [x] Runs on the R6, with `ssh`, PuTTY, and the client on the Nexys4DDR: the times of a round
        during a handshake, `tools/corners.py` and `tools/soak.py` over SSH, and the README
+
+   On the R6 and the Nexys4DDR (2026-12-30, NiceMon V4.0.2, the R6's BASIC three commits newer,
+   with `TYPE` and `DIS` of a file). `make board-test` has the tests of SSH now, but those that need
+   raw packets or another host key. All its tests have passed, though not in one run: the first found a
+   stranger from the Internet on 2323, who took a channel of a test, and gaps in the tests.
+   A handshake takes 0.31 s, and holds a round up for 26 ms at most ([Risks](#risks-and-open-questions)). With all full,
+   27400 words are left with telnet and 18300 with SSH.
+   `tools/corners.py --ssh`: all 14 cases pass in 14 minutes, with no stall, and the free words stay
+   between 47000 and 53100. The client on the Nexys4DDR asks about the key 0.7 s after RETURN, logs
+   in, posts, and reads, and the next call takes the key from the book. It leaves 28100 words free.
+   `tools/soak.py --ssh`, an hour with a caller on each port: 40 calls, 18 of them with SSH, 51
+   posts, and no error. The slowest answer took 1.3 s, the free words stay between 48800 and 53100,
+   and the log has each call, login, and post.
+   PuTTY was tried as `plink` 0.81, not with its window.
 8. [ ] The router forwards to 2222 in place of 2323, and a run of some days on the Internet
 
 Not in it: a login with a key, which needs
@@ -1509,6 +1526,14 @@ The cases of V0.8, most with OpenSSH's `ssh` in a terminal, and the faults with 
   | `W` | 1.1 | 12 |
   | Logs in (V0.4), which takes 0.35 s | 9.6 | 18 |
   | Two log in at once (V0.4), 0.65 s for both | 18 | 25 |
+  | A handshake of SSH (V0.8), 0.31 s | 6.5 | 26 |
+  | Two handshakes at once (V0.8), 0.60 s for both | 12 | 37 |
+  | Reads a page of ASCII over SSH (V0.8) | 1.7 | 100 |
+  | Speaks no SSH, and does not close (V0.8) | 1.8 | 3013 |
+
+  The rows of V0.8 are of V4.0.2 (2026-12-30), where a round with nothing to do takes 1.4 with a
+  caller of SSH on, and a page of ASCII over telnet 89 at the longest. The last row is
+  [NiceMonMEGA65 #271](https://github.com/MJoergen/NiceMonMEGA65/issues/271).
 
   The rows of V0.4 are of V3.4 (2026-12-16), with `WADD` and `ROR` in the hash and an `ITER`
   of 300, where the others came out the same. Before those, a login took 1.3 s, and two

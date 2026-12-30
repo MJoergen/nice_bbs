@@ -7,26 +7,31 @@ HOST is the board's IP address. What runs on the board is stopped, and
 src/server.bas is copied to NICE/BBS on its card, as "make put" does. The
 messages are in TEST.MSG there, the log in TEST.LOG, the users in TEST.USR,
 and the forums in TEST.FRM, TEST02.MSG, and so on, which are deleted at the end. Left out are the tests of a peer
-that vanishes, of a full card, of no card, and of a Script from another
-address or with the board's sequence numbers. The tests of the times print
+that vanishes, of a full card, of no card, of a Script from another
+address or with the board's sequence numbers, and of a card with another host key. Those of SSH
+need a host key on the card, which stays (make hostkey). The tests of the times print
 them.
 """
 
 import os
 import re
+import socket
 import sys
 import tempfile
 import time
 import unittest
-from typing import List
+from typing import List, Type
 
 import test_bbs
+import test_ssh
 from test_bbs import LOAD, SOURCE
 
 # test_bbs has put tools/ in the path
 from board import TEST, TEST_LIST, TEST_LOG, TEST_PREFIX, TEST_SEEN, TEST_USERS, Board, sd
+from sshcall import SshSocket, host_key
 
 HOST = ""
+PUBLIC = ""                             # the board's host key, once a test has asked for it
 
 
 def delete_files() -> None:
@@ -57,6 +62,15 @@ def put_file(name: str, data: bytes) -> None:
         res = sd(HOST, "put", f.name, "BBS/" + name)
     if res.returncode:
         raise RuntimeError(res.stderr.decode())
+
+
+def board_key(bbs: Board) -> str:
+    """The public host key from the board itself, by a caller who goes when it has the key."""
+    global PUBLIC
+    if not PUBLIC:
+        PUBLIC = host_key(bbs.host, bbs.ssh_port)
+        time.sleep(1)
+    return PUBLIC
 
 
 def setUpModule() -> None:
@@ -129,6 +143,9 @@ class TestSysop(test_bbs.TestSysop):
 
     def setUp(self) -> None:
         delete_files()
+
+    def host_key(self, bbs: Board) -> str:  # type: ignore[override]
+        return board_key(bbs)
 
     def seen_file(self) -> str:
         """As log_file."""
@@ -212,6 +229,96 @@ class TestHostile(test_bbs.TestHostile):
 
     def setUp(self) -> None:
         delete_files()
+
+
+class BoardSsh(test_ssh.Calls):
+    """What the tests of SSH need of the board."""
+
+    boot = TestBbs.boot                 # type: ignore[assignment]
+
+    def setUp(self) -> None:
+        super().setUp()
+        delete_files()
+
+    def host_key(self, bbs: Board) -> str:  # type: ignore[override]
+        return board_key(bbs)
+
+
+class TestSsh(BoardSsh, test_ssh.TestSsh):
+    test_no_key = None                  # type: ignore[assignment]
+    test_key_fails = None               # type: ignore[assignment]
+
+    def test_time_of_handshake(self) -> None:
+        """Prints as test_time_of_round does, while callers come with SSH, one
+        and two at once, how long that takes them, and the rounds of pages over
+        SSH, and of a caller who speaks no SSH and does not close."""
+        bbs = self.open_t()
+        first = self.login(bbs)
+        self.post(first, "long", *["x" * 78] * 19)
+        print(flush=True)
+
+        def rounds(what: str) -> None:
+            mean, longest = self.ask(first, "t").split()
+            print(f"a round, {what}: {float(mean):.1f}, the longest {float(longest):.1f} ms", flush=True)
+
+        for count in (1, 1, 2, 2):
+            time.sleep(1)
+            self.ask(first, "t")
+            start = time.monotonic()
+            callers = [SshSocket(bbs.host, bbs.ssh_port) for _ in range(count)]
+            for s in callers:
+                self.until(s, "Your name: ")
+            took = time.monotonic() - start
+            rounds(f"handshakes at once {count}, {took:.2f} s")
+            for s in callers:
+                s.close()
+        time.sleep(1)
+        s = SshSocket(bbs.host, bbs.ssh_port)
+        self.until(s, "Your name: ")
+        self.enter(s, "bo")
+        for what, line in (("nothing to do, with a caller of SSH", ""), ("a page over SSH", "r 1")):
+            time.sleep(1)
+            self.ask(first, "t")
+            for _ in range(5):
+                if line:
+                    self.ask(s, line)
+                time.sleep(0.5)
+            rounds(what)
+        s.close()
+        time.sleep(1)
+        self.ask(first, "t")
+        with socket.create_connection((bbs.host, bbs.ssh_port), timeout=10) as raw:
+            raw.sendall(b"GET / HTTP/1.0\r\n\r\n")
+            self.assertTrue(bbs.wait("no call, SSH protocol error$"), bbs.console)
+            time.sleep(4)
+            rounds("no SSH, and no close")
+        self.assertNotRegex(bbs.console, r" in \d+$")
+
+    def open_t(self) -> test_bbs.Bbs:
+        """The BBS with T, which tells the mean and the longest round since the last T."""
+        return self.start(self.SSH + "@SET ITER = 300\r"
+                          "@START QL = TI: QS = TI: QK = 0: QM = 0\r"
+                          "@ROUND QD = TI - QL: QL = TI: QK = QK + 1: IF QD > QM THEN QM = QD\r"
+                          '@COMMAND IF C$ = "T" THEN PROCSEND(N, STR$((TI - QS) / QK / 1000) + " " + STR$(QM / 1000) + NL$)'
+                          ": QS = TI: QK = 0: QM = 0: ENDPROC\rRUN\r", "^Port ")
+
+
+class TestPorts(BoardSsh, test_ssh.TestPorts):
+    def no_answer(self, bbs: Board, busy: bool) -> None:  # type: ignore[override]
+        """The PC's TCP tries again while others of the port are on, and is
+        refused when there are none."""
+        error: Type[OSError] = TimeoutError if busy else ConnectionRefusedError
+        with self.assertRaises(error):
+            socket.create_connection((bbs.host, bbs.port), timeout=1).close()
+
+
+class TestSshLimits(BoardSsh, test_ssh.TestSshLimits):
+    test_faults = None                  # type: ignore[assignment]
+    test_stops = None                   # type: ignore[assignment]
+    test_handshakes_of_an_address = None  # type: ignore[assignment]
+    test_connections_of_an_address = None  # type: ignore[assignment]
+    test_not_closing = None             # type: ignore[assignment]
+    test_closes_in_a_page = None        # type: ignore[assignment]
 
 
 class TestStore(test_bbs.TestStore):

@@ -59,15 +59,16 @@ def fingerprint(public: str) -> str:
 class Ssh:
     """ssh in a terminal of its own, which knows the host by the key public."""
 
-    def __init__(self, port: int, public: str, tmp: str, user: str = "anna", *options: str) -> None:
+    def __init__(self, port: int, public: str, tmp: str, user: str = "anna", *options: str,
+                 host: str = "127.0.0.1") -> None:
         known = os.path.join(tmp, f"known{time.monotonic_ns()}")
         with open(known, "w") as f:
-            f.write(f"[127.0.0.1]:{port} {public}\n")
+            f.write(f"[{host}]:{port} {public}\n")
         self.master, slave = pty.openpty()
         settings = ["StrictHostKeyChecking=yes", f"UserKnownHostsFile={known}", "GlobalKnownHostsFile=/dev/null",
                     "IdentitiesOnly=yes", "IdentityFile=/dev/null", *options]
         self.process = subprocess.Popen(
-            ["ssh", "-F", "/dev/null", "-p", str(port), *(x for s in settings for x in ("-o", s)), f"{user}@127.0.0.1"],
+            ["ssh", "-F", "/dev/null", "-p", str(port), *(x for s in settings for x in ("-o", s)), f"{user}@{host}"],
             stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
         os.close(slave)
         self.out = b""                  # all that the terminal got
@@ -127,18 +128,19 @@ class Calls(test_bbs.Server):
         self.public = ""
 
     def ssh(self, bbs: Bbs, user: str = "anna", *options: str) -> Ssh:
-        self.public = self.public or public_key(self.card, self.tmp)
-        ssh = Ssh(bbs.ssh_port, self.public, self.tmp, user, *options)
+        self.public = self.public or self.host_key(bbs)
+        ssh = Ssh(bbs.ssh_port, self.public, self.tmp, user, *options, host=bbs.host)
         self.addCleanup(ssh.close)
         return ssh
 
     def ssh_login(self, bbs: Bbs, user: str = "anna") -> Ssh:
         """Logs in, or registers first."""
         s = self.ssh(bbs, user)
-        if f"  registered {user.upper()}\n" in bbs.console:
-            s.until("\r\nPassword: ")
-        else:
-            s.until("(Y/N)? ")
+        text, end = "", time.monotonic() + 30
+        while not text.endswith(("\r\nPassword: ", "(Y/N)? ")):
+            self.assertLess(time.monotonic(), end, text)
+            text += s.until("\0", 0.05)     # what there is
+        if text.endswith("(Y/N)? "):
             s.ask("y", "\r\nPassword: ")
             s.ask(PASSWORD, "\r\nAgain: ")
         self.assertIn(f"Welcome, {user.upper()}. ", s.ask(PASSWORD))
@@ -158,7 +160,7 @@ class Calls(test_bbs.Server):
         end = time.monotonic() + 10
         while (now := re.findall(r"^now (.*)$", bbs.console, re.M)[-1:]) != [" ".join(channels)]:
             self.assertLess(time.monotonic(), end, (channels, now, bbs.console))
-            time.sleep(0.02)
+            bbs.wait("^$a", 0.05)       # which reads the board's console meanwhile
 
 
 class TestSsh(Calls):
@@ -175,7 +177,7 @@ class TestSsh(Calls):
         """Register, post, and quit, and log in again. The terminal shows what is
         typed, but no password, and nothing of telnet."""
         bbs = self.start_ssh()
-        key = fingerprint(public_key(self.card, self.tmp))
+        key = fingerprint(self.host_key(bbs))
         self.assertIn(f"\nthe SSH host key is SHA256:\n{key[7:]}\n", bbs.console)
         s = self.ssh(bbs)
         self.assertTrue(bbs.wait("  1  \\S+ +connected with SSH$"), bbs.console)

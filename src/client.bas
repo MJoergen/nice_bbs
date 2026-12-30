@@ -9,7 +9,7 @@
 10070 NOSSH = HIMEM < 0x50000 AND HIMEM <> 0x4C400
 
 10100 REM ## The settings. A line typed after a LOAD changes one for the run.
-10110 VER$ = "V0.7"
+10110 VER$ = "V0.8"
 10120 REM The address of a BBS to call at the start, or "" for the phone book
 10130 HOST$ = "": PORT = 2323
 10132 REM "" for telnet, or "SSH", or the key that the BBS must have, SHA256:...
