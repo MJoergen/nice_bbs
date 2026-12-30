@@ -21,7 +21,7 @@ import unittest
 from typing import List, Tuple
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
-from bridge import CLIENT_KEYS, CLIENT_LOAD, NEXYS, PAUSE, SCREEN, LinkedClient  # noqa: E402
+from bridge import CLIENT_KEYS, CLIENT_LOAD, NEXYS, PAUSE, ROM, ROM32, SCREEN, SSHBIN, LinkedClient  # noqa: E402
 from format import listed  # noqa: E402
 from places import CLIENT  # noqa: E402
 import test_bbs  # noqa: E402
@@ -41,8 +41,9 @@ class Calls(unittest.TestCase):
         self.tmp = tmp.name
         self.card = shutil.copy(CARD, tmp.name)
 
-    def client(self, port: int, keys: str = CLIENT_KEYS, card: bool = True) -> LinkedClient:
-        client = LinkedClient(self.card if card else "", ("127.0.0.1", port), NEXYS + keys)
+    def client(self, port: int, keys: str = CLIENT_KEYS, card: bool = True, memory: str = NEXYS,
+               rom: str = ROM) -> LinkedClient:
+        client = LinkedClient(self.card if card else "", ("127.0.0.1", port), memory + keys, rom=rom)
         self.addCleanup(client.close)
         return client
 
@@ -197,7 +198,7 @@ class TestClient(Calls):
             free = re.findall(r"FREE ?(\d+)", client.console)   # the link may leave a #0E before it
             self.assertEqual(len(free), 1, client.console)
             print(free[0], "words free")
-            self.assertGreater(int(free[0]), 35000)
+            self.assertGreater(int(free[0]), 30000)
             self.assertNotRegex(bbs.console, r" in \d+$")
 
     def colors(self, client: LinkedClient) -> None:
@@ -556,7 +557,7 @@ class TestEditor(Calls):
         self.shows(client, r"^ Your message is not posted\. Leave and lose it\?$")
         client.type("n")
         self.shows(client, "^ RETURN Call")
-        client.type("nw\r10.0.0.2\r\r\r")
+        client.type("nw\r10.0.0.2\r\x7fn\r\r\r")
         self.shows(client, "^> w ")
         for again in (True, False):
             client.type("\r")
@@ -762,30 +763,39 @@ class TestBook(Calls):
         client.type("a b\r")
         self.shows(client, "^ It is an IP address or a name, with no blanks")
         client.type("\x7f" * 3 + "bbs.example.org\r")
+        self.shows(client, "^SSH .Y/N.: Y$")
+        client.type("\x7fx\r")
+        self.shows(client, "^ Y calls with SSH, and N with telnet")
+        client.type("\x7fn\r")
         self.shows(client, "^Port: 2323$")
         client.type("x\r")
         self.shows(client, "^ It is a number from 1 to 65535")
         client.type("\x1b[A")
+        self.shows(client, "^SSH .Y/N.: N$")
+        client.type("\x1b[A")
         self.shows(client, "^Address: bbs.example.org$")
-        client.type("\r" + "\x7f" * 5 + "23\r")
+        client.type("\r\r" + "\x7f" * 5 + "23\r")
         self.shows(client, "^Your user name: *$")
         client.type("bj\xf8rn\r")
-        row = r"^>.S\xf8rens {20}bbs\.example\.org {14}23     BJ\xd8RN$"
+        row = r"^>.S\xf8rens {20}bbs\.example\.org {9}tel  23     BJ\xd8RN$"
         self.shows(client, row)
         self.assertEqual(self.book(), "S\xf8rens|bbs.example.org|23|BJ\xd8RN\n")
-        client.type("n\x1bnTwo\r10.0.0.2\r\r\r")
-        self.shows(client, "^> Two .*2323$")
+        client.type("n\x1bnTwo\r10.0.0.2\r\r\r\r")
+        self.shows(client, "^> Two .*SSH  2222$")
         client.type("\x1b[A")
         self.shows(client, row)
-        client.type("e2\r\r\r\r")
+        client.type("e2\r\r\r\r\r")
         self.shows(client, "^> S\xf8rens2 ")
-        self.assertEqual(self.book(), "S\xf8rens2|bbs.example.org|23|BJ\xd8RN\nTwo|10.0.0.2|2323|\n")
+        self.assertEqual(self.book(), "S\xf8rens2|bbs.example.org|23|BJ\xd8RN\nTwo|10.0.0.2|2222||SSH\n")
         client.type("d")
         self.shows(client, r"^ Delete S\xf8rens2\?$")
         client.type("n")
         self.assertNotIn("Delete S", self.shows(client, "^> S\xf8rens2 (.*\n)+ RETURN Call"))
         client.type("dy")
         self.shows(client, "^> Two ")
+        self.assertEqual(self.book(), "Two|10.0.0.2|2222||SSH\n")
+        client.type("e\r\r\x7fn\r\r\r")
+        self.shows(client, "^> Two .*tel  2323$")
         self.assertEqual(self.book(), "Two|10.0.0.2|2323|\n")
         client.type("\x1b")
         self.shows(client, "^READY")
@@ -795,15 +805,16 @@ class TestBook(Calls):
 
     def test_file(self) -> None:
         """Lines that are no entries, which stay in the file, and no LF at its end."""
-        bad = ["no fields", "|1.2.3.4|2323|", "a|b c|2323|", "a|b|0|", "a|b|x|", "a|b|2323",
+        bad = ["no fields", "|1.2.3.4|2323|", "a|b c|2323|", "a|b|0|", "a|b|x|", "a|b|2323", "a|b|1||ssh", "a|b|1||SHA256:x", "a|b|1||",
                "n" * 25 + "|b|1|", "x" * 300]
-        self.put_book("\n".join(["one|1.2.3.4|1|", *bad, "", "two|b|65535|ANNA"]))
+        two = "two|b|65535|ANNA|SHA256:" + "k" * 43
+        self.put_book("\n".join(["one|1.2.3.4|1|", *bad, "", two]))
         client = self.client(1, CLIENT_LOAD + "RUN\r")
-        text = self.shows(client, r"^ Lines of PHONE\.TXT that are no entries: 9$", START)    # one is cut in two
-        self.assertRegex(text, r"\n> one .*\n  two .* 65535  ANNA\n\n")
+        text = self.shows(client, r"^ Lines of PHONE\.TXT that are no entries: 12$", START)    # one is cut in two
+        self.assertRegex(text, r"\n> one .* tel  1\n  two .* SSH  65535  ANNA\n\n")
         client.type("dy")
         self.shows(client, "^> two ")
-        self.assertEqual(self.book().split("\n"), ["two|b|65535|ANNA", *bad[:-1], "x" * 255, "x" * 45, ""])
+        self.assertEqual(self.book().split("\n"), [two, *bad[:-1], "x" * 255, "x" * 45, ""])
 
     def test_full(self) -> None:
         """More lines than the book has room for, so it does not write the file."""
@@ -824,7 +835,7 @@ class TestBook(Calls):
             lines = "".join(line.strip() + "\r" for line in f if line.strip())
         client = self.client(1, 'IP "10.0.0.9"\r' + lines + "RUN\r", card=False)
         self.shows(client, "^ Changes are not kept: .*card", START)
-        client.type("nTwo\r10.0.0.2\r\r\r")
+        client.type("nTwo\r10.0.0.2\r\x7fn\r\r\r")
         self.shows(client, "^> Two .*2323$")
         client.type("\r")
         self.shows(client, r"^ No BBS answers at 10\.0\.0\.2", 20)
@@ -895,6 +906,150 @@ class TestBook(Calls):
         self.shows(client, "^Your name:")
         client.type("\x1b")
         self.shows(client, r"^ The call is ended\.$")
+
+
+class TestSshCall(Calls):
+    """Calls with SSH, and the key of the BBS."""
+
+    BOARD = "My board|10.0.0.2|2222|"
+    FREE = CLIENT_LOAD + '@OVER PRINT "FREE"; FRE(0)\rRUN\r'
+
+    def bbs(self, settings: str = "") -> test_bbs.Bbs:
+        tmp = tempfile.mkdtemp(dir=self.tmp)
+        bbs = test_bbs.Bbs(shutil.copy(CARD, tmp), keys=test_bbs.LOAD + test_bbs.FAST + settings + "RUN\r")
+        self.addCleanup(bbs.close)
+        self.assertTrue(bbs.wait("^Port 2323, SSH 2222, ", START), bbs.console)
+        found = re.search("^the SSH host key is (SHA256:)\n(.*)$", bbs.console, re.M)
+        assert found, bbs.console
+        self.key = found[1] + found[2]
+        return bbs
+
+    def register(self, client: LinkedClient) -> None:
+        self.shows(client, "^Your name:", 20)
+        client.type(f"anna\ry{test_bbs.PASSWORD}\r{test_bbs.PASSWORD}\r")
+        self.shows(client, "^ RETURN Read", 20)
+
+    def leave(self, client: LinkedClient) -> int:
+        """The user leaves the call and the program, which has printed the free words."""
+        for shows in ("^ RETURN Open", "^ RETURN Call"):
+            client.type("\x1b")
+            self.shows(client, shows)
+        self.shows(client, r"^ The BBS ended the call\.$")
+        client.type("\x1b")
+        self.shows(client, "^READY")
+        return int(re.findall(r"FREE ?(\d+)", client.console)[0])
+
+    def test_first_call(self) -> None:
+        """The key is asked about before anything is sent. N keeps nothing, and Y
+        the key, with which the next call goes through."""
+        bbs = self.bbs()
+        self.put_book(self.BOARD + "|SSH\n")
+        client = self.client(bbs.ssh_port, self.FREE, memory="")
+        self.shows(client, "^> My board .* SSH  2222", START)
+        for _ in range(2):
+            client.type("\r")
+            text = self.shows(client, "^ Y It is right, keep it   N End the call", 20)
+            self.assertIn("\n This is the first call with SSH to this BBS. Its key is\n " + self.key + "\n Ask ", text)
+            client.type("x\r")                 # no answers
+            time.sleep(0.5)
+            client.type("n")
+            self.shows(client, r"^ The call is ended\.(.*\n)* RETURN Call")
+        self.assertEqual(self.book(), self.BOARD + "|SSH\n")
+        client.type("\r")
+        self.shows(client, "^ Calling ", 20)
+        client.type("y")                        # too early to be an answer
+        self.shows(client, "^ Y It is right", 20)
+        time.sleep(1)
+        self.shows(client, "^ Y It is right")
+        client.type("y")
+        self.register(client)
+        self.assertEqual(self.book(), self.BOARD + "ANNA|" + self.key + "\n")
+        for shows in ("^ RETURN Open", r"^ The BBS ended the call\.$"):
+            client.type("\x1b")
+            self.shows(client, shows)
+        client.type("\r")
+        self.shows(client, "^ Log in to My board as ANNA\n(.*\n)*Password:", 20)
+        client.type(test_bbs.PASSWORD + "\r")
+        self.shows(client, r"^ Welcome, ANNA\.(.*\n)* RETURN Read")
+        print(self.leave(client), "words free on a MEGA65 with SSH")
+        self.assertNotRegex(bbs.console, r" in \d+$")
+
+    def test_another_key(self) -> None:
+        """The call ends with no login. SSH set to N and to Y again takes the new key."""
+        bbs = self.bbs()
+        book = self.BOARD + "ANNA|SHA256:" + "k" * 43 + "\n"
+        self.put_book(book)
+        client = self.client(bbs.ssh_port, self.FREE, memory="")
+        self.shows(client, "^> My board", START)
+        client.type("\r")
+        text = self.shows(client, r"^ If the BBS has a new key, set SSH to N and then to Y again, with E\.", 20)
+        self.assertIn("\n The key is " + self.key + "\n and not the phone book's. It may be another computer, so nothing was sent.\n", text)
+        self.assertEqual(self.book(), book)
+        client.type("e")
+        self.shows(client, "^  Its key: SHA256:k{43}\n  SSH set to N")
+        client.type("\r\r\x7fn\r\x1b[A\x7fy\r\r\r")
+        self.shows(client, "^> My board .* SSH  2222   ANNA")
+        self.assertEqual(self.book(), self.BOARD + "ANNA|SSH\n")
+        client.type("\r")
+        self.shows(client, "^ Y It is right", 20)
+
+    def test_ends_while_asked(self) -> None:
+        bbs = self.bbs("@SET LOGIN = 3\r")
+        self.put_book(self.BOARD + "|SSH\n")
+        client = self.client(bbs.ssh_port, self.FREE, memory="")
+        self.shows(client, "^> My board", START)
+        client.type("\r")
+        self.shows(client, "^ Y It is right", 20)
+        self.shows(client, r"^ (The BBS ended the call|The connection was reset)\.(.*\n)* RETURN Call", 15)
+        client.type("\x1b")
+        self.shows(client, "^READY")
+
+    def test_no_ssh(self) -> None:
+        """What answers does not speak SSH, or nothing answers."""
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+        self.put_book(self.BOARD + "|SSH\n")
+        client = self.client(server.getsockname()[1], self.FREE, memory="")
+        self.shows(client, "^> My board", START)
+        client.type("\r")
+        server.settimeout(20)
+        s, _ = server.accept()
+        self.addCleanup(s.close)
+        s.sendall(test_bbs.BANNER + b"\r\n" * 60)
+        self.shows(client, r"^ SSH protocol error\.(.*\n)* RETURN Call", 30)
+        server.close()
+        client.type("\r")
+        self.shows(client, r"^ (No BBS answers at 10\.0\.0\.2, port 2222|The connection was reset)\.", 20)
+
+    @unittest.skipUnless(os.path.exists(ROM32) and os.path.exists(SSHBIN), "no ROM of the Nexys4DDR, or SSH.BIN")
+    def test_nexys(self) -> None:
+        """The Nexys4DDR's ROM has no SSH, and gets it from the card's SSH.BIN.
+        Without that file telnet works."""
+        bbs = self.bbs()
+        self.put_book(self.BOARD + "|SSH\n" + "Old|10.0.0.2|2323|\n")
+        client = self.client(bbs.ssh_port, self.FREE, rom=ROM32)
+        self.shows(client, "^> My board", START)
+        client.type("\r")
+        self.shows(client, r"^ SSH needs NiceMon's file SSH\.BIN in the folder NICE")
+        client.type("\x1b")
+        self.shows(client, "^READY")
+        client.close()
+        subprocess.run(["mcopy", "-i", self.card, SSHBIN, "::NICE/SSH.BIN"], check=True)
+        client = self.client(bbs.ssh_port, self.FREE, rom=ROM32)
+        self.shows(client, "^> My board", START)
+        client.type("\r")
+        self.shows(client, "^ Y It is right", 30)
+        client.type("y")
+        self.register(client)
+        free = self.leave(client)
+        print(free, "words free on a Nexys4DDR with SSH")
+        self.assertGreater(free, 20000)
+        self.assertNotRegex(bbs.console, r" in \d+$")
+        client.close()
+        client = self.client(bbs.port, self.FREE, rom=ROM32)    # telnet, with SSH.BIN there
+        self.shows(client, "^> My board", START)
+        client.type("\x1b[B\r")
+        self.shows(client, "^ Log in to Old\n(.*\n)*Your name:", 20)
 
 
 def main(argv: List[str]) -> None:

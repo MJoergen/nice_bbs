@@ -1,10 +1,19 @@
 10000 REM nice_bbs's client, for a MEGA65 or a Nexys4DDR (PLAN.md, V0.7). It needs
-10010 REM NiceMon V4.0.1 or later. RUN "/BBS/CLIENT" starts it, and ESC ends a call.
+10010 REM NiceMon V4.0.2 or later. RUN "/BBS/CLIENT" starts it, and ESC ends a call.
+
+10020 REM ## SSH on a Nexys4DDR is NiceMon's file SSH.BIN, below a lower HIMEM, which
+10030 REM clears the variables. A LOAD that finds no file ends the program.
+10040 TRAP 22000
+10050 F$ = "": IF HIMEM < 0x50000 THEN F$ = DIR$("/", "SSH.BIN"): DCLOSE
+10060 IF F$ <> "" THEN HIMEM = 0x4C400: LOAD "/SSH.BIN"
+10070 NOSSH = HIMEM < 0x50000 AND HIMEM <> 0x4C400
 
 10100 REM ## The settings. A line typed after a LOAD changes one for the run.
 10110 VER$ = "V0.7"
 10120 REM The address of a BBS to call at the start, or "" for the phone book
 10130 HOST$ = "": PORT = 2323
+10132 REM "" for telnet, or "SSH", or the key that the BBS must have, SHA256:...
+10134 HKEY$ = ""
 10140 REM The phone book's file, beside the program, and the most BBSs in it
 10150 BOOK$ = "PHONE.TXT": BMOST = 20
 10160 REM The characters of a line of input, and the bytes that wait to be read
@@ -22,22 +31,23 @@
 10240 REM The rows of the page, the remarks, the fields of a record, the labels of
 10250 REM the states, and the phone book with its lines that are no entries
 10260 PMAX = 22: RMAX = 3: TMAX = 60: EMOST = 20: EW = 76
-10270 DIM RM$(RMAX), FD$(6), LB$(8), FL$(4), FM(4), FV$(4)
+10270 DIM RM$(RMAX), FD$(6), LB$(8), FL$(5), FM(5), FV$(5)
 10275 DIM RT$(PMAX), RF(PMAX), RK(PMAX), LM(PMAX), TS(TMAX)
 10277 DIM SJ$(PMAX), WHO$(PMAX), EL$(EMOST)
-10280 DIM PN$(BMOST), PH$(BMOST), PP$(BMOST), PU$(BMOST), BL$(BMOST)
+10280 DIM PN$(BMOST), PH$(BMOST), PP$(BMOST), PU$(BMOST), PK$(BMOST), BL$(BMOST)
 10285 DIM CR(15), CG(15), CB(15)
 10287 FOR I = 0 TO 15: READ CR(I), CG(I), CB(I): NEXT I
 10290 FOR I = 1 TO 8: READ LB$(I): NEXT I
 10300 DATA "Your name", "Command", "Subject", "Text", "Register (Y/N)", "Password", "New password", "Again"
-10310 FOR I = 1 TO 4: READ FL$(I), FM(I): NEXT I
-10320 DATA "Name", 24, "Address", 64, "Port", 5, "Your user name", 16
+10310 FOR I = 1 TO 5: READ FL$(I), FM(I): NEXT I
+10320 DATA "Name", 24, "Address", 64, "Port", 5, "Your user name", 16, "SSH (Y/N)", 1
 10330 LF$ = CHR$(10): NL$ = CHR$(13) + LF$
 10340 DONE = 0: LIVE = 0: BUSY = 0: FAIL = 0: BAD = 0: E$ = "": KQ$ = "": MODE = 0
 10350 IN$ = "": CP = 0: ST = 0: NP = 0: OP = 0: FRESH = 0: NM = 0: SM = 0: BT = 0
 10360 LA$ = "": MX = LMAX: HIDE = 0: US$ = "": CF = 0: FT$ = "": CE = 0: BAR = 1: BN$ = ""
 10365 VW = 0: WANT = 0: BR = 0: LC = 0: OL = 0: TD = 0: CUR = 0: LAST = 0: LF = 0
 10367 DRAFT = 0: EDIT = 0: SS = 0: SR = 0: AGAIN = 0: QUIT = 0: LATE$ = "": EX = 0: EY = 0: DM = 0: DW = 0: DB$ = "": DA$ = "": CS$ = "": CA$ = ""
+10369 KOK = 0: ASKING = 0: NK$ = "": FK$ = ""
 10370 TN% = 0: UL% = 0: XQ% = 0: XC% = 0: XK% = 0: XI% = 0
 10380 IF PEEK(0xFFFFFFB0) = 0 THEN DHCP
 10390 IF PEEK(0xFFFFFFB0) = 0 THEN PRINT "The client needs an IP address": END
@@ -83,6 +93,7 @@
 11150 REM ## A key of a call. ESC goes back, which the BBS has an answer for, but at
 11160 REM the name and during an answer it ends the call.
 11170 DEF PROCCALLKEY(K)
+11175  IF ASKING THEN PROCTRUST(K): ENDPROC
 11180  IF K = 27 AND (BUSY OR ST = 1) THEN PROCOVER("The call is ended."): ENDPROC
 11185  IF EDIT THEN PROCEDITOR(K): ENDPROC
 11187  IF ST = 2 THEN PROCMENUKEY(K): ENDPROC
@@ -717,7 +728,8 @@
 17960  SS = 0
 17970 ENDPROC
 
-18000 REM ### The phone book, the BC lines NAME|HOST|PORT|USER of a file. Its lines
+18000 REM ### The phone book, the BC lines NAME|HOST|PORT|USER of a file, and behind
+18005 REM that, for SSH, |SSH or | and the key of the BBS once it is known, PK$. Lines
 18010 REM that are no entries, BL$, are written back as they were. RO$: why the book
 18020 REM is not written, as when it could not be read, or "".
 18030 DEF PROCREADBOOK
@@ -740,20 +752,23 @@
 
 18200 REM ## A line of the file
 18210 DEF PROCENTRY(A$)
-18220  LOCAL I
+18220  LOCAL I, K$
 18230  BAD = 0: PROCSPLIT(A$, 4)
+18235  I = INSTR(FD$(4), "|")
+18237  IF I > 0 THEN K$ = MID$(FD$(4), I + 1): FD$(4) = LEFT$(FD$(4), I - 1): IF K$ <> "SSH" AND (LEFT$(K$, 7) <> "SHA256:" OR LEN(K$) <> 50) THEN BAD = 1
 18240  FOR I = 1 TO 4
 18250   IF BAD = 0 THEN IF FNWRONG$(I, FD$(I)) <> "" THEN BAD = 1
 18260  NEXT I
-18270  IF BAD = 0 AND BC < BMOST THEN BC += 1: PN$(BC) = FD$(1): PH$(BC) = FD$(2): PP$(BC) = FD$(3): PU$(BC) = UPPER$(FD$(4)): ENDPROC
+18270  IF BAD = 0 AND BC < BMOST THEN BC += 1: PN$(BC) = FD$(1): PH$(BC) = FD$(2): PP$(BC) = FD$(3): PU$(BC) = UPPER$(FD$(4)): PK$(BC) = K$: ENDPROC
 18280  IF BX < BMOST THEN BX += 1: BL$(BX) = A$ ELSE RO$ = "Changes are not kept: " + BOOK$ + " has too many lines."
 18290 ENDPROC
 
-18300 REM ## What is wrong with A$ as the field I of an entry, or ""
+18300 REM ## What is wrong with A$ as the field I of an entry, or "". 5 is SSH's.
 18310 DEF FNWRONG$(I, A$)
 18320  IF INSTR(A$, "|") > 0 THEN = "It cannot have a |."
 18330  IF LEN(A$) > FM(I) THEN = "It has up to " + STR$(FM(I)) + " characters."
 18340  IF I = 4 THEN = ""
+18345  IF I = 5 THEN IF A$ = "Y" OR A$ = "N" THEN = "" ELSE = "Y calls with SSH, and N with telnet, which sends your password in the clear."
 18350  IF A$ = "" THEN = "It cannot be empty."
 18360  IF I = 2 AND INSTR(A$, " ") > 0 THEN = "It is an IP address or a name, with no blanks."
 18370  IF I <> 3 THEN = ""
@@ -768,7 +783,7 @@
 18450  FAIL = 0
 18460  DOPEN#1, BOOK$, W
 18470  DO WHILE I < BC AND FAIL = 0
-18480   I += 1: PRINT#1, PN$(I); "|"; PH$(I); "|"; PP$(I); "|"; PU$(I)
+18480   I += 1: PRINT#1, PN$(I); "|"; PH$(I); "|"; PP$(I); "|"; PU$(I); LEFT$("|", LEN(PK$(I))); PK$(I)
 18490  LOOP
 18500  I = 0
 18510  DO WHILE I < BX AND FAIL = 0
@@ -792,7 +807,7 @@
 18670  MODE = 0: BN$ = "Phone book": CF = 0: CE = 0
 18680  BAR = MAX(MIN(BAR, BC), 1)
 18690  PROCTITLE
-18700  FRESH = 1: PROCTOP("  NAME                      ADDRESS                      PORT   USER")
+18700  FRESH = 1: PROCTOP("  NAME                      ADDRESS                 VIA  PORT   USER")
 18710  IF BC = 0 THEN PROCADD("  The phone book is empty. N adds a BBS.", 15)
 18720  DO WHILE I < BC
 18730   I += 1: PROCADD(FNENTRY$(I), 15)
@@ -803,7 +818,7 @@
 18780 ENDPROC
 
 18790 REM ##
-18800 DEF FNENTRY$(I) = "  " + FNFILL$(PN$(I), 24) + "  " + FNFILL$(PH$(I), 27) + "  " + FNFILL$(PP$(I), 5) + "  " + PU$(I)
+18800 DEF FNENTRY$(I) = "  " + FNFILL$(PN$(I), 24) + "  " + FNFILL$(PH$(I), 22) + "  " + MID$("telSSH", 1 + 3 * ABS(PK$(I) <> ""), 3) + "  " + FNFILL$(PP$(I), 5) + "  " + PU$(I)
 18810 DEF FNFILL$(A$, W) = LEFT$(A$ + STRING$(W, " "), W)
 
 18820 REM ## The bar on its entry, or that entry without it
@@ -825,7 +840,7 @@
 18960  IF BC = 0 THEN ENDPROC
 18970  IF K$ = "E" THEN PROCFORM(BAR)
 18980  IF K$ = "D" THEN MODE = 2: NM = 0: PROCREMARK("Delete " + PN$(BAR) + "?"): PROCTIDY: PROCKEYS("Y Delete   N Keep")
-18990  IF K = 13 THEN CE = BAR: BN$ = PN$(BAR): HOST$ = PH$(BAR): PORT = VAL(PP$(BAR)): PROCCALL
+18990  IF K = 13 THEN CE = BAR: BN$ = PN$(BAR): HOST$ = PH$(BAR): PORT = VAL(PP$(BAR)): HKEY$ = PK$(BAR): PROCCALL
 19000 ENDPROC
 
 19001 REM ##
@@ -842,56 +857,68 @@
 19060  IF K <> 89 AND K <> 121 THEN PROCBOOK: ENDPROC
 19070  I = BAR: BC -= 1
 19080  DO WHILE I <= BC
-19090   PN$(I) = PN$(I + 1): PH$(I) = PH$(I + 1): PP$(I) = PP$(I + 1): PU$(I) = PU$(I + 1): I += 1
+19090   PN$(I) = PN$(I + 1): PH$(I) = PH$(I + 1): PP$(I) = PP$(I + 1): PU$(I) = PU$(I + 1): PK$(I) = PK$(I + 1): I += 1
 19100  LOOP
 19110  PROCWRITEBOOK
 19120  PROCBOOK
 19130 ENDPROC
 
 19140 REM ## The form of the entry FE, a new one or one of the book. FQ: its field
-19150 REM that is typed.
+19150 REM that is typed, of those in the order of FNFIELD, and FK$ the entry's PK$.
 19160 DEF PROCFORM(I)
 19170  MODE = 1: FE = I: FQ = 1: NM = 0
-19180  FV$(1) = "": FV$(2) = "": FV$(3) = "2323": FV$(4) = ""
-19190  IF I <= BC THEN FV$(1) = PN$(I): FV$(2) = PH$(I): FV$(3) = PP$(I): FV$(4) = PU$(I)
+19180  FV$(1) = "": FV$(2) = "": FV$(3) = "2222": FV$(4) = "": FV$(5) = "Y": FK$ = "SSH"
+19190  IF I <= BC THEN FV$(1) = PN$(I): FV$(2) = PH$(I): FV$(3) = PP$(I): FV$(4) = PU$(I): FK$ = PK$(I): FV$(5) = MID$("NY", 1 + ABS(FK$ <> ""), 1)
 19200  PROCFIELDS
 19210  PROCKEYS("RETURN Next   UP Back   ESC Drop")
 19220 ENDPROC
 
 19230 REM ##
+19235 DEF FNFIELD(Q) = VAL(MID$("12534", Q, 1))
 19240 DEF PROCFIELDS
-19250  LOCAL I
+19250  LOCAL I, J
 19260  FRESH = 1
 19270  IF FE > BC THEN PROCTOP(" A new BBS") ELSE PROCTOP(" Change " + PN$(FE))
-19280  FOR I = 1 TO 4
-19290   PROCADD("  " + FNFILL$(FL$(I), 16) + FV$(I), 15 - 8 * ABS(I = FQ))
+19280  FOR I = 1 TO 5
+19290   J = FNFIELD(I): PROCADD("  " + FNFILL$(FL$(J), 16) + FV$(J), 15 - 8 * ABS(I = FQ))
 19300  NEXT I
 19310  PROCADD("", 15): PROCADD("  With no user name, the BBS asks for it, and the first login puts it here.", 15)
+19315  IF LEN(FK$) > 3 THEN PROCADD("", 15): PROCADD("  Its key: " + FK$, 15): PROCADD("  SSH set to N, and then to Y again, forgets it.", 15)
 19320  PROCTIDY
-19330  HIDE = 0: PROCTYPE(FL$(FQ), FV$(FQ), FM(FQ))
+19330  HIDE = 0: J = FNFIELD(FQ): PROCTYPE(FL$(J), FV$(J), FM(J))
 19340 ENDPROC
 
 19350 REM ##
 19360 DEF PROCFORMKEY(K)
-19370  LOCAL A$
+19370  LOCAL A$, J
 19380  IF K = 27 THEN NM = 0: PROCBOOK: ENDPROC
 19390  IF K <> 13 AND K <> KUP AND K <> KDOWN THEN PROCEDIT(K): ENDPROC
-19400  NM = 0: FV$(FQ) = TRIM$(IN$)
-19410  IF FQ = 4 THEN FV$(4) = UPPER$(FV$(4))
+19400  NM = 0: J = FNFIELD(FQ): FV$(J) = TRIM$(IN$)
+19410  IF J > 3 THEN FV$(J) = UPPER$(FV$(J))
 19420  IF K = KUP THEN FQ = MAX(FQ - 1, 1): PROCFIELDS: ENDPROC
-19430  A$ = FNWRONG$(FQ, FV$(FQ))
+19430  A$ = FNWRONG$(J, FV$(J))
 19440  IF A$ <> "" THEN PROCREMARK(A$): PROCFIELDS: ENDPROC
-19450  IF FQ < 4 THEN FQ += 1: PROCFIELDS: ENDPROC
+19445  IF J = 5 THEN PROCVIA
+19450  IF FQ < 5 THEN FQ += 1: PROCFIELDS: ENDPROC
 19460  IF K = KDOWN THEN PROCFIELDS: ENDPROC
 19470  BC = MAX(BC, FE): BAR = FE
-19480  PN$(FE) = FV$(1): PH$(FE) = FV$(2): PP$(FE) = FV$(3): PU$(FE) = FV$(4)
+19480  PN$(FE) = FV$(1): PH$(FE) = FV$(2): PP$(FE) = FV$(3): PU$(FE) = FV$(4): PK$(FE) = FK$
 19490  PROCWRITEBOOK
 19500  PROCBOOK
 19510 ENDPROC
 
+19520 REM ## The answer to SSH, FV$(5), changes the port too, if it is the other's
+19530 DEF PROCVIA
+19540  IF FV$(5) = "N" THEN FK$ = "": IF FV$(3) = "2222" THEN FV$(3) = "2323"
+19550  IF FV$(5) = "Y" AND FK$ = "" THEN FK$ = "SSH": IF FV$(3) = "2323" THEN FV$(3) = "2222"
+19560 ENDPROC
+
 20000 REM ### The network, on channel 1. HI: the BBS has answered @CLIENT, or -1
 20010 REM once that is sent. RS$: a line that has begun, and SKIP: it is too long.
 20020 REM CE: the entry of the phone book, or 0, and NAMED: its user name was sent.
+20022 REM HKEY$: "" for telnet, or what the key has to be, or SSH when it is not known.
+20024 REM KOK: 1 when it is right, before which nothing is read or sent. ASKING: 1 while
+20026 REM the user is asked about the key NK$.
 20030 DEF PROCCALL
 20040  US$ = "": CF = 0: FT$ = "": MC = 0: NW = 0: ST = 1: KQ$ = "": NAMED = 0
 20050  HI = 0: RS$ = "": SKIP = 0: TN% = 0: UL% = 0
@@ -900,7 +927,10 @@
 20080  NM = 0: PROCREMARK("Calling " + HOST$ + "..."): PROCTIDY: NM = 0
 20090  PROCKEYS("ESC End the call")
 20100  LIVE = 1: QUIT = 0: BUSY = 1: BT = 0: FRESH = 1: FAIL = 0
-20110  TCP OPEN#1, HOST$, PORT, RSIZE, 512
+20102  KOK = HKEY$ = ""
+20104  IF HKEY$ <> "" AND NOSSH THEN PROCOVER("SSH needs NiceMon's file SSH.BIN in the folder NICE of the card, on this board."): ENDPROC
+20106  REM The login of SSH is @, which is no name, so the BBS asks, once the key is right
+20110  IF KOK THEN TCP OPEN#1, HOST$, PORT, RSIZE, 512 ELSE TCP OPEN#1, "@@" + HOST$, PORT, RSIZE, 512, SSH
 20120  IF FAIL THEN PROCOVER(E$)
 20130 ENDPROC
 
@@ -909,7 +939,7 @@
 20210 DEF PROCOVER(A$)
 20215  LOCAL K$
 20220  PROCHANGUP
-20230  LIVE = 0: BUSY = 0: KQ$ = ""
+20230  LIVE = 0: BUSY = 0: KQ$ = "": ASKING = 0
 20235  LATE$ = ""
 20237  DO
 20238   GET K$
@@ -930,9 +960,14 @@
 20410 REM no byte that comes after the last read is lost.
 20420 DEF PROCNET
 20430  LOCAL A$, S
+20435  FAIL = 0
 20440  S = TCPSTATE(1)
-20450  A$ = TCP$(1)
+20442  REM A failure of SSH is an error, and 6 its handshake
+20444  IF S = 6 AND FAIL = 0 THEN ENDPROC
+20446  IF KOK = 0 AND FAIL = 0 AND (S = 2 OR S = 3) THEN PROCCHECK(S): ENDPROC
+20450  IF KOK AND FAIL = 0 THEN A$ = TCP$(1)
 20460  IF A$ <> "" THEN PROCTAKE(A$): ENDPROC
+20465  IF FAIL THEN PROCOVER(E$ + "."): ENDPROC
 20470  IF S = 1 OR S = 2 THEN ENDPROC
 20480  A$ = "The BBS ended the call."
 20490  IF S = -53 THEN A$ = "No BBS answers at " + HOST$ + ", port " + STR$(PORT) + "."
@@ -942,6 +977,38 @@
 20510  IF S = -55 THEN A$ = "No answer from " + HOST$ + "."
 20520  PROCOVER(A$)
 20530 ENDPROC
+
+20540 REM ## The key of the BBS, when the connection of SSH is up, in state S
+20542 DEF PROCCHECK(S)
+20544  IF ASKING AND S = 2 THEN ENDPROC
+20546  IF ASKING THEN PROCOVER("The BBS ended the call."): ENDPROC
+20548  NK$ = TCPKEY$(1)
+20550  IF NK$ = HKEY$ THEN KOK = 1: ENDPROC
+20552  IF HKEY$ <> "SSH" THEN PROCANOTHER: ENDPROC
+20554  NM = 0: PROCREMARK("This is the first call with SSH to this BBS. Its key is")
+20556  PROCREMARK(NK$)
+20558  PROCREMARK("Ask its sysop if that is right, as it could be another computer.")
+20560  FRESH = 0: PROCTIDY: FRESH = 1
+20562  PROCKEYS("Y It is right, keep it   N End the call")
+20563  REM A key typed before the question was seen is no answer
+20564  ASKING = 1: BUSY = 0: KQ$ = ""
+20566 ENDPROC
+
+20568 REM ##
+20570 DEF PROCANOTHER
+20572  NM = 0: PROCREMARK("The key is " + NK$)
+20574  PROCREMARK("and not the phone book's. It may be another computer, so nothing was sent.")
+20576  PROCOVER("If the BBS has a new key, set SSH to N and then to Y again, with E.")
+20578 ENDPROC
+
+20580 REM ## The answer to PROCCHECK's question
+20582 DEF PROCTRUST(K)
+20584  IF K = 27 OR K = 78 OR K = 110 THEN NM = 0: PROCOVER("The call is ended."): ENDPROC
+20586  IF K <> 89 AND K <> 121 THEN ENDPROC
+20588  ASKING = 0: KOK = 1: BUSY = 1: HKEY$ = NK$: NM = 0
+20590  IF CE > 0 THEN PK$(CE) = NK$: IF RO$ = "" THEN PROCWRITEBOOK
+20592  PROCTIDY: PROCKEYS("ESC End the call")
+20594 ENDPROC
 
 20600 REM ## Cuts what came into lines. No line of the BBS has over 200 characters.
 20610 DEF PROCTAKE(A$)

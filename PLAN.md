@@ -1294,7 +1294,14 @@ Steps, each with its tests:
    These calls also showed a fault: with SSH, a caller who closed with text on its way kept its
    channel until `LOGIN` or `IDLE`, as the text can never go. Now it is `lost, closed by the caller`
    when nothing went for `TCLOSE`, 5 s.
-6. [ ] The client: SSH, the fifth field, the key, and `SSH.BIN`
+6. [x] The client: SSH, the fifth field, the key, and `SSH.BIN`
+
+   The form asks for SSH before the port, and changes the port between 2222 and 2323 with it. The
+   list has the column `VIA`. A `Y` that was typed before the question of the key is on the screen
+   is no answer. `HKEY$` is the setting for a call with `HOST$`, "" for telnet as before.
+   `DIR$("/", "SSH.BIN")` looks for the file. The words that are left, in niceemu with V4.0.2: 28300
+   on the Nexys4DDR with SSH, 34500 there with telnet and no `SSH.BIN`, and 94900 on the MEGA65
+   with SSH. The tests of the Nexys4DDR's ROM take `ROM32=FILE` and `SSHBIN=FILE`, or the checkout's.
 7. [ ] Runs on the R6, with `ssh`, PuTTY, and the client on the Nexys4DDR: the times of a round
        during a handshake, `tools/corners.py` and `tools/soak.py` over SSH, and the README
 8. [ ] The router forwards to 2222 in place of 2323, and a run of some days on the Internet

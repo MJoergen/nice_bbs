@@ -44,6 +44,9 @@ NICEMON = os.path.abspath(os.environ.get("NICEMON", os.path.join(REPO, "..", "Ni
 NICEEMU = os.path.join(NICEMON, "nice_cpu", "emulator", "zig-out", "bin", "niceemu")
 # ROM=FILE has the tests run on another ROM than the checkout's, such as a release's
 ROM = os.environ.get("ROM") or os.path.join(NICEMON, "build", "rom_test.bin")
+# The Nexys4DDR's ROM, for its client with SSH, and the SSH.BIN of the same version
+ROM32 = os.environ.get("ROM32") or os.path.join(NICEMON, "build", "rom_test_32k.bin")
+SSHBIN = os.environ.get("SSHBIN") or os.path.join(NICEMON, "tls", "build", "ssh.bin")
 WINDOWED = os.path.join(REPO, "build", "emu", "bin", "niceemu")
 for _path, _how in ((NICEEMU, f"make -C {NICEMON}/nice_cpu/emulator build"),
                     (ROM, f"make -C {NICEMON} build/rom_test.bin")):
@@ -276,6 +279,7 @@ class Bbs:
     host = "127.0.0.1"                  # where a caller connects
     caller = "10.0.0.2"                 # and what the board sees
     source = SOURCE                     # the program, whose places the keys name
+    rom = ROM
 
     def __init__(self, card: str, port: int = 0, keys: str = KEYS, window: bool = False,
                  ssh_port: int = 0) -> None:
@@ -298,7 +302,7 @@ class Bbs:
         self.echo = False               # whether the console goes to stdout too
         self.start([*(["--sd0", card] if card else []),
                     "--eth-udp", f"127.0.0.1:{self.peer.emu_port}",
-                    "--eth-peer", f"127.0.0.1:{self.peer.port}", ROM], window)
+                    "--eth-peer", f"127.0.0.1:{self.peer.port}", self.rom], window)
         for target in (self.peer.run, self.read):
             threading.Thread(target=target, daemon=True).start()
         for server, board_port in ((self.server, BBS_PORT), (self.ssh_server, SSH_PORT)):
@@ -408,16 +412,20 @@ class LinkedBbs(Bbs):
 
 
 class Client(Bbs):
-    """niceemu with the client, whose calls to port 2323 of 10.0.0.2 go to target."""
+    """niceemu with the client, whose calls to port 2323 or 2222 of 10.0.0.2 go to
+    target, or those to 2222 to ssh_target."""
 
     source = CLIENT
 
-    def __init__(self, card: str, target: Tuple[str, int], keys: str = CLIENT_KEYS, window: bool = False) -> None:
-        self.target = target
+    def __init__(self, card: str, target: Tuple[str, int], keys: str = CLIENT_KEYS, window: bool = False,
+                 rom: str = ROM, ssh_target: Optional[Tuple[str, int]] = None) -> None:
+        self.targets = {BBS_PORT: target, SSH_PORT: ssh_target or target}
+        self.rom = rom
         super().__init__(card, keys=keys, window=window)
 
     def start(self, args: List[str], window: bool) -> None:
-        self.peer.listen(BBS_PORT, lambda: Outgoing(self.target))
+        self.peer.listen(BBS_PORT, lambda: Outgoing(self.targets[BBS_PORT]))
+        self.peer.listen(SSH_PORT, lambda: Outgoing(self.targets[SSH_PORT]))
         super().start(args, window)
 
 
@@ -437,7 +445,8 @@ def main(argv: Optional[List[str]] = None) -> None:
         sys.exit(f"no {WINDOWED}: 'make emu' builds it")
     if args.call:
         host, _, port = args.call.rpartition(":")
-        with Client(args.card, (host or "127.0.0.1", int(port)), window=True) as client:
+        host = host or "127.0.0.1"
+        with Client(args.card, (host, int(port)), window=True, ssh_target=(host, args.ssh_port)) as client:
             try:
                 client.emu.wait()
             except KeyboardInterrupt:

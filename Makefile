@@ -80,7 +80,7 @@ CALL ?= $(PLAYPORT)
 play-client: build/card.img $(EMU)
 	@test -e build/client.img || cp build/card.img build/client.img
 	@mcopy -o -i build/client.img src/client.bas ::NICE/BBS/CLIENT.BAS
-	@$(PYTHON) tools/bridge.py --call $(CALL) build/client.img
+	@$(PYTHON) tools/bridge.py --call $(CALL) --ssh-port $(PLAYSSH) build/client.img
 
 card: build/card.img
 
