@@ -29,7 +29,7 @@ ALONE = {"TestCallers.test_who", "TestLogin.test_wrong", "TestLogin.test_others_
          "TestQueue.test_stuck", "TestQueue.test_last_words", "TestSysop.test_new_password"}
 # The parts of a test's cases, at about 15 s each
 SPLIT = {"TestStore.test_damaged": 5, "TestUsers.test_damaged": 5, "TestForums.test_damaged_list": 4,
-         "TestForums.test_list": 3}
+         "TestForums.test_list": 3, "TestPorts.test_ports": 4}
 SLOWEST = 5                             # how many are listed at the end
 TIMES = os.path.join(HERE, "..", "build", "times.json")
 

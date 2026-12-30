@@ -752,8 +752,8 @@ class TestCallers(Server):
         self.assertNotIn("gone, reset", bbs.console)
 
     def test_not_full(self) -> None:
-        """50 callers one after another on the last channel: there is room
-        for each, as the fourth channel stops before the last one listens."""
+        """50 callers one after another while two others are on: there is room
+        for each, on whichever channel it comes."""
         bbs = self.start()
         self.login(bbs)
         self.login(bbs, "bo")
@@ -1362,6 +1362,115 @@ class TestLogin(Server):
         self.assertNotIn("secre", bbs.console)
 
 
+class TestPorts(Server):
+    """Two ports, both of telnet, on the board's four channels."""
+
+    TWO = LOAD + "@SET SPORT = 2222\r"
+    # The state and the port of each channel, 1 for SPORT, in a line when one changes
+    WATCH = ('@SET WA$ = ""\r@ROUND A$ = "": FOR N = 1 TO NF: A$ += " " + STR$(TCPSTATE(N)) + "/" + STR$(LI(N)): NEXT N\r'
+             '@ROUND IF A$ <> WA$ THEN WA$ = A$: PRINT "now"; A$\r')
+
+    def dial(self, bbs: Bbs, second: bool, answer: bytes = BANNER) -> socket.socket:
+        """A caller of PORT, or of the second port, who gets the answer. A port has
+        no listener for a round of the loop or two after another caller came."""
+        end = time.monotonic() + 10
+        while True:
+            s = socket.create_connection((bbs.host, bbs.ssh_port if second else bbs.port), timeout=10)
+            self.addCleanup(s.close)
+            try:
+                got = get(s, len(answer))
+            except ConnectionResetError:
+                got = b""
+            if got or time.monotonic() > end:
+                self.assertEqual(got, answer, bbs.console)
+                return s
+            s.close()
+            time.sleep(0.02)
+
+    def no_answer(self, bbs: Bbs, busy: bool) -> None:
+        """Nothing listens on PORT. NiceMon passes over a caller while others of
+        the port are on, busy, and the caller's TCP tries again. With no others it
+        resets the caller."""
+        with socket.create_connection((bbs.host, bbs.port), timeout=1) as s:
+            with self.assertRaises(TimeoutError if busy else ConnectionResetError):
+                s.recv(1)
+            # A reset, so that the bridge does not go on trying
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+
+    def listens(self, bbs: Bbs, *channels: str) -> None:
+        """Waits for the channels to be as told, 5/1 for one that listens on SPORT."""
+        end = time.monotonic() + 10
+        while (now := re.findall(r"^now (.*)$", bbs.console, re.M)[-1:]) != [" ".join(channels)]:
+            self.assertLess(time.monotonic(), end, (channels, now, bbs.console))
+            time.sleep(0.02)
+
+    def test_ports(self) -> None:
+        """Every order of three callers of the two ports. The fourth is told on
+        SPORT that the board is full, and on PORT nobody answers. When one has left,
+        both ports have room again."""
+        for order in part(tuple(range(8))):
+            with self.subTest(order=order):
+                bbs = self.start(self.TWO + "RUN\r", "^Port 2323, 2222, Q stops")
+                callers = []
+                for k, name in enumerate(("anna", "bo", "carl")):
+                    s = self.dial(bbs, bool(order >> k & 1))
+                    self.assertIn(f"Welcome, {name.upper()}. ", self.enter(s, name))
+                    callers.append(s)
+                for _ in range(2):
+                    s = self.dial(bbs, True, FULL % b"3 callers")
+                    self.assertEqual(self.rest(s), "")
+                    s.close()
+                    time.sleep(0.2)     # until the channel listens again
+                self.no_answer(bbs, order < 7)
+                self.assertIn("turned away, the board is full", bbs.console)
+                self.ask(callers[1], "q", "Goodbye, BO.\r\n")
+                callers[1].close()
+                for second in (False, True):
+                    s = self.dial(bbs, second)
+                    s.close()
+                    self.assertTrue(bbs.wait("hung up$", count=1 + second), bbs.console)
+                for s in (callers[0], callers[2]):
+                    self.assertEqual(self.ask(s, "r 1"), "There is no message 1.\r\n")
+                self.assertNotRegex(bbs.console, r" in \d+$")
+                bbs.close()
+
+    def test_who_listens(self) -> None:
+        """The ports of the free channels, as callers come and go."""
+        bbs = self.start(self.TWO + self.WATCH + "RUN\r", "^Port ")
+        self.listens(bbs, "5/1", "5/0", "5/1", "0/0")
+        a = self.dial(bbs, False)       # on channel 2, so channel 4 has its port
+        self.listens(bbs, "5/1", "2/0", "5/1", "5/0")
+        b = self.dial(bbs, False)       # on 4, and channel 3 changes ports
+        self.listens(bbs, "5/1", "2/0", "5/0", "2/0")
+        c = self.dial(bbs, True)        # on 1, and the last one is SPORT's
+        self.listens(bbs, "2/1", "2/0", "5/1", "2/0")
+        b.close()                       # 4 gets PORT, which has no other
+        self.listens(bbs, "2/1", "2/0", "5/1", "5/0")
+        a.close()                       # 2 gets SPORT, as each port has one
+        self.listens(bbs, "2/1", "5/1", "5/1", "5/0")
+        c.close()                       # 1 gets PORT, and 4 is not needed
+        self.listens(bbs, "5/0", "5/1", "5/1", "0/0")
+
+    def test_second_port_alone(self) -> None:
+        bbs = self.start(LOAD + "@SET PORT = 0: SPORT = 2222\rRUN\r", "^Port 2222, ")
+        self.dial(bbs, True)
+        self.no_answer(bbs, False)
+
+    def test_no_port(self) -> None:
+        bbs = self.boot(LOAD + "@SET PORT = 0\rRUN\r")
+        self.assertTrue(bbs.wait("^The BBS needs a PORT or an SPORT$", START), bbs.console)
+
+    def test_one_caller(self) -> None:
+        """With NCH = 1 there are two channels, one for each port."""
+        bbs = self.start(self.TWO + ONE + "RUN\r", "^Port ")
+        for second in (False, True, False):
+            s = self.dial(bbs, second)
+            self.dial(bbs, True, FULL % b"1 caller").close()
+            self.no_answer(bbs, not second)
+            s.close()
+            time.sleep(0.3)
+
+
 class TestQueue(Server):
     """The queue of the output, with a caller who takes none for a while."""
 
@@ -1448,7 +1557,7 @@ class TestSysop(Server):
 
     kind = LinkedBbs
     FILE = "BBS.LOG"
-    MESSAGES, LOG = 7, 17               # the rows of the titles
+    MESSAGES, LOG = 8, 18               # the rows of the titles
     KEYS = " D Delete  R Read  T Throw out  N/P Page  F Forums  U Users  L Log  Q Quit"
     USER_KEYS = " K Lock/unlock  C Password  T Throw out  N/P Page  U Messages  L Log  Q Quit"
     FORUM_KEYS = " S Show  E Name  T Throw out  F Messages  U Users  L Log  Q Quit"
@@ -1512,11 +1621,12 @@ class TestSysop(Server):
         # The messages are drawn after the clock and the sessions
         rows = self.shows(bbs, "^" + " MESSAGES".ljust(57) + "0, deleted 0$", self.MESSAGES)
         self.assertEqual(rows[2], " SESSIONS".ljust(57) + "on 0 of 1, today 0")
-        self.assertEqual(rows[5], " 1  free")
+        self.assertEqual(rows[5:7], [" 1  free", " 2  free"])
         self.assertEqual(rows[self.LOG], " LOG")
         s = self.call(bbs)
         self.shows(bbs, rf"^ 1  name {{24}}{re.escape(bbs.caller.ljust(17))}\d\d:\d\d:\d\d  0:0\d$", 5)
         self.enter(s, "søren")
+        self.event(bbs, "1", bbs.caller, "logged in as SØREN")
         for k in range(1, 9):
             self.post(s, f"{k} blåbærgrød " + "x" * 70, "one", "two")
         self.ask(s, "r 2")
@@ -1525,7 +1635,6 @@ class TestSysop(Server):
         self.assertEqual(rows[self.MESSAGES], " MESSAGES".ljust(57) + "8, deleted 0")
         for k, row in enumerate(rows[self.MESSAGES + 3:self.LOG - 1]):
             self.assertRegex(row, rf"^    {8 - k}  {TestSession.DATE} SØREN                2  {8 - k} blåbærgrød x{{18}}$")
-        self.event(bbs, "1", bbs.caller, "logged in as SØREN")
         self.event(bbs, "1", bbs.caller, "read message 2")
         self.ask(s, "p", "Subject: ")
         self.shows(bbs, "^ 1  writing ", 5)
@@ -1547,7 +1656,7 @@ class TestSysop(Server):
         bbs = self.open()
         s = self.login(bbs)
         self.post(s, "one")
-        for _ in range(15):
+        for _ in range(14):
             self.ask(s, "r 1")
         rows = self.event(bbs, "1", bbs.caller, "read message 1")
         self.assertNotIn("", rows[self.LOG + 2:29])
@@ -1556,7 +1665,7 @@ class TestSysop(Server):
         self.shows(bbs, self.LINE.format("-", "board", "started, V0.7"), self.MESSAGES + 2)
         time.sleep(0.5)                 # the rows below are drawn after it
         rows = bbs.screen()
-        self.assertEqual(len([row for row in rows if "read message" in row]), 15)
+        self.assertEqual(len([row for row in rows if "read message" in row]), 14)
         bbs.type("l")
         self.shows(bbs, "^ MESSAGES", self.MESSAGES)
         self.no_errors(bbs)
@@ -1572,14 +1681,15 @@ class TestSysop(Server):
         self.assertEqual(rows[30], self.KEYS)
 
     def test_read(self) -> None:
-        """A message of 20 lines, up to the next key, while a caller is served."""
+        """A message of 19 lines, up to the next key, while a caller is served."""
         bbs = self.open()
         s = self.login(bbs)
         self.ask(s, "p", "Subject: ")
         self.ask(s, "long", " 1: ")
-        for k in range(1, 20):
+        for k in range(1, 19):
             self.ask(s, f"{k} ".ljust(78, "ø"), f"{k + 1:2}: ")
-        self.ask(s, "last")
+        self.ask(s, "last", "20: ")
+        self.ask(s, ".")
         self.asks(bbs, "r", "Read message: _")
         self.asks(bbs, "1", "Read message: 1_")
         self.post(s, "second")          # the caller does not wait for the sysop
@@ -1588,7 +1698,7 @@ class TestSysop(Server):
         self.assertRegex(rows[self.MESSAGES], rf"^ MESSAGE 1, by ANNA, {TestSession.DATE}$")
         self.assertEqual(rows[self.MESSAGES + 1], " Subject: long")
         self.assertEqual(rows[self.MESSAGES + 2:29],
-                         [" " + f"{k} ".ljust(78, "ø") for k in range(1, 20)] + [" last"])
+                         [" " + f"{k} ".ljust(78, "ø") for k in range(1, 19)] + [" last"])
         self.post(s, "third")
         self.assertEqual(bbs.screen()[self.MESSAGES + 1:29], rows[self.MESSAGES + 1:29])
         self.asks(bbs, " ", "")
@@ -1597,22 +1707,23 @@ class TestSysop(Server):
         self.no_errors(bbs)
 
     def test_read_in_pages(self) -> None:
-        """With 3 channels there are rows for 18 of the 20 lines."""
+        """With 3 channels there are rows for 17 of the 20 lines."""
         bbs = self.open('@SET NCH = 3\r@START BN(1) = 20: FOR K = 1 TO 20: BD$(1, K) = STR$(K): NEXT K\r'
                         '@READY PROCPOST(1, "BO", "x")\r')
         self.asks(bbs, "r1\r", "Any key shows the rest of the message.")
-        self.assertEqual(bbs.screen()[28], " 18")
+        self.assertEqual(bbs.screen()[28], " 17")
         self.asks(bbs, " ", "Any key goes back to the messages.")
-        self.assertEqual(bbs.screen()[11:14], [" 19", " 20", ""])
+        self.assertEqual(bbs.screen()[12:16], [" 18", " 19", " 20", ""])
         self.asks(bbs, " ", "")
         rows = self.shows(bbs, "^ MESSAGES", self.MESSAGES + 2)
-        self.assertEqual(rows[5:9], [" 1  " + rows[5][4:], " 2  " + rows[6][4:], " 3  " + rows[7][4:], ""])
+        self.assertEqual(rows[5:10], [f" {k}  " + rows[4 + k][4:] for k in range(1, 5)] + [""])
         self.no_errors(bbs)
 
     def test_throw_out(self) -> None:
         bbs = self.open()
         self.asks(bbs, "t1\r", "There is no caller on channel 1.")
-        self.asks(bbs, "t2\r", "There is no channel 2.")
+        self.asks(bbs, "t2\r", "There is no caller on channel 2.")
+        self.asks(bbs, "t3\r", "There is no channel 3.")
         self.asks(bbs, "t0\r", "There is no channel 0.")
         told = "\r\nThe sysop has ended your call. Goodbye.\r\n"
         s = self.login(bbs)
@@ -1625,19 +1736,35 @@ class TestSysop(Server):
         self.ask(s, "p", "Subject: ")
         self.ask(s, "half", " 1: ")
         self.ask(s, "text", " 2: ")
-        bbs.type("t1\r")
+        # On channel 2 when the first is still closing
+        rows = self.shows(bbs, r"^ \d  writing    ANNA ")
+        bbs.type(f"t{next(row for row in rows if '  writing ' in row)[1]}\r")
         self.assertEqual(self.rest(s), told)
         s.close()
         self.assertEqual(self.enter(self.call(bbs), "bo"),
                          "Welcome, BO. There are 0 messages. Type ? for help.\r\n")
         self.no_errors(bbs)
 
+    def test_two_ports(self) -> None:
+        """Both ports in the first row, and T for a caller on channel 4."""
+        bbs = self.open("@SET NCH = 3: SPORT = 2222\r")
+        self.shows(bbs, r" port 2323, 2222 +\d{4}-", 0)
+        a = self.login(bbs)
+        self.shows(bbs, "^ 2  menu       ANNA ", 6)
+        b = self.login(bbs, "bo")
+        self.shows(bbs, "^ 4  menu       BO ", 8)
+        self.asks(bbs, "t4\r", "")
+        self.assertEqual(self.rest(b), "\r\nThe sysop has ended your call. Goodbye.\r\n")
+        self.event(bbs, "4", bbs.caller, "thrown out by the sysop")
+        self.ask(a, "l")
+        self.no_errors(bbs)
+
     def test_three_callers(self) -> None:
         """Each has a row, T ends one of them, and Q counts them."""
         bbs = self.open("@SET NCH = 3\r")
         rows = self.shows(bbs, "^ MESSAGES", self.MESSAGES + 2)
-        self.assertEqual(rows[2:9], [" SESSIONS".ljust(57) + "on 0 of 3, today 0", rows[3], rows[4],
-                                     " 1  free", " 2  free", " 3  free", ""])
+        self.assertEqual(rows[2:10], [" SESSIONS".ljust(57) + "on 0 of 3, today 0", rows[3], rows[4],
+                                     " 1  free", " 2  free", " 3  free", " 4  free", ""])
         a, b = self.login(bbs), self.login(bbs, "bo")
         c = self.call(bbs)
         self.ask(a, "l")
@@ -1646,7 +1773,8 @@ class TestSysop(Server):
         self.shows(bbs, "^ 2  writing    BO .* P$", 6)
         self.shows(bbs, f"^ 3  name {{24}}{re.escape(bbs.caller)} ", 7)
         self.shows(bbs, "on 3 of 3, today 3$", 2)
-        self.asks(bbs, "t4\r", "There is no channel 4.")
+        self.asks(bbs, "t4\r", "There is no caller on channel 4.")
+        self.asks(bbs, "t5\r", "There is no channel 5.")
         bbs.type("t2\r")
         self.assertEqual(self.rest(b), "\r\nThe sysop has ended your call. Goodbye.\r\n")
         b.close()

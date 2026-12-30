@@ -90,7 +90,7 @@ below it in this table, or its own. `make renumber` writes their lines here:
 | 10000–11880 | The settings (port, limits), `DIM`, the start, and the main loop |
 | 12000–14280 | The sysop's lists of users and of forums |
 | 15000–18750 | The sysop's keys and screen |
-| 19000–20960 | Connections: listen, accept, close, timeouts |
+| 19000–20550 | Connections: listen, accept, close, timeouts |
 | 21000–28810 | The states of a session: name, menu, list, read, compose, register, and password |
 | 29000–30410 | The terminal: the telnet filter, the line editor, `PROCSEND` |
 | 31000–34130 | The store: the only code that touches the card, of the forum in `FM`, and the forums' list |
@@ -1188,8 +1188,9 @@ Tried in niceemu (2026-12-30, V4.0.2), with a few lines of the server and the cl
   may have a session, and `NCH`, at most 3, is the most sessions at once:
   - A free channel listens on the port with fewer listeners, SSH's first. When one port has none
     and the other has two, one of them changes over. So with up to 2 callers both ports answer.
-  - With 3 callers the last channel listens on `SPORT`, and tells that the board is full. A
-    caller of telnet is then refused by TCP, with no text.
+  - With 3 callers the last channel listens on `SPORT`, and tells that the board is full. NiceMon
+    passes over a caller of telnet, whose TCP tries again, so the call is answered once there is
+    room. When all three came by SSH, it is reset.
   - With one port off, it is as in V0.7.
 - **One look at a channel in each round**: each `TCPSTATE` of a handshake does up to 25 ms of its
   work, so the round keeps the states in an array, where `FNROOM` asks again today.
@@ -1257,8 +1258,13 @@ Steps, each with its tests:
    it, as the server takes no SSH before step 3. Until then `make play` only passes the port on,
    and nothing answers there. `make hostkey` was tried on a card in niceemu, not on the board. The
    tests of V0.7 pass on V4.0.2 in niceemu (2026-12-30).
-2. [ ] The four equal channels and the two ports, both with telnet, on the sysop's screen and for
+2. [x] The four equal channels and the two ports, both with telnet, on the sysop's screen and for
        `T` too
+
+   `SPORT` is 0 until step 3, so the board answers on 2323 alone. With one port too, a caller who
+   comes while another's channel closes now gets a session, where the board was full before. With
+   all full, 30600 words are left in niceemu. The screen has a row for channel 4, taken from
+   the log.
 3. [ ] SSH on `SPORT`: state 6, the echo, the password that is hidden, the name of the login, the
        close, and a server with no key
 4. [ ] The limits, the failures of SSH, and hostile callers: `sshpeer.py`'s faults, bytes that are no

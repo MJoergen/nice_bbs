@@ -4,14 +4,16 @@
 
 10100 REM ## The settings. A line typed after a LOAD changes one for the run.
 10110 VER$ = "V0.7"
-10120 PORT = 2323
+10114 REM The port for telnet, and a second port, SPORT, which is telnet's too
+10116 REM until the server takes SSH. 0 turns one off.
+10120 PORT = 2323: SPORT = 0
 10130 REM A line of the banner, or "" for none, which a board on the LAN may have
 10140 WARN$ = "Telnet sends your password in the clear: use one that you have nowhere else."
 10150 REM The microseconds that a closing channel gets before it is reset, and
 10160 REM one of a caller who got no session. Those that a handshake gets.
 10170 TCLOSE = 5000000: RCLOSE = 1000000: SYNWAIT = 3000000
-10180 REM The callers at once, 1 to 3, each on a channel of its own, by which
-10190 REM the arrays of the sessions are indexed
+10180 REM The callers at once, 1 to 3. There is one channel more than that, and any
+10190 REM of them may have a caller. The arrays of the sessions are indexed by it.
 10200 NCH = 3
 10210 REM The characters of a line of input, whose rest is dropped
 10220 LMAX = 78
@@ -51,29 +53,30 @@
 10520 REM the caller came.
 10530 REM SI$: when the caller came, or gave a name. LA$: the last command.
 10540 REM TE: when the session ended, whose queue is still sent.
-10550 REM NF: the channel that tells a caller that the board is full
-10560 REM RF: 1 for a channel without a session, a refused one or NF. HS: when
-10570 REM its handshake began, or 0.
+10550 REM NF: the channels, one of which may tell a caller that the board is full
+10560 REM RF: 1 for a refused caller, who has no session. HS: when the handshake
+10570 REM began, or 0. SV: the channel's TCPSTATE in this round. LI: 1 when it
+10575 REM listens, or did for its caller, on SPORT, and 0 for PORT.
 10580 NF = NCH + 1
-10590 DIM UP(NCH), AD$(NF), TC(NF), TL(NCH), TB(NCH), RF(NF), HS(NF): RF(NF) = 1
-10600 DIM SI$(NCH), LA$(NCH)
-10610 DIM TE(NCH)
+10590 DIM UP(NF), AD$(NF), TC(NF), TL(NF), TB(NF), RF(NF), HS(NF), SV(NF), LI(NF)
+10600 DIM SI$(NF), LA$(NF)
+10610 DIM TE(NF)
 
 10700 REM ## The input. IB$: bytes not looked at yet. LN$: the line so far.
 10710 REM CR: 1 after a CR. TN: the state of the telnet filter. UL, UB: the
 10720 REM bytes of a letter in UTF-8 still to come, and what its last one adds.
 10725 REM EC: 1 when the caller's telnet lets the BBS echo, EH: 1 while it echoes not.
-10730 DIM IB$(NCH), LN$(NCH), CR(NCH), TN(NCH), UL(NCH), UB(NCH), EC(NCH), EH(NCH)
+10730 DIM IB$(NF), LN$(NF), CR(NF), TN(NF), UL(NF), UB(NF), EC(NF), EH(NF)
 
 10800 REM ## The output: row N of OQ$ is the queue, sent up to OH, filled up to OT.
 10810 REM It holds one visit's: a page, telnet's answers, and the last words.
 10820 OMAX = LISTN + BMAX + 10
-10830 DIM OQ$(NCH, OMAX), OH(NCH), OT(NCH)
+10830 DIM OQ$(NF, OMAX), OH(NF), OT(NF)
 
 10900 REM ## The hash, at PROCHASH. KN: the iterations that row N still needs, and KT%
 10910 REM what they give. The compiled function has the names that start with X.
 10920 DIM SK%(63), SI%(7), SW%(63), SH%(7)
-10930 DIM KN(NCH), KI%(NCH, 7), KO%(NCH, 7), KU%(NCH, 7), KT%(NCH, 7)
+10930 DIM KN(NF), KI%(NF, 7), KO%(NF, 7), KU%(NF, 7), KT%(NF, 7)
 
 11000 REM ## The forums, with the state of each in the arrays from MP% on, as at
 11010 REM PROCSCAN. FT$: their names, "" for none, and FCNT: how many have one. FM:
@@ -82,7 +85,7 @@
 11040 DIM FT$(FMAX), MP%(FMAX, NMAX), MTOP(FMAX), MCNT(FMAX), MDEL(FMAX), WOK(FMAX), TORN(FMAX): FM = 1: FCNT = 1
 11050 REM BN, BD$: the lines of a body, which channel N writes or reads, and in
 11060 REM row 0 the sysop. HF$: the fields of a record.
-11070 DIM BN(NCH), BD$(NCH, BMAX), HF$(6)
+11070 DIM BN(NF), BD$(NF, BMAX), HF$(6)
 
 11100 REM ## The users: the name, the date of the registration, U or L for a locked
 11110 REM one, the hash's iterations, salt, and hash, and the wrong passwords. The
@@ -98,14 +101,14 @@
 11300 REM ## The sessions. ST: what a line is, 1 the name, 2 a command, 3 a subject,
 11310 REM 4 a line of a body, 0 nothing, as the session is over, and at a login 5
 11320 REM to 9, at PROCYESNO. NA$: the name. UR: the user's number after the login.
-11330 DIM ST(NCH), NA$(NCH), SU$(NCH), UR(NCH), PW$(NCH), SL$(NCH), TR(NCH), HJ(NCH), HW(NCH), CF(NCH), LP(NCH)
+11330 DIM ST(NF), NA$(NF), SU$(NF), UR(NF), PW$(NF), SL$(NF), TR(NF), HJ(NF), HW(NF), CF(NF), LP(NF)
 11340 REM LR: the message read last, RE: the one that the post being written answers
-11350 DIM LR(NCH), RE(NCH)
+11350 DIM LR(NF), RE(NF)
 11352 REM CM: 1 in the client mode, at PROCMODE. HUSH: 1 when a line gets no answer.
-11354 DIM CM(NCH): HUSH = 0
+11354 DIM CM(NF): HUSH = 0
 11360 REM SN%(K, F): 1 more than the mark of user K in forum F, the last message that
 11370 REM counts as seen, or 0 for none. SC: 1 when a call moved a mark.
-11380 DIM SN%(UMAX, FMAX), SC(NCH)
+11380 DIM SN%(UMAX, FMAX), SC(NF)
 
 11400 REM ## The log's latest lines: line K is in LG$(K MOD LGN). LT: the lines so
 11410 REM far, LW: those in the file. WT: the wait from TW, the last write.
@@ -124,11 +127,12 @@
 11620 PRINT "NICE BBS "; VER$
 11630 IF PEEK(0xFFFFFFB0) = 0 THEN DHCP
 11640 IF PEEK(0xFFFFFFB0) = 0 THEN PRINT "The BBS needs an IP address": END
+11645 IF PORT = 0 AND SPORT = 0 THEN PRINT "The BBS needs a PORT or an SPORT": END
 11650 TRAP 39000
 11660 PROCSTARTHASH: PROCSTARTLOG: PROCFORUMS: PROCUSERS: PROCSEENS
 11670 IF SCRN THEN PROCFRAME: GOTO 11720
 11680 IF WOK(FM) THEN PRINT "Messages: "; MCNT(FM) ELSE PRINT "The messages cannot be read"
-11690 PRINT "Port "; PORT; ", Q stops the server"
+11690 PRINT "Port "; FNPORTS$; ", Q stops the server"
 
 11700 REM ## The main loop: a key of the sysop, and a visit to every channel.
 11710 REM BASIC looks for CTRL-C now and then only, so GET mostly takes it
@@ -136,13 +140,13 @@
 11730  GET K$
 11740  IF K$ <> "" THEN FM = SF: PROCKEY(K$)
 11750  IF DONE THEN EXIT
-11760  FOR N = 1 TO NCH: PROCCHAN(N): NEXT N
-11770  PROCFULL
+11760  FOR N = 1 TO NF: PROCCHAN(N): NEXT N
+11770  PROCPORTS
 11780  IF SCRN THEN FM = SF: PROCDRAW
 11790  IF PU > 0 THEN PROCRESET
 11800  PROCSAVELOG(WT)
 11810 LOOP
-11820 FOR N = 1 TO NCH: PROCPUTSEEN(N): NEXT N
+11820 FOR N = 1 TO NF: PROCPUTSEEN(N): NEXT N
 11830 TCP CLOSE
 11840 PROCLOG(0, "stopped the server")
 11850 PROCSAVELOG(0)
@@ -182,7 +186,7 @@
 12400 REM ##
 12410 DEF FNUSERROW$(K)
 12420  LOCAL A$, I
-12430  FOR I = 1 TO NCH
+12430  FOR I = 1 TO NF
 12440   IF UP(I) AND ST(I) > 0 AND UR(I) = K THEN A$ = "on"
 12450  NEXT I
 12460  IF UF$(K) = "L" THEN A$ = "locked"
@@ -212,7 +216,7 @@
 12790  KT$ = UN$(K) + " is " + A$ + ".": RS = 1
 12800  PROCLOG(0, A$ + " " + UN$(K))
 12810  IF A$ = "unlocked" THEN ENDPROC
-12820  FOR I = 1 TO NCH
+12820  FOR I = 1 TO NF
 12830   IF UP(I) AND ST(I) > 0 AND UR(I) = K THEN PROCSEND(I, NL$ + "The sysop has locked your account. Goodbye." + NL$): PROCEND(I)
 12840  NEXT I
 12850 ENDPROC
@@ -392,7 +396,7 @@
 15800 REM ##
 15810 DEF PROCQUERYSTOP
 15820  LOCAL I, K
-15830  FOR I = 1 TO NCH: K += UP(I): NEXT I
+15830  FOR I = 1 TO NF: K += UP(I) * (1 - RF(I)): NEXT I
 15840  IF K = 0 THEN DONE = 1 ELSE KM$ = "X": KQ$ = "Callers are on: " + STR$(K) + ". Stop the server"
 15850 ENDPROC
 
@@ -421,7 +425,7 @@
 
 16200 REM ##
 16210 DEF PROCTHROW(N)
-16220  IF N < 1 OR N > NCH THEN KT$ = "There is no channel " + STR$(N) + ".": ENDPROC
+16220  IF N < 1 OR N > NF THEN KT$ = "There is no channel " + STR$(N) + ".": ENDPROC
 16230  IF UP(N) = 0 THEN KT$ = "There is no caller on channel " + STR$(N) + ".": ENDPROC
 16240  IF ST(N) = 0 THEN KT$ = "The caller on channel " + STR$(N) + " is leaving already.": ENDPROC
 16250  PROCTHROWOUT(N)
@@ -486,12 +490,12 @@
 17110 DEF PROCFRAME
 17120  LOCAL R
 17130  CURSOR OFF
-17140  MR = 6 + NCH: GR = MR
+17140  MR = 6 + NF: GR = MR
 17150  IF VW <> 2 THEN GR = MR + FNROWS + 4
-17160  PROCROW(0, FNPAD$(" NICE BBS " + VER$, 26) + FNIP$ + " port " + STR$(PORT))
+17160  PROCROW(0, FNPAD$(" NICE BBS " + VER$, 26) + FNIP$ + " port " + FNPORTS$)
 17170  PROCROW(1, "")
 17180  PROCROW(3, " CH STATE      NAME             ADDRESS          SINCE     IDLE   LAST")
-17190  PROCRULE(4): PROCROW(5 + NCH, "")
+17190  PROCRULE(4): PROCROW(5 + NF, "")
 17200  IF VW <> 2 THEN
 17210   IF VW = 0 THEN PROCROW(MR + 1, "   NO  DATE             AUTHOR           LINES  SUBJECT")
 17220   IF VW = 3 THEN PROCROW(MR + 1, "   NO  NAME             REGISTERED        STATE    WRONG")
@@ -540,10 +544,10 @@
 17900 REM ##
 17910 DEF PROCSESSIONS
 17920  LOCAL I, K, S$
-17930  FOR I = 1 TO NCH
+17930  FOR I = 1 TO NF
 17940   S$ = " " + FNPAD$(STR$(I), 3)
 17950   IF UP(I) THEN
-17960    K += 1
+17960    IF RF(I) = 0 THEN K += 1
 17970    S$ += FNPAD$(FNSTATE$(I), 11) + FNPAD$(NA$(I), 17) + FNPAD$(AD$(I), 17)
 17980    S$ += FNPAD$(SI$(I), 10) + FNPAD$(FNIDLE$(I), 7) + LEFT$(LA$(I), 13)
 17990   ELSE
@@ -614,8 +618,8 @@
 19000 REM ### Connections: what channel N needs in its TCPSTATE
 19010 DEF PROCCHAN(N)
 19020  LOCAL S
-19030  S = TCPSTATE(N)
-19040  IF S = 0 THEN PROCLISTEN(N): ENDPROC
+19030  S = TCPSTATE(N): SV(N) = S
+19040  IF S = 0 THEN UP(N) = 0: ENDPROC
 19050  REM State 1 is a caller whose handshake is not done
 19060  IF S = 1 THEN PROCHALF(N): ENDPROC
 19070  HS(N) = 0
@@ -658,42 +662,83 @@
 19396  IF S = -55 THEN = "no answer from the caller"
 19397 = "error " + STR$(-S)
 
-19400 REM ## Before a channel with room listens, NF stops, as either may get a caller
-19410 DEF PROCLISTEN(N)
-19420  UP(N) = 0
-19430  IF TCPSTATE(NF) = 5 THEN TCP CLOSE#NF: TC(NF) = TI
-19440  TCP LISTEN#N, PORT
-19450 ENDPROC
+19400 REM ## Which channels listen, and where. A free one listens on the port with
+19402 REM fewer that do, SPORT first, but channel NF only on a port with no other.
+19404 REM Then one may have to change ports, and is closed, to listen on the other
+19406 REM in the next round: SPORT gets the last one, which tells its callers that
+19408 REM the board is full. A and B: how many listen on PORT and on SPORT.
+19410 DEF PROCPORTS
+19411  LOCAL I, P, A, B
+19412  FOR I = 1 TO NF
+19413   IF SV(I) = 5 THEN A += 1 - LI(I): B += LI(I)
+19414  NEXT I
+19415  FOR I = 1 TO NF
+19416   P = SPORT > 0 AND (PORT = 0 OR B <= A)
+19417   IF SV(I) = 0 AND (I < NF OR P AND B = 0 OR P = 0 AND A = 0) THEN PROCLISTEN(I, P): A += 1 - LI(I): B += LI(I)
+19418  NEXT I
+19419  IF PORT > 0 AND SPORT > 0 THEN
+19420   IF B = 0 AND A > 0 THEN PROCUNLISTEN(0): ENDPROC
+19421   IF A = 0 AND B > 1 THEN PROCUNLISTEN(1): ENDPROC
+19422  ENDIF
+19423  REM NF is not needed any more when a lower one listens there too
+19424  IF SV(NF) = 5 AND (LI(NF) = 1 AND B > 1 OR LI(NF) = 0 AND A > 1) THEN PROCUNLISTEN(LI(NF))
+19425 ENDPROC
+
+19430 REM ##
+19432 DEF PROCLISTEN(N, P)
+19434  LI(N) = ABS(P): HS(N) = 0
+19436  IF P THEN TCP LISTEN#N, SPORT ELSE TCP LISTEN#N, PORT
+19438 ENDPROC
+
+19440 REM ## Closes the highest channel that listens on SPORT, for P = 1, or on PORT
+19442 DEF PROCUNLISTEN(P)
+19444  LOCAL I
+19446  FOR I = NF TO 1 STEP -1
+19448   IF SV(I) = 5 AND LI(I) = P THEN IF TCPSTATE(I) = 5 THEN TCP CLOSE#I: ENDPROC
+19450  NEXT I
+19452 ENDPROC
+
+19460 REM ## The ports, for the screen and the start
+19462 DEF FNPORTS$
+19464  IF PORT = 0 THEN = STR$(SPORT)
+19466  IF SPORT = 0 THEN = STR$(PORT)
+19468 = STR$(PORT) + ", " + STR$(SPORT)
 
 19500 REM ##
 19510 DEF PROCOPEN(N)
-19520  LOCAL A$, I, K
+19520  LOCAL A$, I, J, K, L$
 19530  UP(N) = 1: AD$(N) = TCPIP$(N): TL(N) = TI: TB(N) = TI: RF(N) = 0
 19540  SI$(N) = RIGHT$(TIME$, 8): LA$(N) = "": RS = 1
 19550  PROCFRESH(N)
-19560  FOR I = 1 TO NCH
+19560  FOR I = 1 TO NF
 19570   IF I <> N AND UP(I) AND AD$(I) = AD$(N) THEN K += 1
+19575   IF I <> N AND UP(I) AND RF(I) = 0 THEN J += 1
 19580  NEXT I
+19585  L$ = "refused, " + STR$(K) + " callers from this address"
 19590  IF FNMANY(AD$(N)) THEN A$ = "Too many connections from your address. Please try again in a minute."
+19595  IF A$ <> "" THEN L$ = "refused, more than " + STR$(ACON) + " connections in a minute from this address"
 19600  REM One that the line has been sent to already is reset at once, as it would
 19610  REM hold the channel while a flood of SYNs waits for it
 19620  IF FNSILENT THEN ST(N) = 0: NA$(N) = "": UR(N) = 0: RF(N) = 1: PROCCLOSE(N): TCP CLOSE#N, 1: ENDPROC
 19630  IF A$ = "" AND K >= ASES THEN A$ = "There are " + STR$(K) + " callers from your address already. Please try again later."
-19640  IF A$ <> "" THEN PROCREFUSE(N, A$, K): ENDPROC
+19632  IF J >= NCH THEN
+19634   A$ = STR$(J) + " callers": L$ = "turned away, the board is full"
+19635   IF J = 1 THEN A$ = "1 caller"
+19636   A$ = "The board is full, with " + A$ + ". Please try again later."
+19638  ENDIF
+19640  IF A$ <> "" THEN PROCREFUSE(N, A$, L$): ENDPROC
 19650  TODAY += 1
 19660  PROCLOG(N, "connected")
 19670  PROCBANNER(N)
 19680 ENDPROC
 
-19700 REM ## A caller who gets the line A$ and no session. The log tells only of the
-19710 REM first refusal of an address in a minute, so a flood of them is one line.
-19720 DEF PROCREFUSE(N, A$, K)
+19700 REM ## A caller who gets the line A$ and no session. The log tells, with L$,
+19710 REM only of the first refusal of an address in a minute, so a flood is one line.
+19720 DEF PROCREFUSE(N, A$, L$)
 19730  ST(N) = 0: NA$(N) = "": UR(N) = 0: TE(N) = TI: RF(N) = 1
 19740  PROCSEND(N, NL$ + A$ + NL$)
-19750  IF FNTELL = 0 THEN ENDPROC
-19760  IF K >= ASES THEN A$ = STR$(K) + " callers" ELSE A$ = "more than " + STR$(ACON) + " connections in a minute"
-19770  PROCLOG(N, "refused, " + A$ + " from this address")
-19780 ENDPROC
+19750  IF FNTELL THEN PROCLOG(N, L$)
+19760 ENDPROC
 
 19800 REM ##
 19810 DEF PROCCLOSE(N)
@@ -764,39 +809,6 @@
 20530  PROCLOG(N, "thrown out by the sysop")
 20540  PROCEND(N)
 20550 ENDPROC
-
-20600 REM ## The channel NF. It listens while no other does, and has no session.
-20610 DEF PROCFULL
-20620  LOCAL A$, K, S
-20630  S = TCPSTATE(NF)
-20640  IF S = 1 THEN PROCHALF(NF): ENDPROC
-20650  HS(NF) = 0
-20660  IF S = 5 THEN ENDPROC
-20670  IF S = 4 THEN PROCCLOSING(NF): ENDPROC
-20680  IF S = 0 THEN
-20690   IF FNROOM = 0 THEN TCP LISTEN#NF, PORT
-20700  ENDPROC
-20710 ENDIF
-20720 IF S > 0 THEN
-20730  AD$(NF) = TCPIP$(NF)
-20740  K = FNMANY(AD$(NF))
-20750  IF FNSILENT THEN TC(NF) = TI: TCP CLOSE#NF, 1: ENDPROC
-20760  A$ = STR$(NCH) + " callers"
-20770  IF NCH = 1 THEN A$ = "1 caller"
-20780  TCP SEND#NF, NL$ + "The board is full, with " + A$ + ". Please try again later." + NL$, K
-20790  IF FNTELL THEN PROCLOG(NF, "turned away, the board is full")
-20800 ENDIF
-20810 TC(NF) = TI
-20820 TCP CLOSE#NF
-20830 ENDPROC
-
-20900 REM ## Whether a channel for a session listens
-20910 DEF FNROOM
-20920  LOCAL I
-20930  FOR I = 1 TO NCH
-20940   IF TCPSTATE(I) = 5 THEN = 1
-20950  NEXT I
-20960 = 0
 
 21000 REM ### The session. A routine that ends it calls PROCEND, and the connections'
 21010 REM layer closes it. GNU telnet drops a byte of a typed letter until it
@@ -890,7 +902,7 @@
 22120 DEF PROCENTER(N, K)
 22130  LOCAL I
 22140  IF UF$(K) = "L" THEN PROCSEND(N, "This account is locked. Goodbye." + NL$): PROCLOG(N, "locked, " + NA$(N)): PROCEND(N): ENDPROC
-22150  FOR I = 1 TO NCH
+22150  FOR I = 1 TO NF
 22160   IF I <> N AND UP(I) AND ST(I) > 0 AND UR(I) = K THEN PROCREPLACED(I)
 22170  NEXT I
 22180  UR(N) = K: ST(N) = 2: SI$(N) = RIGHT$(TIME$, 8): TR(N) = 0
@@ -1222,7 +1234,7 @@
 26220  LOCAL I
 26225  IF CM(N) THEN GOTO 26240
 26230  PROCSEND(N, FNPAD$("Name", AMAX) + "  Since     Idle   State" + NL$)
-26240  FOR I = 1 TO NCH
+26240  FOR I = 1 TO NF
 26250   IF UP(I) AND ST(I) > 0 AND UR(I) > 0 THEN IF CM(N) THEN PROCCALLER(N, I) ELSE PROCSEND(N, FNPAD$(NA$(I), AMAX) + "  " + FNPAD$(SI$(I), 10) + FNPAD$(FNIDLE$(I), 7) + FNSTATE$(I) + NL$)
 26260  NEXT I
 26270 ENDPROC
