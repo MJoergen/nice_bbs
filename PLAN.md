@@ -34,6 +34,7 @@ The issue was written before BASIC had TCP. Since then:
 | V3.5 | [#237](https://github.com/MJoergen/NiceMonMEGA65/issues/237): a new channel's block goes into a hole above a pinned block, where each connection took 291 words for good, and the BBS ran out of memory after about 110 calls that overlapped. |
 | V4.0 | [#239](https://github.com/MJoergen/NiceMonMEGA65/issues/239): the sweep moves strings into the room above a pinned block, which a channel's block low in the heap trapped until it closed: 8513 words on the R6. BASIC's default `HIMEM` is `0x5DC00`. A board that stays up for days needs it. |
 | V4.0.1 | [#243](https://github.com/MJoergen/NiceMonMEGA65/issues/243): two channels with one handle, when callers hang up together. BASIC's default `HIMEM` is `0x5C800`, 5120 words lower, so the free words are about 5100 fewer than with V4.0. `tools/board.py` sets it again, as a program that ran before may have lowered it. |
+| V4.0.2 | [#245](https://github.com/MJoergen/NiceMonMEGA65/issues/245): an SSH server on the MEGA65, `TCP LISTEN#N, P, SSH`, and [#250](https://github.com/MJoergen/NiceMonMEGA65/issues/250): an SSH client on both boards, `TCP OPEN#N, "USER@HOST", P, SSH`. V0.8 needs both. |
 
 A NiceMon before V3.4 stops the server at its start, with a line that says
 so: `COMPILE` is a `Syntax error` there.
@@ -1148,6 +1149,124 @@ Not in it: chat, files to fetch, a board that is server and client at once, a sy
 with the client, and a cipher: the password goes in the clear, as with `telnet`, and the client
 says so at a registration.
 
+### V0.8: SSH
+
+Issue [#1](https://github.com/MJoergen/nice_bbs/issues/1): a call over SSH, so that no password
+goes in the clear, and a caller can check that it is this board. `ssh -p 2222 anna@bbs.example`
+calls the BBS, and so does `client.bas`. Telnet stays on 2323, for the LAN. It needs NiceMon
+V4.0.2, whose BASIC has SSH:
+
+| | MEGA65 | Nexys4DDR |
+|---|---|---|
+| The server, `TCP LISTEN ..., SSH` | In the ROM | None. The BBS does not run there anyway, for its memory |
+| The client, `TCP OPEN ..., SSH` | In the ROM | With NiceMon's file `SSH-V4.0.2.BIN` on the card, as `NICE/SSH.BIN` |
+
+SSH is only the transport: NiceMon lets every caller in, with any name and no password, and the
+BBS asks for the password in the encrypted channel. So the accounts, the hash, the wrong
+passwords, the states of a session, and the client mode stay as they are.
+
+Tried in niceemu (2026-12-30, V4.0.2), with a few lines of the server and the client changed:
+
+- OpenSSH 9.6 registers, logs in, and gets the help, and after `Q` it ends with the status 0.
+- With all full, 30300 words are left with four telnet channels, and 21200 with four of SSH, as
+  each takes 2284 more. When channels change between SSH and telnet all the time, 575 changes in
+  35 s, the free words settle, between 50300 and 53300 after the first 125.
+- `TCPIP$` has the address in state 6, so a caller can be reset before the handshake's work. It
+  takes 0.24 ms, where a whole handshake is 0.26 s of the R6's time.
+- **`TCP CLOSE#N` waits on a channel of SSH** until the caller has closed too, up to 3 s, and the
+  whole board with it. A caller who froze at `Q` held the main loop for 3.0 s.
+- The client calls the BBS with `SSH.BIN` and the Nexys4DDR's `HIMEM`, and `TCPKEY$` gives what
+  `ssh-keygen -l` prints. 27500 words are left there, and 94100 on the MEGA65.
+
+**The server:**
+
+- **Two ports**: `PORT`, 2323, for telnet, and `SPORT`, 2222, for SSH. 0 turns one off.
+- **Four equal channels.** NiceMon has 4 connections, and a channel listens on one port. Until now
+  channels 1 to `NCH` have the sessions, and `NF` says that the board is full. With two ports,
+  the last free channel of a session could listen on one of them only. So any of the 4 channels
+  may have a session, and `NCH`, at most 3, is the most sessions at once:
+  - A free channel listens on the port with fewer listeners, SSH's first. When one port has none
+    and the other has two, one of them changes over. So with up to 2 callers both ports answer.
+  - With 3 callers the last channel listens on `SPORT`, and tells that the board is full. A
+    caller of telnet is then refused by TCP, with no text.
+  - With one port off, it is as in V0.7.
+- **One look at a channel in each round**: each `TCPSTATE` of a handshake does up to 25 ms of its
+  work, so the round keeps the states in an array, where `FNROOM` asks again today.
+- **The host key** is `NICE/SSH/HOSTKEY` on the card, which `TCP LISTEN` reads each time. The
+  start reads `SSHKEY$`, and the log has the fingerprint. With no key the BBS serves telnet alone,
+  and says so. A card that fails later has the listen tried again every few seconds, and not in
+  each round.
+- **Echo**: `ssh` shows nothing that is typed, so the BBS echoes as after telnet's `DO ECHO`, and
+  not a password. No telnet option is sent, and none is looked for in what comes.
+- **The name**: `TCPUSER$` is taken as the answer to `Your name:`, after the banner. `ssh` with no
+  name sends that of the PC's user, so `N` at the question of a registration, or an empty password,
+  goes back to `Your name:`. A text that cannot be a name is passed over with no remark.
+- **`WARN$`** and the README's warning are for telnet alone.
+- **Errors**: a failure of SSH, `DS` 82 to 85, is a trapped error, which a scanner makes with any
+  bytes that are no SSH. The handler takes it for a lost caller, with a line in the log, and does
+  not count it for `EMAX`, or a few scanners would start the server again.
+
+**The limits:**
+
+- A caller of SSH counts for `ACON` and `ASES` from state 6 on. One who is over a limit is reset
+  there, with no text, as the text would cost the handshake. The log has its line as for telnet.
+- A handshake has NiceMon's 30 s, and no less: at the first call `ssh` asks the user about the
+  fingerprint in the middle of it. Whoever takes longer has to call again, which the README says.
+- `LOGIN` starts when the shell is open.
+- **The close**: only a caller who has logged in gets `TCP CLOSE#N`, after `Q` or a last word of the
+  BBS. All others are reset, a second after the queue is empty, so that the last words arrive. So
+  no scanner can hold the board, and a user can for 3 s a call. A `TCP CLOSE` that does not wait
+  has to come from NiceMon.
+
+**The client:**
+
+- **The phone book** gets a fifth field: nothing for telnet, `SSH` for a BBS whose key is not known
+  yet, or its fingerprint. The lines of V0.7 stay as they are. The form asks `SSH (Y/N)`, with Y and
+  port 2222 for a new entry.
+- **The key**: at the first call the client shows the fingerprint, and asks before it sends
+  anything. `Y` keeps it in the book. With another key than the book's it ends the call, and says
+  why. To take a new key, the user sets SSH to `N` and back to `Y` in the entry.
+- **The login of SSH** is always `@`, which is no name, so the BBS asks `Your name:` and the client
+  answers `@CLIENT 1` as before. A host with a wrong key thus never gets the user's name.
+- **On the Nexys4DDR** the start sets `HIMEM = 0x4C400` and loads `/SSH.BIN`. It looks for the file
+  first, as a `LOAD` that finds none ends the program. Without the file telnet works, and a call
+  with SSH tells what is missing.
+
+A draft of a first call:
+
+```
+$ ssh -p 2222 anna@bbs.example
+The authenticity of host '[bbs.example]:2222' can't be established.
+ED25519 key fingerprint is SHA256:7TE22Avr4RO0fgGJmr1rJhS/ct5hhGeE2DZTD5ZMJKM.
+Are you sure you want to continue connecting (yes/no/[fingerprint])? yes
+
+NICE BBS V0.8
+A bulletin board in BASIC on a MEGA65
+
+There is no user ANNA. Register this name (Y/N)?
+```
+
+Steps, each with its tests:
+
+1. [ ] The tools: a host key for the tests on the card's image, a second port in `tools/bridge.py`,
+       `make play` with `ssh`, and `make hostkey ETH=IP`, which puts a new key on the board's card,
+       and never replaces one. The tests of V0.7 on V4.0.2
+2. [ ] The four equal channels and the two ports, both with telnet, on the sysop's screen and for
+       `T` too
+3. [ ] SSH on `SPORT`: state 6, the echo, the password that is hidden, the name of the login, the
+       close, and a server with no key
+4. [ ] The limits, the failures of SSH, and hostile callers: `sshpeer.py`'s faults, bytes that are no
+       SSH, handshakes that stop, and callers who do not close
+5. [ ] The transport in the log and on the sysop's screen, and the memory with all full
+6. [ ] The client: SSH, the fifth field, the key, and `SSH.BIN`
+7. [ ] Runs on the R6, with `ssh`, PuTTY, and the client on the Nexys4DDR: the times of a round
+       during a handshake, `tools/corners.py` and `tools/soak.py` over SSH, and the README
+8. [ ] The router forwards to 2222 in place of 2323, and a run of some days on the Internet
+
+Not in it: a login with a key, which needs
+[NiceMonMEGA65 #251](https://github.com/MJoergen/NiceMonMEGA65/issues/251), the size of the
+terminal, more than one host key, and files over SSH.
+
 ### V1.0: the look
 
 ANSI colors that each user may turn on, a choice of characters for terminals
@@ -1295,6 +1414,24 @@ The cases of V0.5:
 - 1001 messages in a file, and 8 forums with `NMAX` messages of index and three callers who read
   full pages, without `Out of memory`
 
+The cases of V0.8, most with OpenSSH's `ssh` in a terminal, and the faults with NiceMonMEGA65's
+`sshpeer.py`, which needs Python's `cryptography`:
+
+- Register, log in, post with Danish letters, and `Q`: the status is 0, and the terminal does not
+  show the password
+- `ssh` with a name that is known, not known, reserved, with Danish letters, and no name at all
+- Three callers, of telnet and SSH mixed, each with its own output, and a fourth on each port;
+  one leaves, and both ports answer again
+- One port off, no host key, a key with a passphrase, and a card that is pulled out
+- A caller served while another's handshake runs, and while another does not close
+- A drop at each phase of the handshake, no algorithm in common, a changed byte, a line of HTTP, and
+  a caller who says nothing; more than `EMAX` of them in 10 s do not start the server again
+- `ACON` and `ASES` over SSH, and of one address over both ports
+- A key exchange again in the middle of a page (`RekeyLimit`)
+- The free words after many calls that change between telnet and SSH
+- The client: a first call with `Y` and `N`, a key that is known, one that has changed, a book of
+  V0.7, a BBS with telnet alone, and the Nexys4DDR with and without `SSH.BIN`
+
 ## Risks and open questions
 
 - **The card holds the network up.** No connection moves during a statement of
@@ -1354,3 +1491,11 @@ The cases of V0.5:
 - **COMPILE is new** (V0.4). The tests run the hash both ways, compiled and as lines.
 - **The time of UTF-8** (V0.1): `PROCSEND` visits each character in BASIC. A page
   of 20 lines of 78 takes 56 ms on the R6, and 93 ms when all are Danish letters.
+- **The close of SSH holds the board** (V0.8), for up to 3 s, when a user who has logged in does not
+  close the connection, and for a round trip or two at each `Q`. NiceMon would need a
+  `TCP CLOSE` that starts the close and returns.
+- **A handshake holds a channel** (V0.8) for 30 s when the caller stops in it, so two addresses
+  with `ASES` each can fill the board, as those who do not log in can for `LOGIN` seconds.
+- **OpenSSH warns** (V0.8) in its latest versions that the key exchange is not safe against a
+  quantum computer, as NiceMon has only `curve25519-sha256`. The README must say so, and that a
+  client older than OpenSSH 9.6 or PuTTY 0.80 is refused.
