@@ -17,7 +17,7 @@ import time
 from typing import List
 
 # bridge puts NiceMonMEGA65's tools in the path
-from bridge import BBS_PORT, CONTROL, NICEMON, PAUSE, read_screen
+from bridge import BBS_PORT, CONTROL, NICEMON, PAUSE, SSH_PORT, read_screen
 from lib.boardlink import ETH_PORT, Eth, Link  # noqa: E402
 from places import numbered
 
@@ -40,6 +40,7 @@ def sd(host: str, *args: str) -> "subprocess.CompletedProcess[bytes]":
 
 class Board:
     port = BBS_PORT
+    ssh_port = SSH_PORT
 
     def __init__(self, host: str, keys: str, files: bool = True) -> None:
         """Stops what runs, and types keys, which are as bridge.py's KEYS:

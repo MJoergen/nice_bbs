@@ -6,6 +6,8 @@ NICEMON ?= ../NiceMonMEGA65
 PYTHON  ?= python3
 # The PC's port of make play
 PLAYPORT ?= 2323
+# and the one that goes to the board's port for SSH
+PLAYSSH ?= 2222
 # The tests that make test runs at a time, each with a core of the PC to itself
 JOBS ?= 8
 export NICEMON
@@ -14,7 +16,7 @@ export NICEMON
 # take them. Only the board targets need one.
 BOARDLINK = $(if $(ETH),--eth $(ETH),$(if $(PORT),--port $(PORT),$(error ETH=IP or PORT=DEVICE names the board)))
 
-.PHONY: help test format renumber play play-client emu card load put board-test clean
+.PHONY: help test format renumber play play-client emu card load put hostkey board-test clean
 .DELETE_ON_ERROR:
 
 help:
@@ -32,6 +34,8 @@ help:
 	@echo "make load ETH=IP           type the BBS into the board, and run it"
 	@echo "make put ETH=IP            copy both to the board's card, for RUN \"/BBS/SERVER\""
 	@echo "                           and RUN \"/BBS/CLIENT\""
+	@echo "make hostkey ETH=IP        put a new host key for SSH on the board's card, and"
+	@echo "                           print its fingerprint; it never replaces one"
 	@echo "make board-test ETH=IP     run the tests on the board; they stop what runs there"
 	@echo "make clean                 delete build/, with the card of make play"
 	@echo "PORT=DEVICE reaches the board over its UART in place of ETH=IP, and"
@@ -62,10 +66,14 @@ renumber: build/card.img
 	$(PYTHON) tools/format.py --renumber build/card.img src/client.bas
 	$(PYTHON) tools/places.py README.md PLAN.md
 
+# A card of an earlier make play has no host key
 play: build/card.img $(if $(WINDOW),$(EMU))
 	@test -e build/play.img || cp build/card.img build/play.img
 	@mcopy -o -i build/play.img src/server.bas ::NICE/BBS/SERVER.BAS
-	@$(PYTHON) tools/bridge.py --port $(PLAYPORT) $(if $(WINDOW),--window) build/play.img
+	@mdir -i build/play.img ::NICE/SSH > /dev/null 2>&1 || mmd -i build/play.img ::NICE/SSH
+	@mdir -i build/play.img ::NICE/SSH/HOSTKEY > /dev/null 2>&1 || \
+	  mcopy -i build/play.img build/HOSTKEY ::NICE/SSH/HOSTKEY
+	@$(PYTHON) tools/bridge.py --port $(PLAYPORT) --ssh-port $(PLAYSSH) $(if $(WINDOW),--window) build/play.img
 
 # Its card is one of its own, as two niceemus may not write to one image
 CALL ?= $(PLAYPORT)
@@ -76,14 +84,20 @@ play-client: build/card.img $(EMU)
 
 card: build/card.img
 
-build/card.img: src/server.bas src/client.bas Makefile
+# The host key of the cards in niceemu alone. The board has its own, of make hostkey.
+build/HOSTKEY:
+	@mkdir -p build
+	ssh-keygen -q -t ed25519 -N "" -C "nice_bbs test" -f $@
+
+build/card.img: src/server.bas src/client.bas build/HOSTKEY Makefile
 	@mkdir -p build
 	@rm -f $@
 	truncate -s 64M $@
 	mkfs.fat -F 32 -s 1 $@ > /dev/null
-	mmd -i $@ ::NICE ::NICE/BBS
+	mmd -i $@ ::NICE ::NICE/BBS ::NICE/SSH
 	mcopy -i $@ src/server.bas ::NICE/BBS/SERVER.BAS
 	mcopy -i $@ src/client.bas ::NICE/BBS/CLIENT.BAS
+	mcopy -i $@ build/HOSTKEY ::NICE/SSH/HOSTKEY
 
 load:
 	$(PYTHON) $(NICEMON)/tools/nicemon.py load $(BOARDLINK) --bas src/server.bas
@@ -92,6 +106,9 @@ put:
 	$(PYTHON) $(NICEMON)/tools/nicemon.py sd $(BOARDLINK) mkdir BBS
 	$(PYTHON) $(NICEMON)/tools/nicemon.py sd $(BOARDLINK) put src/server.bas BBS/SERVER.BAS
 	$(PYTHON) $(NICEMON)/tools/nicemon.py sd $(BOARDLINK) put src/client.bas BBS/CLIENT.BAS
+
+hostkey:
+	@$(PYTHON) tools/hostkey.py $(BOARDLINK)
 
 board-test:
 	$(PYTHON) tests/test_board.py $(or $(ETH),$(error ETH=IP names the board)) $(ARGS)

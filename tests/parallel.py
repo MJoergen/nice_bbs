@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the tests of test_bbs.py and test_client.py, several at a time.
+"""Run the tests of test_bbs.py, test_client.py, and test_ssh.py, several at a time.
 
 Usage: tests/parallel.py CARD JOBS [Class | Class.test ...]
 
@@ -21,8 +21,9 @@ from typing import Dict, Iterator, List, Tuple
 
 import test_bbs
 import test_client
+import test_ssh
 
-MODULES = (test_bbs, test_client)
+MODULES = (test_bbs, test_client, test_ssh)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ALONE = {"TestCallers.test_who", "TestLogin.test_wrong", "TestLogin.test_others_meanwhile",
          "TestQueue.test_stuck", "TestQueue.test_last_words", "TestSysop.test_new_password"}

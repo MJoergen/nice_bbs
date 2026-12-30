@@ -55,7 +55,8 @@ than 4 connections.
     tools/places.py     finds lines of the server by name, for the tests, and
                         writes the lines of the settings and of the layers
     tools/board.py      the server on the board, for its tests
-    Makefile            test, format, renumber, play, play-client, card, load, put, board-test
+    tools/hostkey.py    a new host key for SSH, on the board's card
+    Makefile            test, format, renumber, play, play-client, card, load, put, hostkey, board-test
 
 `NICEMON`, `../NiceMonMEGA65` by default, is a checkout of NiceMonMEGA65 with its
 submodule, as for nice_chess, of V3.4 or later. From it come:
@@ -1248,9 +1249,14 @@ There is no user ANNA. Register this name (Y/N)?
 
 Steps, each with its tests:
 
-1. [ ] The tools: a host key for the tests on the card's image, a second port in `tools/bridge.py`,
+1. [x] The tools: a host key for the tests on the card's image, a second port in `tools/bridge.py`,
        `make play` with `ssh`, and `make hostkey ETH=IP`, which puts a new key on the board's card,
        and never replaces one. The tests of V0.7 on V4.0.2
+
+   `tests/test_ssh.py` has OpenSSH's `ssh` in a terminal, and calls a short program in BASIC with
+   it, as the server takes no SSH before step 3. Until then `make play` only passes the port on,
+   and nothing answers there. `make hostkey` was tried on a card in niceemu, not on the board. The
+   tests of V0.7 pass on V4.0.2 in niceemu (2026-12-30).
 2. [ ] The four equal channels and the two ports, both with telnet, on the sysop's screen and for
        `T` too
 3. [ ] SSH on `SPORT`: state 6, the echo, the password that is hidden, the name of the login, the
@@ -1493,7 +1499,8 @@ The cases of V0.8, most with OpenSSH's `ssh` in a terminal, and the faults with 
   of 20 lines of 78 takes 56 ms on the R6, and 93 ms when all are Danish letters.
 - **The close of SSH holds the board** (V0.8), for up to 3 s, when a user who has logged in does not
   close the connection, and for a round trip or two at each `Q`. NiceMon would need a
-  `TCP CLOSE` that starts the close and returns.
+  `TCP CLOSE` that starts the close and returns
+  ([NiceMonMEGA65 #271](https://github.com/MJoergen/NiceMonMEGA65/issues/271)).
 - **A handshake holds a channel** (V0.8) for 30 s when the caller stops in it, so two addresses
   with `ASES` each can fill the board, as those who do not log in can for `LOGIN` seconds.
 - **OpenSSH warns** (V0.8) in its latest versions that the key exchange is not safe against a

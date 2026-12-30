@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Run the BBS in niceemu, with a TCP port of the PC passed on to it.
 
-Usage: tools/bridge.py [--port 2323] [--window] CARD
+Usage: tools/bridge.py [--port 2323] [--ssh-port 2222] [--window] CARD
        tools/bridge.py --call [HOST:]PORT CARD
 
 CARD is the image of a card with NICE/BBS/SERVER.BAS, which the BBS writes
-to. Then "telnet localhost 2323" is a caller. Ctrl-C ends it. Without
+to. Then "telnet localhost 2323" is a caller. A second port of the PC goes
+to the board's port for SSH, 2222. Ctrl-C ends it. Without
 --window the sysop's screen is off, and the log is printed. niceemu takes
 no keys then, as a read of its console would stop it until one came, so Q
 does not reach the BBS. With --window, niceemu's window has the sysop's
@@ -16,7 +17,7 @@ With --call, niceemu's window has the client, NICE/BBS/CLIENT.BAS of the
 card, whose calls to 10.0.0.2, port 2323, go to PORT of HOST, or of the PC.
 
 niceemu's Ethernet goes to the peer of NiceMonMEGA65's tcppeer.py, and
-each connection to the PC's port becomes one from that peer to the BBS,
+each connection to one of the PC's ports becomes one from that peer to the BBS,
 whose bytes, FIN, and RST are passed on both ways. NICEMON is the
 checkout of NiceMonMEGA65, ../NiceMonMEGA65 by default. Every caller has
 the peer's address, 10.0.0.2, on the board, but a Script of a test that
@@ -55,6 +56,8 @@ from places import CLIENT, SOURCE, numbered  # noqa: E402
 
 # PORT in src/server.bas, or BBS_PORT of the environment, which the board gets too
 BBS_PORT = int(os.environ.get("BBS_PORT", "2323"))
+# The board's port for SSH, or BBS_SSH_PORT
+SSH_PORT = int(os.environ.get("BBS_SSH_PORT", "2222"))
 WINDOW = 8192                           # the bytes held for a side that reads slowly
 # The program with lines that change its settings, and then the RUN.
 # places.py tells what an @NAME is.
@@ -267,15 +270,22 @@ class Peers(Peer):
 
 class Bbs:
     """niceemu with the card's image card, or none for "", and its console's input keys,
-    and the port of the PC for its callers: a free one when port is 0."""
+    and the ports of the PC for its callers, of telnet and of SSH: a free one for 0."""
 
     host = "127.0.0.1"                  # where a caller connects
     caller = "10.0.0.2"                 # and what the board sees
     source = SOURCE                     # the program, whose places the keys name
 
-    def __init__(self, card: str, port: int = 0, keys: str = KEYS, window: bool = False) -> None:
+    def __init__(self, card: str, port: int = 0, keys: str = KEYS, window: bool = False,
+                 ssh_port: int = 0) -> None:
         self.server = socket.create_server(("127.0.0.1", port))
         self.port: int = self.server.getsockname()[1]
+        try:
+            self.ssh_server = socket.create_server(("127.0.0.1", ssh_port))
+        except OSError:
+            self.server.close()
+            raise
+        self.ssh_port: int = self.ssh_server.getsockname()[1]
         self.peer = Peers()
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.bind(("127.0.0.1", 0))
@@ -288,8 +298,10 @@ class Bbs:
         self.start([*(["--sd0", card] if card else []),
                     "--eth-udp", f"127.0.0.1:{self.peer.emu_port}",
                     "--eth-peer", f"127.0.0.1:{self.peer.port}", ROM], window)
-        for target in (self.peer.run, self.accept, self.read):
+        for target in (self.peer.run, self.read):
             threading.Thread(target=target, daemon=True).start()
+        for server, board_port in ((self.server, BBS_PORT), (self.ssh_server, SSH_PORT)):
+            threading.Thread(target=self.accept, args=(server, board_port), daemon=True).start()
 
     def start(self, args: List[str], window: bool) -> None:
         """niceemu, with its console's input from the file."""
@@ -297,19 +309,20 @@ class Bbs:
         self.emu = subprocess.Popen([*program, "-i", self.input.name, *args],
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
-    def accept(self) -> None:
+    def accept(self, server: socket.socket, port: int) -> None:
+        """Passes each connection to server on to the board's port."""
         while True:
             try:
-                sock, _ = self.server.accept()
+                sock, _ = server.accept()
             except OSError:             # the server's socket is closed
                 return
-            self.connect(Passage(sock))
+            self.connect(Passage(sock), port=port)
 
-    def connect(self, script: Script, ip: str = caller) -> Conn:
+    def connect(self, script: Script, ip: str = caller, port: int = BBS_PORT) -> Conn:
         """A caller with a Script of its own, for what no real stack does,
         from the address ip."""
         with self.peer.lock:
-            return self.peer.connect(BBS_PORT, script, socket.inet_aton(ip))
+            return self.peer.connect(port, script, socket.inet_aton(ip))
 
     def read(self) -> None:
         out: Optional[IO[bytes]] = self.emu.stdout
@@ -334,6 +347,7 @@ class Bbs:
 
     def close(self) -> None:
         self.server.close()
+        self.ssh_server.close()
         self.emu.terminate()
         self.emu.wait()
         self.peer.stop = True
@@ -413,6 +427,7 @@ class LinkedClient(Client, LinkedBbs):
 def main(argv: Optional[List[str]] = None) -> None:
     p = argparse.ArgumentParser(description="Run the BBS in niceemu, on a TCP port of the PC.")
     p.add_argument("--port", type=int, default=BBS_PORT, help="the PC's port (default 2323)")
+    p.add_argument("--ssh-port", type=int, default=SSH_PORT, help="the PC's port for SSH (default 2222)")
     p.add_argument("card", help="the card's image, with NICE/BBS/SERVER.BAS")
     p.add_argument("--window", action="store_true", help="show the sysop's screen in niceemu's window")
     p.add_argument("--call", metavar="[HOST:]PORT", help="run the client in niceemu's window, and pass its calls on")
@@ -428,7 +443,8 @@ def main(argv: Optional[List[str]] = None) -> None:
                 print()
         return
     try:
-        bbs = Bbs(args.card, args.port, LOAD_SCREEN + "RUN\r" if args.window else KEYS, args.window)
+        bbs = Bbs(args.card, args.port, LOAD_SCREEN + "RUN\r" if args.window else KEYS, args.window,
+                  args.ssh_port)
     except OSError as e:
         sys.exit(f"bridge.py: {e.strerror}")
     with bbs:
