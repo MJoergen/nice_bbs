@@ -92,14 +92,14 @@ def main() -> None:
                 for line in out.splitlines():
                     if line.startswith("free words"):
                         print(" " * 12 + line.rstrip("."), flush=True)
+                if not passed:
+                    print(f"{'=' * 70}\n{name}\n{out}", flush=True)
 
     times.update({name: round(seconds, 1) for name, passed, seconds, _ in done if passed})
     os.makedirs(os.path.dirname(TIMES), exist_ok=True)
     with open(TIMES, "w") as f:
         json.dump(times, f, indent=0, sort_keys=True)
     failed = sorted(result for result in done if not result[1])
-    for name, _, _, out in failed:
-        print(f"\n{'=' * 70}\n{name}\n{out}")
     print("\nThe slowest: " + ", ".join(f"{name} {seconds:.0f} s" for name, _, seconds, _ in
                                         sorted(done, key=lambda result: -result[2])[:SLOWEST]))
     print(f"Ran {len(done)} tests in {time.monotonic() - start:.0f} s, {jobs} at a time")

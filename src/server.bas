@@ -4,10 +4,10 @@
 
 10100 REM ## The settings. A line typed after a LOAD changes one for the run.
 10110 VER$ = "V0.7"
-10114 REM The port for telnet, and a second port, SPORT, which is telnet's too
-10116 REM until the server takes SSH. 0 turns one off.
-10120 PORT = 2323: SPORT = 0
-10130 REM A line of the banner, or "" for none, which a board on the LAN may have
+10114 REM The port for telnet, and SPORT, the one for SSH, which needs the host key
+10116 REM NICE/SSH/HOSTKEY on the card. 0 turns one off.
+10120 PORT = 2323: SPORT = 2222
+10130 REM A line of telnet's banner, or "" for none, which a board on the LAN may have
 10140 WARN$ = "Telnet sends your password in the clear: use one that you have nowhere else."
 10150 REM The microseconds that a closing channel gets before it is reset, and
 10160 REM one of a caller who got no session. Those that a handshake gets.
@@ -56,9 +56,13 @@
 10550 REM NF: the channels, one of which may tell a caller that the board is full
 10560 REM RF: 1 for a refused caller, who has no session. HS: when the handshake
 10570 REM began, or 0. SV: the channel's TCPSTATE in this round. LI: 1 when it
-10575 REM listens, or did for its caller, on SPORT, and 0 for PORT.
+10575 REM listens, or did for its caller, on SPORT, so with SSH, and 0 for PORT.
+10576 REM FE$: the failure of SSH that ended the call on the channel, or "", which
+10577 REM the error handler sets for VN, the channel that is looked at. KF: when the
+10578 REM host key could not be read, and KB: 1 after the log has told so.
 10580 NF = NCH + 1
-10590 DIM UP(NF), AD$(NF), TC(NF), TL(NF), TB(NF), RF(NF), HS(NF), SV(NF), LI(NF)
+10590 DIM UP(NF), AD$(NF), TC(NF), TL(NF), TB(NF), RF(NF), HS(NF), SV(NF), LI(NF), FE$(NF)
+10595 VN = 0: KF = -5000000: KB = 0: E$ = ""
 10600 DIM SI$(NF), LA$(NF)
 10610 DIM TE(NF)
 
@@ -127,9 +131,10 @@
 11620 PRINT "NICE BBS "; VER$
 11630 IF PEEK(0xFFFFFFB0) = 0 THEN DHCP
 11640 IF PEEK(0xFFFFFFB0) = 0 THEN PRINT "The BBS needs an IP address": END
-11645 IF PORT = 0 AND SPORT = 0 THEN PRINT "The BBS needs a PORT or an SPORT": END
 11650 TRAP 39000
-11660 PROCSTARTHASH: PROCSTARTLOG: PROCFORUMS: PROCUSERS: PROCSEENS
+11658 PROCHOSTKEY
+11659 IF PORT = 0 AND SPORT = 0 THEN PRINT "The BBS needs a PORT, or an SPORT and a host key": END
+11660 PROCSTARTHASH: PROCSTARTLOG: PROCKEYNOTE: PROCFORUMS: PROCUSERS: PROCSEENS
 11670 IF SCRN THEN PROCFRAME: GOTO 11720
 11680 IF WOK(FM) THEN PRINT "Messages: "; MCNT(FM) ELSE PRINT "The messages cannot be read"
 11690 PRINT "Port "; FNPORTS$; ", Q stops the server"
@@ -492,7 +497,7 @@
 17130  CURSOR OFF
 17140  MR = 6 + NF: GR = MR
 17150  IF VW <> 2 THEN GR = MR + FNROWS + 4
-17160  PROCROW(0, FNPAD$(" NICE BBS " + VER$, 26) + FNIP$ + " port " + FNPORTS$)
+17160  PROCROW(0, FNPAD$(" NICE BBS " + VER$, 22) + FNIP$ + " port " + FNPORTS$)
 17170  PROCROW(1, "")
 17180  PROCROW(3, " CH STATE      NAME             ADDRESS          SINCE     IDLE   LAST")
 17190  PROCRULE(4): PROCROW(5 + NF, "")
@@ -617,23 +622,30 @@
 
 19000 REM ### Connections: what channel N needs in its TCPSTATE
 19010 DEF PROCCHAN(N)
-19020  LOCAL S
-19030  S = TCPSTATE(N): SV(N) = S
+19020  LOCAL P, S
+19030  VN = N: P = SV(N)
+19032  S = TCPSTATE(N): SV(N) = S
+19034  IF FE$(N) <> "" THEN PROCBROKEN(N): ENDPROC
 19040  IF S = 0 THEN UP(N) = 0: ENDPROC
 19050  REM State 1 is a caller whose handshake is not done
 19060  IF S = 1 THEN PROCHALF(N): ENDPROC
 19070  HS(N) = 0
 19080  IF S = 5 THEN ENDPROC
+19082  REM State 6 is the handshake of SSH, which each look takes a step further
+19084  IF S = 6 AND P <> 6 THEN AD$(N) = TCPIP$(N)
+19086  IF S = 6 THEN ENDPROC
 19090  IF S = 4 THEN PROCCLOSING(N): ENDPROC
-19100  REM A caller who hangs up at once is first seen in state 3, not 2
-19110  IF S > 0 AND UP(N) = 0 THEN PROCOPEN(N)
+19100  REM A caller who hangs up at once is first seen in state 3, not 2, but with
+19105  REM SSH that is one who left before the shell was open
+19110  IF UP(N) = 0 AND (S = 2 OR S = 3 AND LI(N) = 0) THEN PROCOPEN(N)
 19120  REM A handshake or a close that failed had no caller
 19130  IF UP(N) = 0 THEN PROCCLOSE(N): ENDPROC
 19140  IF S < 0 THEN PROCLOST(N, S): ENDPROC
 19150  PROCFLUSH(N)
 19160  REM A caller who does not take the last words loses them
 19170  IF ST(N) = 0 THEN
-19180   IF OT(N) = 0 OR TI - TE(N) > FNHOLD(N) THEN PROCCLOSE(N)
+19174   REM Who is to be reset, at PROCCLOSE, has a second for the last words
+19180   IF OT(N) = 0 AND (LI(N) = 0 OR UR(N) > 0 OR S = 3 OR TI - TE(N) > RCLOSE) OR TI - TE(N) > FNHOLD(N) THEN PROCCLOSE(N)
 19190  ENDPROC
 19200 ENDIF
 19210 REM Input waits until the output is sent, so the queue stays short
@@ -662,47 +674,81 @@
 19396  IF S = -55 THEN = "no answer from the caller"
 19397 = "error " + STR$(-S)
 
-19400 REM ## Which channels listen, and where. A free one listens on the port with
-19402 REM fewer that do, SPORT first, but channel NF only on a port with no other.
-19404 REM Then one may have to change ports, and is closed, to listen on the other
+19398 REM ## SSH failed on channel N, in the handshake or later, which ended the call
+19399 DEF PROCBROKEN(N)
+19400  IF UP(N) = 0 THEN PROCLOG(N, "no call, " + FE$(N)) ELSE IF ST(N) > 0 THEN PROCLOG(N, "lost, " + FE$(N))
+19401  PROCCLOSE(N): SV(N) = 4
+19402 ENDPROC
+
+19403 REM ## Which channels listen, and where. A free one listens on the port with
+19404 REM fewer that do, SPORT first, but channel NF only on a port with no other.
+19405 REM Then one may have to change ports, and is closed, to listen on the other
 19406 REM in the next round: SPORT gets the last one, which tells its callers that
-19408 REM the board is full. A and B: how many listen on PORT and on SPORT.
-19410 DEF PROCPORTS
-19411  LOCAL I, P, A, B
-19412  FOR I = 1 TO NF
-19413   IF SV(I) = 5 THEN A += 1 - LI(I): B += LI(I)
-19414  NEXT I
-19415  FOR I = 1 TO NF
-19416   P = SPORT > 0 AND (PORT = 0 OR B <= A)
-19417   IF SV(I) = 0 AND (I < NF OR P AND B = 0 OR P = 0 AND A = 0) THEN PROCLISTEN(I, P): A += 1 - LI(I): B += LI(I)
-19418  NEXT I
-19419  IF PORT > 0 AND SPORT > 0 THEN
-19420   IF B = 0 AND A > 0 THEN PROCUNLISTEN(0): ENDPROC
-19421   IF A = 0 AND B > 1 THEN PROCUNLISTEN(1): ENDPROC
-19422  ENDIF
-19423  REM NF is not needed any more when a lower one listens there too
-19424  IF SV(NF) = 5 AND (LI(NF) = 1 AND B > 1 OR LI(NF) = 0 AND A > 1) THEN PROCUNLISTEN(LI(NF))
-19425 ENDPROC
+19407 REM the board is full. A and B: how many listen on PORT and on SPORT, which
+19408 REM rests for 5 seconds after the host key could not be read.
+19409 DEF PROCPORTS
+19410  LOCAL I, P, A, B
+19411  FOR I = 1 TO NF
+19412   IF SV(I) = 5 THEN A += 1 - LI(I): B += LI(I)
+19413  NEXT I
+19414  FOR I = 1 TO NF
+19415   P = FNSSH AND (PORT = 0 OR B <= A)
+19416   IF SV(I) = 0 AND (P OR PORT > 0) AND (I < NF OR P AND B = 0 OR P = 0 AND A = 0) THEN
+19417    PROCLISTEN(I, P)
+19418    IF SV(I) = 5 THEN A += 1 - LI(I): B += LI(I)
+19419   ENDIF
+19420  NEXT I
+19421  IF PORT > 0 AND FNSSH THEN
+19422   IF B = 0 AND A > 0 THEN PROCUNLISTEN(0): ENDPROC
+19423   IF A = 0 AND B > 1 THEN PROCUNLISTEN(1): ENDPROC
+19424  ENDIF
+19425  REM NF is not needed any more when a lower one listens there too
+19426  IF SV(NF) = 5 AND (LI(NF) = 1 AND B > 1 OR LI(NF) = 0 AND A > 1) THEN PROCUNLISTEN(LI(NF))
+19427 ENDPROC
 
-19430 REM ##
-19432 DEF PROCLISTEN(N, P)
-19434  LI(N) = ABS(P): HS(N) = 0
-19436  IF P THEN TCP LISTEN#N, SPORT ELSE TCP LISTEN#N, PORT
-19438 ENDPROC
+19428 REM ##
+19429 DEF FNSSH = SPORT > 0 AND TI - KF >= 5000000
+19430 DEF PROCLISTEN(N, P)
+19431  LI(N) = ABS(P): HS(N) = 0: SV(N) = 5
+19432  IF P = 0 THEN TCP LISTEN#N, PORT: ENDPROC
+19433  REM It reads the host key from the card
+19434  QUIET = 1: FAIL = 0
+19435  TCP LISTEN#N, SPORT, SSH
+19436  QUIET = 0
+19437  IF FAIL THEN KF = TI: SV(N) = 0: TCP CLOSE#N, 1
+19438  IF FAIL AND KB = 0 THEN PROCNOTE("the SSH host key cannot be read: " + E$)
+19439  IF FAIL = 0 AND KB THEN PROCNOTE("the SSH host key is read again")
+19440  KB = FAIL
+19441 ENDPROC
 
-19440 REM ## Closes the highest channel that listens on SPORT, for P = 1, or on PORT
-19442 DEF PROCUNLISTEN(P)
+19442 REM ## Closes the highest channel that listens on SPORT, for P = 1, or on PORT
+19443 DEF PROCUNLISTEN(P)
 19444  LOCAL I
 19446  FOR I = NF TO 1 STEP -1
-19448   IF SV(I) = 5 AND LI(I) = P THEN IF TCPSTATE(I) = 5 THEN TCP CLOSE#I: ENDPROC
+19448   VN = I
+19449   IF SV(I) = 5 AND LI(I) = P THEN IF TCPSTATE(I) = 5 THEN TCP CLOSE#I, 1: ENDPROC
 19450  NEXT I
 19452 ENDPROC
 
 19460 REM ## The ports, for the screen and the start
 19462 DEF FNPORTS$
-19464  IF PORT = 0 THEN = STR$(SPORT)
+19464  IF PORT = 0 THEN = "SSH " + STR$(SPORT)
 19466  IF SPORT = 0 THEN = STR$(PORT)
-19468 = STR$(PORT) + ", " + STR$(SPORT)
+19468 = STR$(PORT) + ", SSH " + STR$(SPORT)
+
+19469 REM ## HK$: the host key's fingerprint, or why there is none, and then no SSH
+19470 DEF PROCHOSTKEY
+19471  HK$ = "": QUIET = 1: FAIL = 0
+19472  IF SPORT > 0 THEN HK$ = SSHKEY$
+19473  QUIET = 0
+19474  IF SPORT > 0 AND HK$ = "" THEN SPORT = 0: HK$ = "no SSH: " + E$
+19475 ENDPROC
+
+19476 REM ## In two lines, as the screen has no room for one
+19477 DEF PROCKEYNOTE
+19478  IF SPORT > 0 THEN PROCNOTE("the SSH host key is " + LEFT$(HK$, 7)): HK$ = MID$(HK$, 8)
+19479  IF HK$ <> "" THEN PROCNOTE(HK$)
+19480 ENDPROC
 
 19500 REM ##
 19510 DEF PROCOPEN(N)
@@ -751,7 +797,9 @@
 19836  DO WHILE BN(N) > 0
 19837   BD$(N, BN(N)) = "": BN(N) -= 1
 19838  LOOP
-19840  TCP CLOSE#N
+19839  REM SSH's holds the board, up to 3 s, so only one who has logged in gets it
+19840  IF LI(N) AND (UR(N) = 0 OR FE$(N) <> "") THEN TCP CLOSE#N, 1 ELSE TCP CLOSE#N
+19845  UR(N) = 0: FE$(N) = ""
 19850 ENDPROC
 
 19860 REM ## Drops what was not sent
@@ -814,14 +862,28 @@
 21010 REM layer closes it. GNU telnet drops a byte of a typed letter until it
 21020 REM has DO BINARY. WILL ECHO and WILL SGA offer the echo of the BBS.
 21030 DEF PROCBANNER(N)
-21040  PROCRAW(N, CHR$(255) + CHR$(253) + CHR$(0) + CHR$(255) + CHR$(251) + CHR$(1) + CHR$(255) + CHR$(251) + CHR$(3))
+21040  IF LI(N) = 0 THEN PROCRAW(N, CHR$(255) + CHR$(253) + CHR$(0) + CHR$(255) + CHR$(251) + CHR$(1) + CHR$(255) + CHR$(251) + CHR$(3))
 21050  PROCSEND(N, NL$ + "NICE BBS " + VER$ + NL$)
 21060  PROCSEND(N, "A bulletin board in BASIC on a MEGA65" + NL$)
-21070  IF WARN$ <> "" THEN PROCSEND(N, WARN$ + NL$)
+21070  IF WARN$ <> "" AND LI(N) = 0 THEN PROCSEND(N, WARN$ + NL$)
 21080  PROCSEND(N, NL$)
 21090  ST(N) = 1: NA$(N) = "": UR(N) = 0: TR(N) = 0: HW(N) = 0: CF(N) = FNFIRST: LR(N) = 0: RE(N) = 0
+21095  IF LI(N) THEN PROCSSHNAME(N)
 21100  PROCPROMPT(N)
 21110 ENDPROC
+
+21120 REM ## A caller with SSH has given a name already, which is the answer to the
+21122 REM first question if it can be one. ssh shows nothing that is typed.
+21124 DEF PROCSSHNAME(N)
+21126  LOCAL A$, I
+21128  A$ = TCPUSER$(N)
+21130  DO WHILE I < LEN(A$)
+21132   I += 1: PROCDECODE(N, ASC(MID$(A$, I, 1)))
+21134  LOOP
+21136  A$ = UPPER$(TRIM$(LN$(N)))
+21138  LN$(N) = "": CR(N) = 0: UL(N) = 0: EC(N) = 1
+21140  IF A$ <> "" THEN IF FNISNAME(A$) THEN PROCNAME(N, A$)
+21142 ENDPROC
 
 21200 REM ## One line at most in each visit, so that no caller holds the loop
 21210 DEF PROCINPUT(N)
@@ -966,6 +1028,7 @@
 23000 REM ##
 23010 DEF PROCADVICE(N, A$)
 23020  ST(N) = 7
+23025  IF LI(N) THEN PROCSEND(N, "Choose a password of 8 to 64 characters. /A " + A$ + NL$): ENDPROC
 23030  PROCSEND(N, "Choose a password of 8 to 64 characters. It is sent in the clear, so use one" + NL$)
 23040  PROCSEND(N, "that you have nowhere else. /A " + A$ + NL$)
 23050 ENDPROC
@@ -1457,9 +1520,10 @@
 29300 REM ## The telnet filter. TN: 0 text, 1 after IAC (255), 2 before the option
 29310 REM of WILL, WONT, or DONT, 3 in a subnegotiation, 4 after IAC in it,
 29320 REM 5 before the option of DO, 6 before the option of DONT
+29325 REM SSH has none of it.
 29330 DEF PROCTELNET(N, C)
 29340  ON TN(N) GOTO 29370, 29420, 29440, 29460, 29490, 29530
-29350  IF C = 255 THEN TN(N) = 1 ELSE PROCDECODE(N, C)
+29350  IF C = 255 AND LI(N) = 0 THEN TN(N) = 1 ELSE PROCDECODE(N, C)
 29360 ENDPROC
 29370 TN(N) = 0
 29380 IF C = 250 THEN TN(N) = 3
@@ -2093,6 +2157,8 @@
 
 39000 REM ### The error handler. It never touches the card, as an error in it
 39010 REM stops the program. A failure of the card or the network has a DS$.
+39012 REM A failure of SSH ends the call on channel VN, and is no error of the BBS
+39014 IF ER = 113 THEN IF DS >= 82 AND DS <= 87 THEN FE$(VN) = DS$: RESUME NEXT
 39020 FAIL = 1
 39030 IF ER = 4 OR ER = 5 OR ER = 112 OR ER = 113 THEN E$ = DS$ ELSE E$ = ERR$(ER)
 39040 IF QUIET = 0 THEN PROCNOTE(E$ + " in " + STR$(EL))

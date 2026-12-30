@@ -1265,8 +1265,14 @@ Steps, each with its tests:
    comes while another's channel closes now gets a session, where the board was full before. With
    all full, 30600 words are left in niceemu. The screen has a row for channel 4, taken from
    the log.
-3. [ ] SSH on `SPORT`: state 6, the echo, the password that is hidden, the name of the login, the
+3. [x] SSH on `SPORT`: state 6, the echo, the password that is hidden, the name of the login, the
        close, and a server with no key
+
+   `SPORT` is 2222, and the log has the fingerprint in two lines at the start. With no host key the
+   log says `no SSH: No SSH host key`, and telnet goes on. A key that cannot be read later is tried
+   again every 5 s, and the log has a line when it fails and when it is back. A failure of SSH is
+   a line of the caller in the log, and not counted for `EMAX`, which step 4 tries with more faults.
+   With all full, of telnet, 29300 words are left in niceemu. Run in niceemu alone, with OpenSSH.
 4. [ ] The limits, the failures of SSH, and hostile callers: `sshpeer.py`'s faults, bytes that are no
        SSH, handshakes that stop, and callers who do not close
 5. [ ] The transport in the log and on the sysop's screen, and the memory with all full

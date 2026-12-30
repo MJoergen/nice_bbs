@@ -50,6 +50,8 @@ FAST = "@SET ITER = 1\r"
 # Every caller of the bridge has one address, which may then have all the sessions,
 # and connect, register, and post as often as the tests do
 OPEN = {"ASES": 3, "ACON": 1000, "AWRONG": 1000, "AREG": 1000, "DREG": 1000, "UPOST": 1000}
+# Telnet alone, so that the channels have their callers in order. test_ssh.py has SSH.
+TELNET = {"SPORT": 0}
 PASSWORD = "secret password"
 # What a new caller sends to register, all at once
 REGISTER = f"y\r\n{PASSWORD}\r\n{PASSWORD}\r\n".encode()
@@ -183,7 +185,7 @@ class Server(unittest.TestCase):
         """The keys with FAST and the limits of OPEN, but those that a test sets itself."""
         if "ITER" not in keys:
             keys = keys.replace("RUN\r", FAST + "RUN\r", 1)
-        limits = [f"{name} = {n}" for name, n in OPEN.items() if not re.search(rf"\b{name} =", keys)]
+        limits = [f"{name} = {n}" for name, n in {**OPEN, **TELNET}.items() if not re.search(rf"\b{name} =", keys)]
         if limits:
             keys = keys.replace("RUN\r", "@SET " + ": ".join(limits) + "\rRUN\r", 1)
         return keys
@@ -1362,115 +1364,6 @@ class TestLogin(Server):
         self.assertNotIn("secre", bbs.console)
 
 
-class TestPorts(Server):
-    """Two ports, both of telnet, on the board's four channels."""
-
-    TWO = LOAD + "@SET SPORT = 2222\r"
-    # The state and the port of each channel, 1 for SPORT, in a line when one changes
-    WATCH = ('@SET WA$ = ""\r@ROUND A$ = "": FOR N = 1 TO NF: A$ += " " + STR$(TCPSTATE(N)) + "/" + STR$(LI(N)): NEXT N\r'
-             '@ROUND IF A$ <> WA$ THEN WA$ = A$: PRINT "now"; A$\r')
-
-    def dial(self, bbs: Bbs, second: bool, answer: bytes = BANNER) -> socket.socket:
-        """A caller of PORT, or of the second port, who gets the answer. A port has
-        no listener for a round of the loop or two after another caller came."""
-        end = time.monotonic() + 10
-        while True:
-            s = socket.create_connection((bbs.host, bbs.ssh_port if second else bbs.port), timeout=10)
-            self.addCleanup(s.close)
-            try:
-                got = get(s, len(answer))
-            except ConnectionResetError:
-                got = b""
-            if got or time.monotonic() > end:
-                self.assertEqual(got, answer, bbs.console)
-                return s
-            s.close()
-            time.sleep(0.02)
-
-    def no_answer(self, bbs: Bbs, busy: bool) -> None:
-        """Nothing listens on PORT. NiceMon passes over a caller while others of
-        the port are on, busy, and the caller's TCP tries again. With no others it
-        resets the caller."""
-        with socket.create_connection((bbs.host, bbs.port), timeout=1) as s:
-            with self.assertRaises(TimeoutError if busy else ConnectionResetError):
-                s.recv(1)
-            # A reset, so that the bridge does not go on trying
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
-
-    def listens(self, bbs: Bbs, *channels: str) -> None:
-        """Waits for the channels to be as told, 5/1 for one that listens on SPORT."""
-        end = time.monotonic() + 10
-        while (now := re.findall(r"^now (.*)$", bbs.console, re.M)[-1:]) != [" ".join(channels)]:
-            self.assertLess(time.monotonic(), end, (channels, now, bbs.console))
-            time.sleep(0.02)
-
-    def test_ports(self) -> None:
-        """Every order of three callers of the two ports. The fourth is told on
-        SPORT that the board is full, and on PORT nobody answers. When one has left,
-        both ports have room again."""
-        for order in part(tuple(range(8))):
-            with self.subTest(order=order):
-                bbs = self.start(self.TWO + "RUN\r", "^Port 2323, 2222, Q stops")
-                callers = []
-                for k, name in enumerate(("anna", "bo", "carl")):
-                    s = self.dial(bbs, bool(order >> k & 1))
-                    self.assertIn(f"Welcome, {name.upper()}. ", self.enter(s, name))
-                    callers.append(s)
-                for _ in range(2):
-                    s = self.dial(bbs, True, FULL % b"3 callers")
-                    self.assertEqual(self.rest(s), "")
-                    s.close()
-                    time.sleep(0.2)     # until the channel listens again
-                self.no_answer(bbs, order < 7)
-                self.assertIn("turned away, the board is full", bbs.console)
-                self.ask(callers[1], "q", "Goodbye, BO.\r\n")
-                callers[1].close()
-                for second in (False, True):
-                    s = self.dial(bbs, second)
-                    s.close()
-                    self.assertTrue(bbs.wait("hung up$", count=1 + second), bbs.console)
-                for s in (callers[0], callers[2]):
-                    self.assertEqual(self.ask(s, "r 1"), "There is no message 1.\r\n")
-                self.assertNotRegex(bbs.console, r" in \d+$")
-                bbs.close()
-
-    def test_who_listens(self) -> None:
-        """The ports of the free channels, as callers come and go."""
-        bbs = self.start(self.TWO + self.WATCH + "RUN\r", "^Port ")
-        self.listens(bbs, "5/1", "5/0", "5/1", "0/0")
-        a = self.dial(bbs, False)       # on channel 2, so channel 4 has its port
-        self.listens(bbs, "5/1", "2/0", "5/1", "5/0")
-        b = self.dial(bbs, False)       # on 4, and channel 3 changes ports
-        self.listens(bbs, "5/1", "2/0", "5/0", "2/0")
-        c = self.dial(bbs, True)        # on 1, and the last one is SPORT's
-        self.listens(bbs, "2/1", "2/0", "5/1", "2/0")
-        b.close()                       # 4 gets PORT, which has no other
-        self.listens(bbs, "2/1", "2/0", "5/1", "5/0")
-        a.close()                       # 2 gets SPORT, as each port has one
-        self.listens(bbs, "2/1", "5/1", "5/1", "5/0")
-        c.close()                       # 1 gets PORT, and 4 is not needed
-        self.listens(bbs, "5/0", "5/1", "5/1", "0/0")
-
-    def test_second_port_alone(self) -> None:
-        bbs = self.start(LOAD + "@SET PORT = 0: SPORT = 2222\rRUN\r", "^Port 2222, ")
-        self.dial(bbs, True)
-        self.no_answer(bbs, False)
-
-    def test_no_port(self) -> None:
-        bbs = self.boot(LOAD + "@SET PORT = 0\rRUN\r")
-        self.assertTrue(bbs.wait("^The BBS needs a PORT or an SPORT$", START), bbs.console)
-
-    def test_one_caller(self) -> None:
-        """With NCH = 1 there are two channels, one for each port."""
-        bbs = self.start(self.TWO + ONE + "RUN\r", "^Port ")
-        for second in (False, True, False):
-            s = self.dial(bbs, second)
-            self.dial(bbs, True, FULL % b"1 caller").close()
-            self.no_answer(bbs, not second)
-            s.close()
-            time.sleep(0.3)
-
-
 class TestQueue(Server):
     """The queue of the output, with a caller who takes none for a while."""
 
@@ -1748,9 +1641,10 @@ class TestSysop(Server):
     def test_two_ports(self) -> None:
         """Both ports in the first row, and T for a caller on channel 4."""
         bbs = self.open("@SET NCH = 3: SPORT = 2222\r")
-        self.shows(bbs, r" port 2323, 2222 +\d{4}-", 0)
+        self.shows(bbs, r" port 2323, SSH 2222 +\d{4}-", 0)
         a = self.login(bbs)
         self.shows(bbs, "^ 2  menu       ANNA ", 6)
+        self.shows(bbs, r"  -  board            the SSH host key is SHA256:$")
         b = self.login(bbs, "bo")
         self.shows(bbs, "^ 4  menu       BO ", 8)
         self.asks(bbs, "t4\r", "")
@@ -2874,7 +2768,7 @@ class TestStore(unittest.TestCase):
     def run_lines(self, *lines: str, settings: str = "", load: str = LOAD) -> str:
         """What the BBS prints from its start on, with lines for its main loop.
         With another load than from the card, it has no card."""
-        keys = load + settings + "@MAIN GOTO 60000\r"
+        keys = load + "@SET SPORT = 0\r" + settings + "@MAIN GOTO 60000\r"
         for k, line in enumerate(lines + ('PRINT "DONE"', "END")):
             keys += f"{60000 + 10 * k} {line}\r"
         with self.boot(keys + "RUN\r", load == LOAD) as bbs:

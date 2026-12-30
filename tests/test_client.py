@@ -194,7 +194,7 @@ class TestClient(Calls):
             self.assertRegex(text, r"(?m)^ Goodbye, S\xd8REN\.\n The BBS ended the call\.$")
             client.type("\x1b")
             self.shows(client, "^READY")
-            free = re.findall(r"^FREE ?(\d+)", client.console, re.M)
+            free = re.findall(r"FREE ?(\d+)", client.console)   # the link may leave a #0E before it
             self.assertEqual(len(free), 1, client.console)
             print(free[0], "words free")
             self.assertGreater(int(free[0]), 35000)
@@ -675,7 +675,7 @@ class TestHostileBbs(Calls):
         time.sleep(0.5)
         client.type("y")                    # it may ask, for a message that is not posted
         self.assertTrue(client.wait("^FREE", 10), client.console[-500:])
-        free = int(re.findall(r"^FREE ?(\d+)", client.console, re.M)[0])
+        free = int(re.findall(r"FREE ?(\d+)", client.console)[0])
         print(calls, "calls,", free, "words free")
         self.assertGreater(free, 33000)
 
