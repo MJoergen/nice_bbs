@@ -15,7 +15,10 @@ them.
 
 import os
 import re
+import shutil
+import signal
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -28,8 +31,10 @@ from test_bbs import LOAD, SOURCE
 
 # test_bbs has put tools/ in the path
 from board import TEST, TEST_LIST, TEST_LOG, TEST_PREFIX, TEST_SEEN, TEST_USERS, Board, sd
+from bridge import BBS_PORT
 from sshcall import SshSocket, host_key
 
+TOOLS = os.path.join(os.path.dirname(SOURCE), "..", "tools")
 HOST = ""
 PUBLIC = ""                             # the board's host key, once a test has asked for it
 
@@ -457,6 +462,92 @@ class TestHash(test_bbs.TestHash):
             assert times, out
             print("\nthe hash %s: at the server's start %.1f, a hash's start %.1f, a slice %.1f, an iteration %.2f ms"
                   % (name, *map(float, times.groups())), end="", flush=True)
+
+
+class TestWatch(unittest.TestCase):
+    """tools/internet.py lets go of the BBS, which runs on, and picks it up."""
+
+    CODE = ("import sys; sys.path.insert(0, sys.argv.pop(1)); import internet; "
+            "internet.FILES = True; internet.FIRST = 1; "
+            "internet.MEMORY += '@SET ACON = 100\\r'; internet.main(sys.argv)")
+
+    def setUp(self) -> None:
+        delete_files()
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+
+    def watch(self, *args: str) -> "subprocess.Popen[bytes]":
+        proc = subprocess.Popen([sys.executable, "-c", self.CODE, TOOLS, *args], stdout=subprocess.DEVNULL)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        return proc
+
+    def read(self, name: str) -> str:
+        path = os.path.join(self.dir, name)
+        if not os.path.exists(path):
+            return ""
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+    def until(self, name: str, text: str, count: int) -> None:
+        end = time.monotonic() + 60
+        while self.read(name).count(text) < count:
+            self.assertLess(time.monotonic(), end, (text, self.read(name), self.read("alerts.txt")))
+            time.sleep(0.1)
+
+    def ask(self, s: socket.socket, line: str, end: str = "> ") -> str:
+        s.sendall(line.encode() + b"\r\n")
+        data = b""
+        while not data.endswith(end.encode()):
+            part = s.recv(4096)
+            self.assertTrue(part, data)
+            data += part
+        return data.decode("latin-1")
+
+    def test_let_go(self) -> None:
+        """A caller stays on over a kill -TERM, a kill -9, and the times with
+        no watcher, and the log on the card has it all."""
+        proc = self.watch(HOST, "1", self.dir)
+        self.until("probe.txt", "SSH ok, ", 1)
+        s = socket.create_connection((HOST, BBS_PORT), timeout=20)
+        self.addCleanup(s.close)
+        self.ask(s, "anna", "(Y/N)? ")
+        self.ask(s, "y", "Password: ")
+        self.ask(s, "secret words", "Again: ")
+        self.assertIn("Welcome, ANNA.", self.ask(s, "secret words"))
+        for k, sig in enumerate((signal.SIGTERM, signal.SIGKILL), 1):
+            proc.send_signal(sig)
+            proc.wait(20)
+            longest = 0.0
+            for _ in range(100):            # for 10 s, longer than the link's tries
+                start = time.monotonic()
+                self.assertIn("ANNA", self.ask(s, "w"))
+                longest = max(longest, time.monotonic() - start)
+                time.sleep(0.1)
+            print(f"\nthe longest answer after {sig.name}: {longest:.2f} s", end="", flush=True)
+            self.assertLess(longest, 2)
+            self.ask(s, "p", "Subject: ")   # a line of the log with no watcher
+            self.ask(s, f"alone {k}", " 1: ")
+            self.ask(s, "text", " 2: ")
+            self.assertIn(f"Message {k} is posted.", self.ask(s, "."))
+            proc = self.watch("--pick-up", HOST, "1", self.dir)
+            self.until("probe.txt", "SSH ok, ", k + 1)
+            self.ask(s, "r 1")
+            self.until("console.txt", "read message 1", k)
+        self.assertEqual(self.read("alerts.txt").count("let go, and the BBS runs on"), 1)
+        proc.terminate()
+        proc.wait(20)
+        self.ask(s, "q", "Goodbye, ANNA.\r\n")
+        self.assertEqual(self.watch("--pick-up", HOST, "0", self.dir).wait(90), 0)
+        log = self.read("BBS.LOG")
+        for text, count in (("started, V", 1), ("logged in as PROBE", 5), ("connected with SSH", 3), ("stopped the server", 1),
+                            ("ANNA", 1), ("posted message", 2), ("read message 1", 2)):
+            self.assertGreaterEqual(log.count(text), count, (text, log))
+        self.assertEqual(log.count("started, V"), 1, log)
+        self.assertEqual(self.read("probe.txt").count("telnet ok, "), 3)
+        self.assertNotIn("FAILED", self.read("probe.txt"))
+        with self.assertRaises(OSError):
+            socket.create_connection((HOST, BBS_PORT), timeout=2).close()
 
 
 def main(argv: List[str]) -> None:

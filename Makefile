@@ -1,7 +1,7 @@
 # nice_bbs: a bulletin board system in BASIC for the MEGA65 (PLAN.md).
 # make help lists the targets.
 
-# A checkout of NiceMonMEGA65 with its submodule, V3.4 or later
+# A checkout of NiceMonMEGA65 with its submodule, V4.1 or later
 NICEMON ?= ../NiceMonMEGA65
 PYTHON  ?= python3
 # The PC's port of make play

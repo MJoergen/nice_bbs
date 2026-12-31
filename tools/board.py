@@ -46,16 +46,10 @@ class Board:
         """Stops what runs, and types keys, which are as bridge.py's KEYS:
         the address is the board's own, and RUN gets the line for the files
         of the tests, unless files is False: then the BBS has its own."""
-        self.host = host
-        self.text = ""
-        self.closed = False
-        self.link = Link(Eth(ETH_PORT, host))
+        self.connect(host)
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect((host, 1))
             self.caller: str = s.getsockname()[0]
-        control = self.link.read_word(CONTROL)
-        if control & PAUSE:             # by a link that broke off
-            self.link.control(control & ~PAUSE)
         self.stop()
         # A lower HIMEM stays after the program that set it
         self.type(f"NEW\rHIMEM = {HIMEM}\r")
@@ -77,6 +71,28 @@ class Board:
         if found and not self.wait(r'^LOAD "/BBS/SERVER"\nREADY\.$', 30):
             raise RuntimeError("the LOAD did not end: " + self.console)
         self.type(rest)
+
+    @classmethod
+    def running(cls, host: str) -> "Board":
+        """The board with what runs there, which goes on: nothing is typed."""
+        board = cls.__new__(cls)
+        board.connect(host)
+        return board
+
+    def connect(self, host: str) -> None:
+        self.host = host
+        self.text = ""
+        self.closed = False
+        self.link = Link(Eth(ETH_PORT, host))
+        control = self.link.read_word(CONTROL)
+        if control & PAUSE:             # by a link that broke off
+            self.link.control(control & ~PAUSE)
+
+    def let_go(self) -> None:
+        """Closes the link, and what runs on the board goes on."""
+        if not self.closed:
+            self.closed = True
+            self.link.close()
 
     @property
     def console(self) -> str:

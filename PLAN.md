@@ -35,6 +35,7 @@ The issue was written before BASIC had TCP. Since then:
 | V4.0 | [#239](https://github.com/MJoergen/NiceMonMEGA65/issues/239): the sweep moves strings into the room above a pinned block, which a channel's block low in the heap trapped until it closed: 8513 words on the R6. BASIC's default `HIMEM` is `0x5DC00`. A board that stays up for days needs it. |
 | V4.0.1 | [#243](https://github.com/MJoergen/NiceMonMEGA65/issues/243): two channels with one handle, when callers hang up together. BASIC's default `HIMEM` is `0x5C800`, 5120 words lower, so the free words are about 5100 fewer than with V4.0. `tools/board.py` sets it again, as a program that ran before may have lowered it. |
 | V4.0.2 | [#245](https://github.com/MJoergen/NiceMonMEGA65/issues/245): an SSH server on the MEGA65, `TCP LISTEN#N, P, SSH`, and [#250](https://github.com/MJoergen/NiceMonMEGA65/issues/250): an SSH client on both boards, `TCP OPEN#N, "USER@HOST", P, SSH`. V0.8 needs both. |
+| V4.1 | What the BBS and the client need now. [#271](https://github.com/MJoergen/NiceMonMEGA65/issues/271): `TCP CLOSE` and a failure of SSH do not wait for the caller, who could hold the whole board for 3 s. The channel is in state 4 meanwhile, and listens again once it is in 0, as the server has it anyway. |
 
 A NiceMon before V3.4 stops the server at its start, with a line that says
 so: `COMPILE` is a `Syntax error` there.
@@ -59,10 +60,12 @@ than 4 connections.
     tools/sshcall.py    a caller with ssh, as a socket, for the tests on the board, corners.py, and soak.py
     tools/corners.py    corner cases on the board, one after the other
     tools/soak.py       a run of hours on the board, with callers at random
+    tools/internet.py   a run of days with the board's own files, which goes on
+                        when the PC lets go, and is picked up again
     Makefile            test, format, renumber, play, play-client, card, load, put, hostkey, board-test
 
 `NICEMON`, `../NiceMonMEGA65` by default, is a checkout of NiceMonMEGA65 with its
-submodule, as for nice_chess, of V3.4 or later. From it come:
+submodule, as for nice_chess, of V4.1 or later. From it come:
 
 - `nice_cpu/emulator/zig-out/bin/niceemu`, and `build/rom_test.bin`, the ROM
   of the tests.
@@ -1157,13 +1160,13 @@ says so at a registration.
 
 Issue [#1](https://github.com/MJoergen/nice_bbs/issues/1): a call over SSH, so that no password
 goes in the clear, and a caller can check that it is this board. `ssh -p 2222 anna@bbs.example`
-calls the BBS, and so does `client.bas`. Telnet stays on 2323, for the LAN. It needs NiceMon
-V4.0.2, whose BASIC has SSH:
+calls the BBS, and so does `client.bas`. Telnet stays on 2323, for the LAN. SSH is in the BASIC of
+NiceMon V4.0.2, and V0.8 needs V4.1, which fixes its close:
 
 | | MEGA65 | Nexys4DDR |
 |---|---|---|
 | The server, `TCP LISTEN ..., SSH` | In the ROM | None. The BBS does not run there anyway, for its memory |
-| The client, `TCP OPEN ..., SSH` | In the ROM | With NiceMon's file `SSH-V4.0.2.BIN` on the card, as `NICE/SSH.BIN` |
+| The client, `TCP OPEN ..., SSH` | In the ROM | With NiceMon's file `SSH-V4.1.BIN` on the card, as `NICE/SSH.BIN` |
 
 SSH is only the transport: NiceMon lets every caller in, with any name and no password, and the
 BBS asks for the password in the encrypted channel. So the accounts, the hash, the wrong
@@ -1178,7 +1181,7 @@ Tried in niceemu (2026-12-30, V4.0.2), with a few lines of the server and the cl
 - `TCPIP$` has the address in state 6, so a caller can be reset before the handshake's work. It
   takes 0.24 ms, where a whole handshake is 0.26 s of the R6's time.
 - **`TCP CLOSE#N` waits on a channel of SSH** until the caller has closed too, up to 3 s, and the
-  whole board with it. A caller who froze at `Q` held the main loop for 3.0 s.
+  whole board with it. A caller who froze at `Q` held the main loop for 3.0 s. V4.1 ended that.
 - The client calls the BBS with `SSH.BIN` and the Nexys4DDR's `HIMEM`, and `TCPKEY$` gives what
   `ssh-keygen -l` prints. 27500 words are left there, and 94100 on the MEGA65.
 
@@ -1287,7 +1290,8 @@ Steps, each with its tests:
    failure and the caller does not close, 3.0 s measured, and the BBS cannot avoid it. `ACON` allows
    it that many times a minute for each address. With the change of
    [NiceMonMEGA65 #271](https://github.com/MJoergen/NiceMonMEGA65/issues/271), as it was in work on
-   2026-12-30, it is 0.11 s, also after `Q`. The tests pass with both ROMs, in niceemu.
+   2026-12-30, it is 0.11 s, also after `Q`. The tests pass with both ROMs, in niceemu. V4.1 has the
+   change, and the tests need it now.
 5. [x] The transport in the log and on the sysop's screen, and the memory with all full
 
    The screen has the column `VIA`, `tel` or `SSH`, and a caller in the handshake has a row with the
@@ -1321,7 +1325,23 @@ Steps, each with its tests:
    posts, and no error. The slowest answer took 1.3 s, the free words stay between 48800 and 53100,
    and the log has each call, login, and post.
    PuTTY was tried as `plink` 0.81, not with its window.
+
+   On V4.1 (2026-12-31), with no change but remarks: all 233 tests in niceemu, all 150 on the R6 in one
+   run of 28 minutes, the client on the Nexys4DDR, and `plink`. The free words with all full are the
+   same as before. A caller who speaks no SSH and does not close holds a round up for 9 ms, where it
+   was 3 s.
+   `tools/corners.py --ssh`: all 14 cases again, with 47000 to 54400 words free.
+   `tools/soak.py --mixed`, an hour with three callers who take telnet or SSH at random for each
+   call: 487 calls, 230 of them with SSH, 521 posts, and the slowest answer took 2.9 s. The heap does
+   get holes, but they do not add up: in the 13 pauses with nobody on, the free words went up and down
+   between 46200 and 52000, and the holes between 0 and 5800, while their sum stayed between 51700
+   and 52100, the same at the end as at the start. The only errors were three calls from the
+   Internet, from two addresses, that were no SSH.
 8. [ ] The router forwards to 2222 in place of 2323, and a run of some days on the Internet
+
+   First a night with outside port 22 forwarded to 2222, as scanners that speak SSH come there most,
+   then some days with outside port 2222, as it is to stay. `tools/internet.py` lets go when the PC
+   restarts, and picks the BBS up again.
 
 Not in it: a login with a key, which needs
 [NiceMonMEGA65 #251](https://github.com/MJoergen/NiceMonMEGA65/issues/251), the size of the
@@ -1346,7 +1366,7 @@ to do, a window of 0 or a peer that vanishes, is a `Script` of `tcppeer.py`.
 It runs 10 tests at a time, each in an emulator of its own, at most 4 of them with a window, which
 take two cores each, and those that measure time one by one after the others
 (`tests/parallel.py`). `JOBS=1` runs one at a time, for a busy PC. The ROM is that of the checkout
-of NiceMonMEGA65, or another one with `ROM=FILE`, such as a release's `rom_test-V4.0.2.bin`.
+of NiceMonMEGA65, or another one with `ROM=FILE`, such as a release's `rom_test-V4.1.bin`.
 `make play` starts the same for a person: `telnet localhost 2323`, with no board.
 
 `make board-test ETH=IP` runs the same tests on the board, with its card and real
@@ -1475,6 +1495,69 @@ The cases of V0.5:
 - 1001 messages in a file, and 8 forums with `NMAX` messages of index and three callers who read
   full pages, without `Out of memory`
 
+The cases of V0.6, with callers from several addresses, which are `Script`s with an address of
+their own:
+
+- Callers from two addresses at once, each in the log with its own, and a banner without its warning
+- `ASES`: a third caller from one address is refused, and one from another address gets in
+- `ACON`: the first one refused is told so, and the next ones are reset, with one line in the log;
+  another address gets in, and the first one does again after its minute
+- A full table of addresses, where a new one takes the row of the oldest
+- `LOGIN`, which ends a caller with no login and leaves one who has logged in
+- `AWRONG`, after which the address is asked for no password, and another one still is
+- `AREG` and `DREG`, also with two who are asked at the same time, after which those who have
+  registered still log in; and the names of `NOREG$`, in any case
+- `UPOST`, for `P` and `A`, while another user may still post
+- The first sequence numbers of 100 connections, with each bit set in about half of them
+- Random bytes in each state of a session, twice: the server answers, has as many words free after
+  the second time as after the first, and has trapped no error
+- An option of telnet without an end, and a caller who sends a byte now and then: `LOGIN` ends both
+- 200 connections that close at once, and 30 that stay open: a few lines in the log, and another
+  address gets in after them
+- Handshakes that are never done, on every channel, which hold them for `SYNWAIT` alone
+- GNU `telnet` that sends its options first, as on port 23: no `^M`, and no password on the screen
+
+Two tools run cases on the board that take longer: `tools/soak.py`, callers who do random things for
+hours, and `tools/corners.py`, the 14 cases of V0.6's step 6. `--ssh` has them call over SSH.
+`tools/soak.py --mixed` has three callers with short pauses, each call over telnet or SSH, and notes
+the free words and the holes in the heap every few minutes, when all have left.
+
+`tools/internet.py` runs the BBS for the Internet, with its own files, and has a probe log in every
+10 minutes over telnet and over SSH. The PC may go away meanwhile: a CTRL-C or a kill lets go, the BBS
+runs on and writes its log to its card, and `--pick-up` watches it again. A test on the board has a
+caller who stays on over both, and gets its answers in 0.01 s.
+
+The cases of V0.7, the client mode of the server first, with plain sockets:
+
+- Post, list, read, and answer with the records after `@CLIENT 1`, and a body whose lines look like
+  the end of a post or like a record
+- The new messages of another caller, `N` and `N *`, and a list that goes on at an older message
+- A post with more lines than `BMAX`, a wrong password, and a change of the password
+- The next caller on that channel, who gets text again, and a forum whose name looks like a record
+
+Then the client, in niceemu with its window, against the real server and against sockets of the
+test that play one:
+
+- A whole call with the real server: register, post, list, read, the forums, who is on, and `Q`,
+  and the memory that a Nexys4DDR has left
+- Records and letters split over two segments, telnet's options, and control characters, of which
+  none reaches the screen
+- The line input, the keys with a code of their own, and keys and ESC during an answer
+- A list of three pages, over their ends, with a way back from a message; `N` that goes on in
+  another forum; and a forum that is hidden while its list comes
+- The editor: the cursor, words that go to the next line, a full text, and a full subject
+- A message that the server refuses, and one whose call ends while it is written or sent: both are
+  in the editor again, and the second goes to its forum after the next login
+- The phone book: a form with each field wrong, a change, and `D`; lines that are no entries, more
+  lines than fit, and no card
+- A login from the book, a wrong password, a registration, a change of the password, and ESC in
+  each state
+- Random and damaged records as answers to random keys: no error, and the same memory after it
+- A server that names another forum each time, goes on after `Q`, says nothing, closes right after
+  its last line, resets in the middle of a record, or vanishes during a post
+- A server of V0.6, one with records of another version, one that is full, and none at all
+- A page of 20 lines of Danish letters, in less than half a second
+
 The cases of V0.8, most with OpenSSH's `ssh` in a terminal, and the faults with NiceMonMEGA65's
 `sshpeer.py`, which needs Python's `cryptography`:
 
@@ -1529,10 +1612,11 @@ The cases of V0.8, most with OpenSSH's `ssh` in a terminal, and the faults with 
   | A handshake of SSH (V0.8), 0.31 s | 6.5 | 26 |
   | Two handshakes at once (V0.8), 0.60 s for both | 12 | 37 |
   | Reads a page of ASCII over SSH (V0.8) | 1.7 | 100 |
-  | Speaks no SSH, and does not close (V0.8) | 1.8 | 3013 |
+  | Speaks no SSH, and does not close (V0.8) | 1.0 | 9 |
 
   The rows of V0.8 are of V4.0.2 (2026-12-30), where a round with nothing to do takes 1.4 with a
-  caller of SSH on, and a page of ASCII over telnet 89 at the longest. The last row is
+  caller of SSH on, and a page of ASCII over telnet 89 at the longest. The last row is of V4.1
+  (2026-12-31), where the others came out the same. With V4.0.2 it was 3013 at the longest, which is
   [NiceMonMEGA65 #271](https://github.com/MJoergen/NiceMonMEGA65/issues/271).
 
   The rows of V0.4 are of V3.4 (2026-12-16), with `WADD` and `ROR` in the hash and an `ITER`
@@ -1560,11 +1644,6 @@ The cases of V0.8, most with OpenSSH's `ssh` in a terminal, and the faults with 
 - **COMPILE is new** (V0.4). The tests run the hash both ways, compiled and as lines.
 - **The time of UTF-8** (V0.1): `PROCSEND` visits each character in BASIC. A page
   of 20 lines of 78 takes 56 ms on the R6, and 93 ms when all are Danish letters.
-- **The close of SSH holds the board** (V0.8), on NiceMon V4.0.2, for up to 3 s, when a user who has
-  logged in does not close the connection, and when anybody sends a bad packet and does not. A `Q`
-  takes a round trip or two. The change is
-  [NiceMonMEGA65 #271](https://github.com/MJoergen/NiceMonMEGA65/issues/271), and step 8, the run on
-  the Internet, should wait for it.
 - **A handshake holds a channel** (V0.8) for 30 s when the caller stops in it, so two addresses
   with `ASES` each can fill the board, as those who do not log in can for `LOGIN` seconds.
 - **OpenSSH warns** (V0.8) in its latest versions that the key exchange is not safe against a

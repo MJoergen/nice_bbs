@@ -1,5 +1,5 @@
 10000 REM nice_bbs, a bulletin board system for the NICE platform (PLAN.md).
-10010 REM It needs NiceMon V3.4 or later. RUN "/BBS/SERVER" starts it, and Q on the
+10010 REM It needs NiceMon V4.1 or later. RUN "/BBS/SERVER" starts it, and Q on the
 10020 REM keyboard stops it.
 
 10100 REM ## The settings. A line typed after a LOAD changes one for the run.
@@ -823,7 +823,7 @@
 19836  DO WHILE BN(N) > 0
 19837   BD$(N, BN(N)) = "": BN(N) -= 1
 19838  LOOP
-19839  REM SSH's holds the board, up to 3 s, so only one who has logged in gets it
+19839  REM With SSH it waits for the caller, so only one who has logged in gets it
 19840  IF LI(N) AND (UR(N) = 0 OR FE$(N) <> "") THEN TCP CLOSE#N, 1 ELSE TCP CLOSE#N
 19845  UR(N) = 0: FE$(N) = ""
 19850 ENDPROC

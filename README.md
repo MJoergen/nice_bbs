@@ -14,8 +14,9 @@ sends passwords in the clear, and the banner says so: read
 
 ## Set it up
 
-You need a MEGA65 R6 with NiceMon V4.0.2 or later, an SD card, and a network cable. An
-older NiceMon has no SSH, and cannot run this BBS.
+You need a MEGA65 R6 with NiceMon V4.1 or later, an SD card, and a network cable. With
+V4.0.2 a caller of SSH can stop the whole BBS for 3 seconds at a time, and an older one has
+no SSH.
 
 The BBS does not run on NiceMon's other board, the Nexys4DDR, but the
 [client](#the-client) is made for both. The Nexys4DDR has half the MEGA65's
@@ -34,10 +35,10 @@ takes most of the memory.
 The program was `BBS.BAS` in V0.6 and before. Delete that file from the card, so that nobody
 starts the old one by mistake. The messages, the users, and the log stay as they are.
 
-V0.6 and V0.7 need no other step than the host key: put the new program on the card, and
-start it. If you used V0.5, read
-[Move from V0.5](#move-from-v05) first, for V0.4 [Move from
-V0.4](#move-from-v04), or for V0.3 [Move from V0.3](#move-from-v03).
+From V0.6 and V0.7, update the board to NiceMon V4.1, and give it the host key. Then put
+the new program on the card, and start it. If you used V0.5, read
+[Move from V0.5](#move-from-v05) first, for V0.4 [Move from V0.4](#move-from-v04), or for
+V0.3 [Move from V0.3](#move-from-v03).
 
 The BBS asks the network for an address if the board has none. `IP`, typed
 before the start, shows the address.
@@ -178,13 +179,13 @@ minutes is logged off.
 ## The client
 
 `src/client.bas` calls the BBS from another board, a MEGA65 or a Nexys4DDR, with menus, a bar
-that the cursor keys move, and an editor for a whole message. It needs NiceMon V4.0.2 or
+that the cursor keys move, and an editor for a whole message. It needs NiceMon V4.1 or
 later, and a BBS of V0.7 or later: it says so when a BBS is too old. A board is server or
 client, not both at once.
 
 1. Copy `src/client.bas` to the card as `NICE/BBS/CLIENT.BAS`. `make put ETH=IP` copies
    it with the server.
-2. On a Nexys4DDR, for SSH, copy `SSH-V4.0.2.BIN` of NiceMon's release to the card as
+2. On a Nexys4DDR, for SSH, copy `SSH-V4.1.BIN` of NiceMon's release to the card as
    `NICE/SSH.BIN`. It has to be of the same version as the board's NiceMon. Without it the
    client calls with telnet only. The MEGA65 needs no file.
 3. Type `RUN "/BBS/CLIENT"`.
@@ -353,10 +354,6 @@ before you open the port, or add it to `NOREG$` until you do.
 
 A caller of SSH over `ASES` or `ACON` is reset without a word, as a word would first take the
 work of a handshake.
-
-With NiceMon V4.0.2 a stranger can stop the whole BBS for 3 seconds at a time, up to `ACON`
-times a minute from each address: the board waits for a caller who breaks SSH to close
-(NiceMonMEGA65 #271). It harms nothing else, and a later NiceMon is to end it.
 
 The log grows by about 70 KB a day on the Internet, most of it scanners that connect and
 hang up, so look at the card's room now and then.

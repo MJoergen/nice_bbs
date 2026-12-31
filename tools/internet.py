@@ -3,6 +3,7 @@
 Internet (V0.6, step 7).
 
 Usage: tools/internet.py HOST HOURS DIR [NOREG]
+       tools/internet.py --pick-up HOST HOURS DIR
 
 The BBS of this checkout is copied to the card and run with the board's own
 files and limits, and the log scrolls on the board's screen (SCRN = 0), so
@@ -11,14 +12,21 @@ such as the sysop's own, each between two |.
 
 In DIR:
 - console.txt: each line of the console, with the PC's time
-- probe.txt: a caller from this PC who logs in every 10 minutes, as PROBE, and
-  gives W and Q, with the time of each answer, or what went wrong
+- probe.txt: a caller from this PC who logs in every 10 minutes, as PROBE, over
+  telnet and then over SSH, and gives W and Q, with the time of each answer, or
+  what went wrong
 - alerts.txt: a line that BASIC trapped, the board's errors, and a probe that
   failed; these are printed too
 - summary.txt: once an hour, the free words and the kinds of the log's lines
 - probe.pw: the probe's password, made at the first run
+- known_hosts: the board's host key, of the first call. With another one the
+  probe fails.
 
-At the end, or at CTRL-C or a kill, the server stops with Q, and BBS.LOG comes to DIR.
+After HOURS the server stops with Q, and BBS.LOG comes to DIR. CTRL-C, a kill, or the
+end of the PC's session lets go: the watcher ends, and the BBS runs on, with its log
+on its own card, so that the PC can start again meanwhile. --pick-up watches a BBS
+that runs already, and starts and types nothing. HOURS counts from then, and 0 stops
+the BBS at once. The console's lines in between are lost, but not those of BBS.LOG.
 """
 
 import collections
@@ -27,15 +35,17 @@ import re
 import secrets
 import signal
 import socket
+import subprocess
 import sys
 import threading
 import time
 from typing import Counter, List, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from board import Board, sd  # noqa: E402
-from bridge import BBS_PORT  # noqa: E402
+from board import TEST_LOG, Board, sd  # noqa: E402
+from bridge import BBS_PORT, SSH_PORT  # noqa: E402
 from soak import MEMORY, plain, prepare  # noqa: E402
+from sshcall import SshSocket  # noqa: E402
 
 PROBE = "probe"
 EVERY = 600
@@ -43,6 +53,7 @@ BANNER = "Your name: "
 FIRST = 60                              # seconds from the start to the first probe
 # With more than one forum the prompt has the number and the name of one
 PROMPT = r"\r\n(\d [^\r\n]*)?> $"
+FILES = False                           # True keeps to the files of the tests
 NOREG = "|SYSOP|ROOT|ADMIN|GUEST|"
 
 
@@ -86,14 +97,20 @@ class Internet:
                 return text
             data += part
 
-    def probe(self) -> None:
+    def call(self, ssh: bool) -> socket.socket:
+        if ssh:
+            return SshSocket(self.host, SSH_PORT, timeout=60, known=os.path.join(self.dir, "known_hosts"))
+        return socket.create_connection((self.host, BBS_PORT), timeout=60)
+
+    def probe(self, ssh: bool) -> None:
+        via = "SSH" if ssh else "telnet"
         start = time.monotonic()
         try:
-            with socket.create_connection((self.host, BBS_PORT), timeout=60) as s:
+            with self.call(ssh) as s:
                 text = self.until(s, BANNER)
                 if not text.endswith(BANNER):
                     if "The board is full" in text:
-                        self.write("probe.txt", "full")
+                        self.write("probe.txt", f"{via} full")
                         return
                     raise RuntimeError(f"no banner: {text[-200:]!r}")
                 banner = time.monotonic() - start
@@ -123,17 +140,19 @@ class Internet:
                 text = self.until(s, "\0\0")
                 if "Goodbye" not in text:
                     raise RuntimeError(f"no goodbye: {text[-200:]!r}")
-                self.write("probe.txt", f"ok, banner {banner:.2f} s, login {login:.2f} s, "
+                if isinstance(s, SshSocket) and s.ssh.wait(10) != 0:
+                    raise RuntimeError(f"ssh ended with {s.ssh.returncode}")
+                self.write("probe.txt", f"{via} ok, banner {banner:.2f} s, login {login:.2f} s, "
                                         f"W {who:.2f} s, on {on}"
                                         + (f", wrong passwords {wrong.group(1)}" if wrong else ""))
-        except (OSError, RuntimeError) as e:
-            self.write("probe.txt", f"FAILED {type(e).__name__}: {e}")
-            self.alert(f"the probe failed: {type(e).__name__}: {e}")
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
+            self.write("probe.txt", f"{via} FAILED {type(e).__name__}: {e}")
+            self.alert(f"the probe over {via} failed: {type(e).__name__}: {e}")
 
-    def prober(self) -> None:
-        wait = FIRST
+    def prober(self, wait: float) -> None:
         while not self.stop.wait(wait):
-            self.probe()
+            for ssh in (False, True):
+                self.probe(ssh)
             wait = EVERY
 
     # The console
@@ -161,52 +180,85 @@ class Internet:
                                   f"{min(free) if free else '?'} least, {free[-1] if free else '?'} last, "
                                   f"{len(free)} reads; lines: {kinds}")
 
-    def run(self, hours: float) -> None:
+    def started(self) -> Optional[Board]:
+        """The BBS of this checkout, freshly started."""
         prepare(self.host)
         keys = ('LOAD "/BBS/SERVER"\r' + MEMORY
                 + f'@SET SCRN = 0: NOREG$ = "{NOREG}{self.noreg.strip("|")}|"\rRUN\r'
                 if self.noreg else 'LOAD "/BBS/SERVER"\r' + MEMORY + "@SET SCRN = 0\rRUN\r")
-        self.alert(f"start, {hours} h, on {self.host}, port {BBS_PORT}")
-        with Board(self.host, keys, files=False) as board:
-            if not board.wait(f"^Port {BBS_PORT}, ", 300):
-                self.alert("no start: " + board.console[-500:])
-                return
-            for line in board.console.split("\n")[:-1]:
-                self.line(line)
-            board.console = board.console.split("\n")[-1]
-            prober = threading.Thread(target=self.prober, daemon=True)
-            prober.start()
+        board = Board(self.host, keys, files=FILES)
+        if board.wait(f"^Port {BBS_PORT}, ", 300):
+            return board
+        self.alert("no start: " + board.console[-500:])
+        board.close()
+        return None
+
+    def take(self, board: Board) -> None:
+        """The whole lines of the console."""
+        lines = board.console.split("\n")
+        board.console = lines[-1]
+        for line in lines[:-1]:
+            self.line(line)
+
+    def quit(self, board: Board) -> bool:
+        """Stops the server. The first key after another link's close may be lost."""
+        for _ in range(3):
+            board.type("Q")
+            if board.wait("^The server is stopped", 15):
+                board.wait("^READY", 10)
+                return True
+        return False
+
+    def run(self, hours: float, pick_up: bool = False) -> None:
+        self.alert(f"{'pick up' if pick_up else 'start'}, {hours} h, on {self.host}, port {BBS_PORT}")
+        board = Board.running(self.host) if pick_up else self.started()
+        if board is None:
+            return
+        stopped = False
+        try:
             end = time.monotonic() + hours * 3600
             report = time.monotonic() + 3600
-            try:
-                while time.monotonic() < end:
-                    board.wait("^$a", 1)    # reads the console for a second
-                    lines = board.console.split("\n")
-                    board.console = lines[-1]
-                    for line in lines[:-1]:
-                        self.line(line)
-                    if time.monotonic() > report:
-                        report += 3600
-                        self.summary()
-            except KeyboardInterrupt:
-                self.alert("stopped by CTRL-C")
+            if hours > 0:
+                threading.Thread(target=self.prober, args=(0 if pick_up else FIRST,), daemon=True).start()
+            while time.monotonic() < end:
+                board.wait("^$a", 1)        # reads the console for a second
+                self.take(board)
+                if time.monotonic() > report:
+                    report += 3600
+                    self.summary()
             self.stop.set()
-            board.type("Q")
-            board.wait("^READY", 30)
-            for line in board.console.split("\n"):
-                self.line(line)
+            stopped = self.quit(board)
+            self.take(board)
+            if not stopped:
+                self.alert("the BBS did not stop, and may run on")
+        except KeyboardInterrupt:
+            self.alert("let go, and the BBS runs on")
+        except Exception as e:
+            self.alert(f"let go, as the watcher failed: {type(e).__name__}: {e}")
+            raise
+        finally:
+            self.stop.set()
+            if stopped:
+                board.close()
+            else:
+                board.let_go()              # never a stop, whatever ended the watch
             self.summary()
-        res = sd(self.host, "get", "BBS/BBS.LOG", os.path.join(self.dir, "BBS.LOG"))
-        self.alert("end" + (", no log file: " + res.stderr.decode() if res.returncode else ""))
+        if stopped:
+            name = TEST_LOG if FILES else "BBS.LOG"
+            res = sd(self.host, "get", f"BBS/{name}", os.path.join(self.dir, "BBS.LOG"))
+            self.alert("end" + (", no log file: " + res.stderr.decode() if res.returncode else ""))
 
 
 def main(argv: List[str]) -> None:
-    if len(argv) < 4:
+    pick_up = argv[1:2] == ["--pick-up"]
+    args = argv[2:] if pick_up else argv[1:]
+    if len(args) != 3 and (pick_up or len(args) != 4):
         sys.exit(__doc__)
-    # A run in the background has no CTRL-C, so kill does the same
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
-    noreg: Optional[str] = argv[4] if len(argv) > 4 else None
-    Internet(argv[1], argv[3], noreg or "").run(float(argv[2]))
+    # What ends the PC's session, or a run in the background, lets go as CTRL-C does
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.default_int_handler)
+    host, hours, folder = args[:3]
+    Internet(host, folder, args[3] if len(args) > 3 else "").run(float(hours), pick_up)
 
 
 if __name__ == "__main__":

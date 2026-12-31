@@ -2,7 +2,7 @@
 """A run of hours on the board, with callers from this PC who log in, read,
 post, and hang up at random (V0.6, step 5).
 
-Usage: tools/soak.py [--ssh] HOST HOURS [REPORT] [SEED]
+Usage: tools/soak.py [--ssh | --mixed] HOST HOURS [REPORT] [SEED]
 
 The BBS is copied to the card and run with the files of the tests, as
 tools/board.py starts it, and with its own limits, but AREG, as every caller
@@ -16,6 +16,11 @@ trapped, are written to REPORT, with a line of counts every ten minutes, and
 at the end the counts of the log file's kinds of lines. The board is left at
 READY., with the files of the run on its card. With --ssh, one of the two callers
 at a time comes over SSH, with OpenSSH's ssh, and the other over telnet.
+
+--mixed is hard on BASIC's heap: three callers, each of whom takes telnet or SSH
+at random for each call, whose channels need blocks of different sizes, with
+pauses of a second or so, and limits that let them. Every four minutes they all
+leave, and the free words are noted with the words of the heap's holes.
 """
 
 import collections
@@ -31,7 +36,7 @@ from typing import Counter, Dict, List, Optional, Set, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from board import TEST_LOG, Board, sd  # noqa: E402
-from bridge import BBS_PORT as PORT, SSH_PORT  # noqa: E402
+from bridge import BBS_PORT as PORT, SSH_PORT, holes  # noqa: E402
 from sshcall import SshSocket  # noqa: E402
 
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "server.bas")
@@ -44,9 +49,12 @@ WORDS = ("the board of BASIC runs a day long and all callers read what others "
 # The free words, printed once a minute while no caller is on, with those of
 # the log's latest lines, whose length depends on what happened
 MEMORY = ('@START TQ = 0\r'
-          '@ROUND IF TI > TQ AND UP(1) + UP(2) + UP(3) = 0 THEN TQ = TI + 6E7: M9 = FRE(0): '
+          '@ROUND IF TI > TQ AND UP(1) + UP(2) + UP(3) + UP(4) = 0 THEN TQ = TI + 6E7: M9 = FRE(0): '
           'FOR K9 = 0 TO LGN - 1: M9 += LEN(LG$(K9)): NEXT K9: PRINT "free"; M9\r')
 KEYS = 'LOAD "/BBS/SERVER"\r' + MEMORY + "@SET SCRN = 0: AREG = 10\rRUN\r"
+MIXED = ('LOAD "/BBS/SERVER"\r' + MEMORY.replace("6E7", "3E6")
+         + "@SET SCRN = 0: AREG = 10: ASES = 3: ACON = 10000: UPOST = 10000: IDLE = 1\rRUN\r")
+QUIET = 240                             # seconds between the times with no caller, with --mixed
 REFUSED = {"full": "The board is full", "connections": "Too many connections",
            "sessions": "callers from your address already"}
 
@@ -75,9 +83,15 @@ def prepare(host: str) -> None:
 
 
 class Soak:
-    def __init__(self, host: str, report: str, seed: int, ssh: bool) -> None:
+    def __init__(self, host: str, report: str, seed: int, ssh: bool, mixed: bool = False) -> None:
         self.host = host
         self.ssh = ssh
+        self.mixed = mixed
+        # The most seconds before a line and before a call, and after a refusal
+        self.line, self.between, self.refused = (2.0, 5.0, 2.0) if mixed else (15.0, 90.0, 60.0)
+        self.upost = 10000 if mixed else UPOST
+        self.go = threading.Event()     # cleared, no new call starts
+        self.go.set()
         self.out = open(report, "a", encoding="utf-8")
         self.rnd = random.Random(seed)
         self.lock = threading.Lock()
@@ -136,7 +150,7 @@ class Soak:
             self.add("answers over 10 s")
 
     def ask(self, s: socket.socket, line: str, *ends: str) -> Tuple[str, str]:
-        time.sleep(self.rnd.uniform(0.5, 15))
+        time.sleep(self.rnd.uniform(min(0.5, self.line / 10), self.line))
         s.sendall(line.encode() + b"\r\n")
         text, end = self.until(s, *(ends or (PROMPT,)))
         if not end:
@@ -179,11 +193,11 @@ class Soak:
             for kind, words in REFUSED.items():
                 if words in text:
                     self.add(f"refused: {kind}")
-                    time.sleep(60)      # and so the minute of ACON ends
+                    time.sleep(self.refused)  # and so the minute of ACON ends
                     return
             if not text and isinstance(s, SshSocket):  # which gets no text
                 self.add("refused with SSH")
-                time.sleep(60)
+                time.sleep(self.refused)
                 return
             raise Unexpected(f"no banner: {text!r}")
         if self.rnd.random() < 0.01:    # one who never logs in
@@ -206,7 +220,7 @@ class Soak:
             self.command(s, user)
         way = self.rnd.random()
         if way < 0.6:
-            time.sleep(self.rnd.uniform(0.5, 15))
+            time.sleep(self.rnd.uniform(min(0.5, self.line / 10), self.line))
             s.sendall(b"q\r\n")
             text, end = self.until(s, "\0\0")  # up to the close
             if "Goodbye" not in text:
@@ -243,7 +257,7 @@ class Soak:
         over = now - start - 3600
         # The board's clock and this one's differ a little at the window's end
         unsure = abs(over) < 10
-        full = count >= UPOST and over < 0
+        full = count >= self.upost and over < 0
         if kind == "a":
             line = f"a {self.rnd.randint(1, self.top)}" if self.top else "a"
             text, end = self.ask(s, line, " 1: ", PROMPT)
@@ -287,11 +301,12 @@ class Soak:
 
     def caller(self, ssh: bool) -> None:
         while not self.stop.is_set():
-            self.stop.wait(self.rnd.uniform(5, 90))
+            self.stop.wait(self.rnd.uniform(self.between / 18, self.between))
+            self.go.wait()
             if self.stop.is_set():
                 return
             try:
-                self.call(ssh)
+                self.call(self.rnd.random() < 0.5 if self.mixed else ssh)
             except Unexpected as e:
                 self.add("unexpected")
                 self.note(f"UNEXPECTED {e}")
@@ -313,16 +328,16 @@ class Soak:
         prepare(self.host)
         self.note(f"start, {hours} h, on {self.host}")
         free: List[int] = []
-        with Board(self.host, KEYS) as board:
+        with Board(self.host, MIXED if self.mixed else KEYS) as board:
             if not board.wait(f"^Port {PORT}, ", 120):
                 raise RuntimeError("no start: " + board.console)
             threads = [threading.Thread(target=self.caller, args=(self.ssh and k == 1,), daemon=True)
-                       for k in range(2)]
+                       for k in range(3 if self.mixed else 2)]
             for t in threads:
                 t.start()
             end = self.start + hours * 3600
             report = time.monotonic() + 600
-            seen = 0
+            quiet = time.monotonic() + QUIET
             while time.monotonic() < end:
                 board.wait("^$a", 1)    # reads the console for a second
                 lines = board.console.split("\n")
@@ -337,11 +352,21 @@ class Soak:
                     elif re.search(r" in \d+$|error", line, re.I):
                         self.add("errors on the board")
                         self.note(f"BOARD {line}")
-                    seen += 1
                 if time.monotonic() > report:
                     report += 600
                     self.note(self.summary(free))
+                if self.mixed and time.monotonic() > quiet:
+                    self.go.clear()
+                    if not self.busy and time.monotonic() > quiet + 15 and board.wait(r"^free ?\d+$", 10):
+                        free.append(int(re.findall(r"^free ?(\d+)$", board.console, re.M)[-1]))
+                        with self.lock:
+                            calls, posts, ssh = (self.count[k] for k in ("calls", "posts", "calls with SSH"))
+                        self.note(f"nobody on: free {free[-1]}, holes {holes(board.link)}, "
+                                  f"{calls} calls, {ssh} with SSH, {posts} posts")
+                        quiet = time.monotonic() + QUIET
+                        self.go.set()
             self.stop.set()
+            self.go.set()
             for t in threads:
                 t.join(8 * 60)
             board.wait("^$a", 70)       # a free line once all are gone
@@ -374,12 +399,13 @@ class Soak:
 
 def main(argv: List[str]) -> None:
     ssh = "--ssh" in argv
-    argv = [a for a in argv if a != "--ssh"]
+    mixed = "--mixed" in argv
+    argv = [a for a in argv if a not in ("--ssh", "--mixed")]
     if len(argv) < 3:
         sys.exit(__doc__)
     report = argv[3] if len(argv) > 3 else "soak.txt"
     seed = int(argv[4]) if len(argv) > 4 else 1
-    Soak(argv[1], report, seed, ssh).run(float(argv[2]))
+    Soak(argv[1], report, seed, ssh, mixed).run(float(argv[2]))
 
 
 if __name__ == "__main__":

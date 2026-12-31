@@ -42,9 +42,11 @@ def host_key(host: str, port: int) -> str:
 
 class SshSocket(socket.socket):
     """What the BBS sends is recv's, and sendall is what the caller types.
-    close is a caller whose ssh is killed, unless it has ended."""
+    close is a caller whose ssh is killed, unless it has ended. known is a file
+    that keeps the host key longer than this program runs."""
 
-    def __init__(self, host: str, port: int, rcvbuf: int = 0, timeout: float = 30) -> None:
+    def __init__(self, host: str, port: int, rcvbuf: int = 0, timeout: float = 30,
+                 known: str = "") -> None:
         self.tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         if rcvbuf:
             self.tcp.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, rcvbuf)
@@ -56,7 +58,7 @@ class SshSocket(socket.socket):
             raise
         self.tcp.setblocking(True)
         path = os.path.join(FOLDER, f"s{self.tcp.fileno()}-{id(self)}")
-        known = os.path.join(FOLDER, "known")
+        known = known or os.path.join(FOLDER, "known")
         mine, other = socket.socketpair()
         super().__init__(fileno=mine.detach())
         with socket.socket(socket.AF_UNIX) as server:

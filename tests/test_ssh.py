@@ -507,8 +507,8 @@ class TestSshLimits(Calls):
 
     def test_not_closing(self) -> None:
         """One who has not logged in and does not close does not hold the board.
-        With NiceMon V4.0.2 a user does after Q, and so does anybody whose packet
-        is bad, for 3 s; NiceMonMEGA65 #271 is to end that."""
+        Neither does a user after Q, nor anybody whose packet is bad, which held it
+        for 3 s before NiceMon V4.1 (NiceMonMEGA65 #271)."""
         bbs = self.start(self.SSH + self.HELD + "@SET LOGIN = 3\rRUN\r", "^Port ")
         self.peer(bbs, Frozen, data=b"n\r")
         self.assertTrue(bbs.wait("10\\.0\\.0\\.3 +no login in 3 seconds, logged off$"), bbs.console)
@@ -520,7 +520,7 @@ class TestSshLimits(Calls):
             self.assertTrue(bbs.wait(rf"10\.0\.0\.3 +{why}$"), bbs.console)
             time.sleep(4)
             times.append(self.held(bbs))
-            self.assertLess(times[-1], 3500, bbs.console)
+            self.assertLess(times[-1], 1000, bbs.console)
         print("held by a user's Q, and after it by a bad packet at most", times, "ms")
         self.ssh_login(bbs, "bo")
 

@@ -1,5 +1,5 @@
 10000 REM nice_bbs's client, for a MEGA65 or a Nexys4DDR (PLAN.md, V0.7). It needs
-10010 REM NiceMon V4.0.2 or later. RUN "/BBS/CLIENT" starts it, and ESC ends a call.
+10010 REM NiceMon V4.1 or later. RUN "/BBS/CLIENT" starts it, and ESC ends a call.
 
 10020 REM ## SSH on a Nexys4DDR is NiceMon's file SSH.BIN, below a lower HIMEM, which
 10030 REM clears the variables. A LOAD that finds no file ends the program.
