@@ -1343,6 +1343,16 @@ Steps, each with its tests:
    then some days with outside port 2222, as it is to stay. `tools/internet.py` lets go when the PC
    restarts, and picks the BBS up again.
 
+   The night (2026-12-31 06:09 to 2027-01-01 08:54, NiceMon V4.1), with the PC away for an upgrade
+   from 06:24 to 08:16: no stop, and no error of BASIC. All 300 logins of the probe went well, half of
+   them over SSH, with at most 0.4 s to the banner and 1.2 s for the login. The free words went
+   between 46600 and 52900, and came back to 52000 or more in most hours to the end.
+   109 addresses of strangers called, and none got as far as the BBS: 280 calls had no SSH algorithm
+   in common or no strict key exchange, which NiceMon does not tell apart
+   ([NiceMonMEGA65 #278](https://github.com/MJoergen/NiceMonMEGA65/issues/278)), 58 were too slow with
+   the handshake, 19 spoke no SSH, and 22 were refused by the limits for an address. So the night
+   tried the handshake and the limits, but not a stranger in a session over SSH.
+
 Not in it: a login with a key, which needs
 [NiceMonMEGA65 #251](https://github.com/MJoergen/NiceMonMEGA65/issues/251), the size of the
 terminal, more than one host key, and files over SSH.
