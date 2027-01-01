@@ -8,6 +8,7 @@ CARD has a host key, as "make card" makes it.
 
 import os
 import pty
+import random
 import re
 import select
 import shutil
@@ -19,10 +20,10 @@ import sys
 import tempfile
 import time
 import unittest
-from typing import Any, List, Union
+from typing import Any, List, Sequence, Union
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
-from bridge import NICEMON, REPO, ROM, SSH_PORT, WINDOWED, Bbs  # noqa: E402
+from bridge import NICEMON, REPO, ROM, SSH_PORT, WINDOWED, Bbs, LinkedBbs  # noqa: E402
 from lib import sshpeer  # noqa: E402
 from lib.tcppeer import Conn  # noqa: E402
 import test_bbs  # noqa: E402
@@ -558,6 +559,106 @@ class TestSshLimits(Calls):
                 self.assertIn(line + "\r\n", text)
         self.assertGreater(s.out.count(b"SSH2_MSG_NEWKEYS received"), 3)
         self.assertNotRegex(bbs.console, r" in \d+$")
+
+
+class Bot(sshpeer.Ssh):
+    """A caller who logs in with a password, if the mode is "password", asks to run
+    a command in place of a shell, and stays."""
+
+    def terminal(self, c: Conn) -> None:
+        self.request(c, b"exec", True, sshpeer.string(b"uname -a"))
+
+
+class TestBots(Calls):
+    """What programs that look for a computer to break into do once they are in."""
+
+    peer, free, junk = TestSshLimits.peer, test_bbs.TestHostile.free, test_bbs.TestHostile.junk
+    SSH = LOAD + "@SET SPORT = 2222: ASES = 4: ACON = 1000\r" + test_bbs.TestHostile.MEMORY + "RUN\r"
+
+    def bot(self, bbs: Bbs, *args: str, options: Sequence[str] = (), user: str = "root",
+            data: bytes = b"") -> "subprocess.CompletedProcess[bytes]":
+        """ssh with no terminal, which sends data, and its end: the output, and the status."""
+        self.public = self.public or self.host_key(bbs)
+        known = os.path.join(self.tmp, "known")
+        with open(known, "w") as f:
+            f.write(f"[{bbs.host}]:{bbs.ssh_port} {self.public}\n")
+        return subprocess.run(
+            ["ssh", "-F", "/dev/null", "-p", str(bbs.ssh_port), "-o", "StrictHostKeyChecking=yes",
+             "-o", f"UserKnownHostsFile={known}", "-o", "BatchMode=yes", "-T", *options, f"{user}@{bbs.host}", *args],
+            input=data, capture_output=True, timeout=60)
+
+    def served(self, bbs: Bbs, user: str = "anna") -> None:
+        """A user gets in and out after the bots, and none of them was an error."""
+        self.leave(self.ssh_login(bbs, user))
+        self.assertNotRegex(bbs.console, r" in \d+$|Too many errors")
+
+    def test_requests(self) -> None:
+        """A command, a transfer of files, and tunnels are refused at once, with no
+        session of the BBS, more of them than it has channels. Each has a line in the log."""
+        bbs = self.start(self.SSH, "^Port ")
+        lines = 0
+        for name, args, options, why in (
+                ("command", ["uname -a"], [], "exec request failed"),
+                ("files", ["sftp"], ["-s"], "subsystem request failed"),
+                ("tunnel", [], ["-W", "1.1.1.1:80"], "stdio forwarding failed"),
+                ("tunnel back", ["true"], ["-R", "8080:localhost:80"], "remote port forwarding failed"),
+                ("long command", ["echo " + "x" * 3000], [], "")):
+            with self.subTest(name=name):
+                start = time.monotonic()
+                res = self.bot(bbs, *args, options=options)
+                self.assertEqual((res.returncode, res.stdout), (255, b""), res.stderr)
+                self.assertIn(why, res.stderr.decode())
+                self.assertLess(time.monotonic() - start, 10)
+                lines += 1
+                self.assertTrue(bbs.wait(rf"  \d  {re.escape(bbs.caller)} +no call, hung up$", count=lines), bbs.console)
+        self.assertEqual(bbs.console.count("no call, "), lines, bbs.console)
+        self.assertNotIn("connected with SSH", bbs.console)
+        self.served(bbs)
+
+    def test_commands(self) -> None:
+        """Commands that are typed at a shell are answers to the BBS's questions."""
+        bbs = self.start(self.SSH, "^Port ")
+        res = self.bot(bbs, data=b"uname -a\ncat /proc/cpuinfo | grep name\nexit\n")
+        text = res.stdout.decode()
+        self.assertIn("There is no user ROOT, and that name cannot be registered.", text)
+        self.assertIn("There is no user UNAME -A. Register this name (Y/N)? ", text)
+        self.assertTrue(bbs.wait("  hung up$"), bbs.console)
+        self.assertNotRegex(bbs.console, "registered |logged in")
+        self.served(bbs)
+
+    def test_stays(self) -> None:
+        """One who asks for a command, and waits, with a password or with none, has
+        its channel for the 30 s of a handshake, while others are served."""
+        bbs = self.start(self.SSH, "^Port ")
+        for mode in ("", "password"):
+            self.peer(bbs, Bot, mode)
+        self.served(bbs)
+        self.assertTrue(bbs.wait("  10\\.0\\.0\\.3 +no call, SSH handshake too slow$", 40, 2), bbs.console)
+        self.served(bbs)
+
+    def test_junk(self) -> None:
+        """Junk in each state of a session, again and again: no error, and as many words
+        are free after one time as after the one before, with the heap's holes. The
+        first time may leave some strings shorter, but a leak takes words each time."""
+        self.kind = LinkedBbs
+        bbs = self.start(self.SSH, "^Port ")
+        self.free(bbs)                  # the channels listen by then
+        self.served(bbs)
+        for _ in range(55):             # the log's latest lines are as many as they get
+            self.connect(bbs).close()
+            time.sleep(0.05)
+        login = f"{PASSWORD}\r".encode()
+        frees: List[int] = []
+        while len(frees) < 2 or frees[-1] != frees[-2]:
+            self.assertLess(len(frees), 4, frees)
+            rnd = random.Random(3)
+            for user, data in (("@", b""), ("nobody", b""), ("nobody", b"y\r"), ("anna", b""), ("anna", login),
+                               ("anna", login + b"p\r"), ("anna", login + b"p\rx\r")):
+                with self.subTest(user=user, data=data):
+                    res = self.bot(bbs, user=user, data=data + self.junk(rnd, 500))
+                    self.assertIn(b"NICE BBS", res.stdout)
+            frees.append(self.free(bbs))
+        self.served(bbs, "bo")
 
 
 class TestTools(unittest.TestCase):

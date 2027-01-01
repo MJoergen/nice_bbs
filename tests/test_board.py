@@ -326,6 +326,10 @@ class TestSshLimits(BoardSsh, test_ssh.TestSshLimits):
     test_closes_in_a_page = None        # type: ignore[assignment]
 
 
+class TestBots(BoardSsh, test_ssh.TestBots):
+    test_stays = None                   # type: ignore[assignment]
+
+
 class TestStore(test_bbs.TestStore):
     WALL = TEST
     test_card_full = None               # type: ignore[assignment]

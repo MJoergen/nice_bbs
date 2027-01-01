@@ -2428,7 +2428,7 @@ class TestHostile(Server):
         when they are the same before it and after it."""
         n = len(re.findall(r"^free ?\d+$", bbs.console, re.M))
         self.assertTrue(bbs.wait(r"^free ?\d+$", 30, count=n + 2), bbs.console[-2000:])
-        if not isinstance(bbs, LinkedBbs):
+        if not hasattr(bbs, "holes"):   # LinkedBbs has it, and the board
             return int(re.findall(r"^free ?(\d+)$", bbs.console, re.M)[-1])
         for _ in range(10):
             before, n = bbs.holes(), len(re.findall(r"^free ?\d+$", bbs.console, re.M))

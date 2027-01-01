@@ -17,7 +17,7 @@ import time
 from typing import List
 
 # bridge puts NiceMonMEGA65's tools in the path
-from bridge import BBS_PORT, CONTROL, NICEMON, PAUSE, SSH_PORT, read_screen
+from bridge import BBS_PORT, CONTROL, NICEMON, PAUSE, SSH_PORT, holes, read_screen
 from lib.boardlink import ETH_PORT, Eth, Link  # noqa: E402
 from places import numbered
 
@@ -111,6 +111,9 @@ class Board:
 
     def screen(self) -> List[str]:
         return read_screen(self.link)
+
+    def holes(self) -> int:
+        return holes(self.link)
 
     def stop(self) -> None:
         """To READY. in the folder NICE, whatever ran before. The board may

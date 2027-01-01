@@ -642,6 +642,9 @@
 19105  REM SSH that is one who left before the shell was open
 19110  IF UP(N) = 0 AND (S = 2 OR S = 3 AND LI(N) = 0) THEN PROCOPEN(N)
 19120  REM A handshake or a close that failed had no caller
+19122  REM One who left in the handshake, as a program does that asks for a command
+19124  IF P = 6 AND S = 3 THEN PROCLOG(N, "no call, hung up")
+19126  IF P = 6 AND S < 0 THEN PROCLOG(N, "no call, " + FNWHY$(S))
 19130  IF UP(N) = 0 THEN PROCCLOSE(N): ENDPROC
 19140  IF S < 0 THEN PROCLOST(N, S): ENDPROC
 19150  PROCFLUSH(N)

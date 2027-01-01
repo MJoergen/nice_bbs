@@ -1352,7 +1352,11 @@ Steps, each with its tests:
    in common or no strict key exchange, which NiceMon does not tell apart
    ([NiceMonMEGA65 #278](https://github.com/MJoergen/NiceMonMEGA65/issues/278)), 58 were too slow with
    the handshake, 19 spoke no SSH, and 22 were refused by the limits for an address. So the night
-   tried the handshake and the limits, but not a stranger in a session over SSH.
+   tried the handshake and the limits, but not a stranger in a session over SSH. Some may have come
+   through the handshake: who asks for a command in place of a shell, and stays, is too slow as well
+   after 30 s, and who left before the shell was open had no line in the log. It has one
+   since, `no call, hung up`.
+   `TestBots` does what such programs do once they are in, in niceemu and on the R6 (2027-01-01).
 
 Not in it: a login with a key, which needs
 [NiceMonMEGA65 #251](https://github.com/MJoergen/NiceMonMEGA65/issues/251), the size of the
@@ -1583,6 +1587,9 @@ The cases of V0.8, most with OpenSSH's `ssh` in a terminal, and the faults with 
   a caller who says nothing; more than `EMAX` of them in 10 s do not start the server again
 - `ACON` and `ASES` over SSH, and of one address over both ports
 - A key exchange again in the middle of a page (`RekeyLimit`)
+- Bots: a command, `sftp`, and tunnels are refused at once, with no session, commands typed at the
+  shell are answers to the BBS's questions, one who asks for a command and stays has its channel
+  for 30 s, and junk in each state of a session, again and again, leaves as many words free
 - The free words after many calls that change between telnet and SSH
 - The client: a first call with `Y` and `N`, a key that is known, one that has changed, a book of
   V0.7, a BBS with telnet alone, and the Nexys4DDR with and without `SSH.BIN`
