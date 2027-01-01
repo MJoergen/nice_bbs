@@ -62,6 +62,7 @@ than 4 connections.
     tools/soak.py       a run of hours on the board, with callers at random
     tools/internet.py   a run of days with the board's own files, which goes on
                         when the PC lets go, and is picked up again
+    tools/scanners.py   a listener on the PC, which notes what callers of SSH offer, and hangs up
     Makefile            test, format, renumber, play, play-client, card, load, put, hostkey, board-test
 
 `NICEMON`, `../NiceMonMEGA65` by default, is a checkout of NiceMonMEGA65 with its
