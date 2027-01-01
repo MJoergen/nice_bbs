@@ -422,19 +422,21 @@ class TestSshLimits(Calls):
 
     def test_faults(self) -> None:
         """Each is a line of the log at most, on its own channel, and no error of
-        the BBS, which more than EMAX of them would start again."""
+        the BBS, which more than EMAX of them would start again. A NiceMon
+        after V4.1 has an error of its own, 88, for no strict key exchange."""
         bbs = self.start(self.SSH + "@EMAX EMAX = 3: ETIME = 900000000: EC = 0: ET = 0\rRUN\r", "^Port ")
         self.ssh_login(bbs)
         protocol = "SSH protocol error"
         for mode, why in (("badver", protocol), ("noalg", "No SSH algorithm in common"),
-                          ("nostrict", "No SSH algorithm in common"), ("nohostkey", "No SSH algorithm in common"),
+                          ("nostrict", "(No SSH algorithm in common|No strict SSH key exchange)"),
+                          ("nohostkey", "No SSH algorithm in common"),
                           ("flip", "Bad SSH packet"), ("zero", protocol), ("long", protocol), ("nochan", protocol),
                           ("overwin", protocol), ("badchan", protocol), ("drop", "")):
             with self.subTest(mode=mode):
                 before = len(bbs.console)
                 c = self.peer(bbs, mode=mode)
                 end = time.monotonic() + 10
-                while not (c.got_fin or c.reset) or why and why not in bbs.console[before:]:
+                while not (c.got_fin or c.reset) or why and not re.search(why, bbs.console[before:]):
                     self.assertLess(time.monotonic(), end, (c.got_fin, bbs.console[before:]))
                     time.sleep(0.02)
                 with bbs.peer.lock:

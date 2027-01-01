@@ -2188,7 +2188,7 @@
 39000 REM ### The error handler. It never touches the card, as an error in it
 39010 REM stops the program. A failure of the card or the network has a DS$.
 39012 REM A failure of SSH ends the call on channel VN, and is no error of the BBS
-39014 IF ER = 113 THEN IF DS >= 82 AND DS <= 87 THEN FE$(VN) = DS$: RESUME NEXT
+39014 IF ER = 113 THEN IF DS >= 82 AND DS <= 88 THEN FE$(VN) = DS$: RESUME NEXT
 39020 FAIL = 1
 39030 IF ER = 4 OR ER = 5 OR ER = 112 OR ER = 113 THEN E$ = DS$ ELSE E$ = ERR$(ER)
 39040 IF QUIET = 0 THEN PROCNOTE(E$ + " in " + STR$(EL))
