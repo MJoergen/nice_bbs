@@ -170,6 +170,7 @@ class Server(unittest.TestCase):
     def start(self, keys: str = KEYS, ready: str = "^Port 2323, ") -> Bbs:
         bbs = self.boot(keys)
         self.assertTrue(bbs.wait(ready, START), bbs.console)
+        time.sleep(0.1)                 # the board opens its ports up to 30 ms after that line
         return bbs
 
     def boot(self, keys: str) -> Bbs:
