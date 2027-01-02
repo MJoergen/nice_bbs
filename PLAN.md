@@ -1338,13 +1338,13 @@ Steps, each with its tests:
    between 46200 and 52000, and the holes between 0 and 5800, while their sum stayed between 51700
    and 52100, the same at the end as at the start. The only errors were three calls from the
    Internet, from two addresses, that were no SSH.
-8. [ ] The router forwards to 2222 in place of 2323, and a run of some days on the Internet
+8. [x] The router forwards to 2222 in place of 2323, and two nights on the Internet
 
    First a night with outside port 22 forwarded to 2222, as scanners that speak SSH come there most,
-   then some days with outside port 2222, as it is to stay. `tools/internet.py` lets go when the PC
-   restarts, and picks the BBS up again.
+   then one with outside port 2222, as it is to stay, and not the days that were planned.
+   `tools/internet.py` lets go when the PC restarts, and picks the BBS up again.
 
-   The night (2026-12-31 06:09 to 2027-01-01 08:54, NiceMon V4.1), with the PC away for an upgrade
+   The first night (2026-12-31 06:09 to 2027-01-01 08:54, NiceMon V4.1), with the PC away for an upgrade
    from 06:24 to 08:16: no stop, and no error of BASIC. All 300 logins of the probe went well, half of
    them over SSH, with at most 0.4 s to the banner and 1.2 s for the login. The free words went
    between 46600 and 52900, and came back to 52000 or more in most hours to the end.
@@ -1357,6 +1357,24 @@ Steps, each with its tests:
    after 30 s, and who left before the shell was open had no line in the log. It has one
    since, `no call, hung up`.
    `TestBots` does what such programs do once they are in, in niceemu and on the R6 (2027-01-01).
+
+   A NiceMon after V4.1 tells the two causes of #278 apart, with a `DS` of its own, 88, for no strict
+   key exchange. The BBS takes it as a failed call too, tried in niceemu with a ROM of `dev-V4.1.1`.
+   Before that it was an error of the BBS.
+
+   The whole suite on the R6 (2027-01-01, V4.1): 154 of 154. Its first run had 10 failures, as the
+   tests called up to 30 ms too early, before the board had opened its ports.
+
+   The second night (2027-01-01 18:45 to 2027-01-02 06:32), on outside port 2222: no stop, and no
+   error of the BBS. All 142 logins of the probe went well, half of them over SSH, again with at most
+   0.4 s to the banner and 1.2 s for the login, and the free words were 52800 at the start, 45800 at
+   the least, and 52100 at the end. It was quiet: 13 addresses of strangers, with 35 lines in the
+   log, and none of them opened a session. One call from outside by a known user went well.
+
+   In that log an address was refused for more than 6 connections after 5 lines only. NiceMon gives
+   state 6 from a caller's SYN on, so one whose TCP connection is never done is counted, and has no line
+   ([NiceMonMEGA65 #282](https://github.com/MJoergen/NiceMonMEGA65/issues/282)). It is the likely
+   cause there, and gives the same lines in niceemu.
 
 Not in it: a login with a key, which needs
 [NiceMonMEGA65 #251](https://github.com/MJoergen/NiceMonMEGA65/issues/251), the size of the
@@ -1664,6 +1682,10 @@ The cases of V0.8, most with OpenSSH's `ssh` in a terminal, and the faults with 
   of 20 lines of 78 takes 56 ms on the R6, and 93 ms when all are Danish letters.
 - **A handshake holds a channel** (V0.8) for 30 s when the caller stops in it, so two addresses
   with `ASES` each can fill the board, as those who do not log in can for `LOGIN` seconds.
+- **A SYN alone holds a channel for SSH** (V0.8) for about 15 s, not for `SYNWAIT`, and counts as a
+  call of its address, which may be forged. Four of them held the whole board in niceemu. It needs
+  [NiceMonMEGA65 #282](https://github.com/MJoergen/NiceMonMEGA65/issues/282), and then, it seems, no
+  change here.
 - **OpenSSH warns** (V0.8) in its latest versions that the key exchange is not safe against a
   quantum computer, as NiceMon has only `curve25519-sha256`. The README must say so, and that a
   client older than OpenSSH 9.6 or PuTTY 0.80 is refused.
