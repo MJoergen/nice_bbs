@@ -1376,6 +1376,14 @@ Steps, each with its tests:
    ([NiceMonMEGA65 #282](https://github.com/MJoergen/NiceMonMEGA65/issues/282)). It is the likely
    cause there, and gives the same lines in niceemu.
 
+   What the callers of outside port 22 offer, as `tools/scanners.py` noted it on the PC (2027-01-01
+   09:06 to 2027-01-02 06:40), 1070 calls from 205 addresses: 333 calls, of 135 addresses, had all
+   that NiceMon needs. 608 missed something: 607 of them strict key exchange, and 586 of those nothing
+   else, in bursts from 11 addresses, one with 412 calls. Only 22 missed an algorithm, mostly
+   `chacha20-poly1305`, so more algorithms would let hardly anyone else in. Of the other 129, 73
+   hung up before their lists, 38 were too slow, 11 spoke no SSH, and 7 reset. So strict key exchange
+   was probably the reason for most of the first night's 280 too.
+
 Not in it: a login with a key, which needs
 [NiceMonMEGA65 #251](https://github.com/MJoergen/NiceMonMEGA65/issues/251), the size of the
 terminal, more than one host key, and files over SSH.
